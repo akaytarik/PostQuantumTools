@@ -61,6 +61,10 @@ profilleri listeler.
 - **5 Aralık 2026:** OpenAI ve Anthropic, kullanımdaki bazı kriptografinin
   matematiğinde zayıflıklar bildirdi. NIST PQC standartları etkilenmiyor. İki
   şirket de kendi geçişini 2027'nin ilk yarısına çekti.
+- **3 Aralık 2026:** NIST, araştırmayı inceledikten sonra ML-KEM ve ML-DSA'ya
+  güvenmeye devam ettiğini söyledi. Kurumlardan geçişi "agresif biçimde
+  hızlandırmalarını" istedi ve daha agresif yeni bir kullanımdan kaldırma
+  takvimi açıkladı. 2030/2035 tarihlerini üst sınır olarak görün.
 - **2 Aralık 2026:** NSA'nın *Immediate Actions to Push Toward Post-Quantum*
   uyarısı açık anahtar envanteri, post-kuantum ayarlarıyla TLS 1.3, PQC destekli
   CA'lar ve sertifikaların yeniden üretilmesini istiyor. Büyük teknoloji

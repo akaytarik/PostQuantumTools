@@ -117,6 +117,10 @@ The last weeks changed the urgency:
 - **5 Dec 2026:** OpenAI and Anthropic reported weaknesses in the mathematics
   behind some deployed cryptography. NIST's PQC standards are not affected, and
   both companies moved their own migration to the first half of 2027.
+- **3 Dec 2026:** NIST said it remains confident in ML-KEM and ML-DSA after
+  reviewing the research, asked organisations to "aggressively accelerate"
+  their transition and announced a revised, more aggressive deprecation
+  timeline. Treat the 2030/2035 dates as a ceiling.
 - **2 Dec 2026:** the NSA advisory *Immediate Actions to Push Toward
   Post-Quantum* asks for a public-key inventory, TLS 1.3 with post-quantum
   settings, PQC-capable CAs and certificate reissue. A joint industry statement

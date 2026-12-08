@@ -15,6 +15,17 @@ impact.tr = "Klasik açık anahtar kriptografisini NIST PQC'ye (ML-KEM/ML-DSA/SL
 source = "https://openai.com/index/joint-statement-recent-advances-cryptography/"
 
 [[event]]
+date = "2026-12-03"
+kind = "standard"
+title.en = "NIST: confident in its PQC standards, a more aggressive deprecation timeline is coming"
+title.tr = "NIST: PQC standartlarına güveniyor, daha agresif bir kullanımdan kaldırma takvimi geliyor"
+body.en = "NIST assessed Anthropic's recent research and 'remains confident in the security of our post-quantum cryptography standards'. It asks organisations to 'aggressively accelerate' their transition, prioritising high-risk and critical systems, and says it will soon publish a revised, more aggressive deprecation timeline for quantum-vulnerable algorithms (currently 2030 deprecated / 2035 disallowed in IR 8547). IBM Research and Cloudflare also concluded the research does not affect deployed systems."
+body.tr = "NIST, Anthropic'in son araştırmasını değerlendirdi ve 'post-kuantum kriptografi standartlarımızın güvenliğinden emin olmaya devam ediyoruz' dedi. Kurumlardan, yüksek riskli ve kritik sistemlere öncelik vererek geçişi 'agresif biçimde hızlandırmalarını' istiyor ve kuantuma karşı savunmasız algoritmalar için yakında revize edilmiş, daha agresif bir kullanımdan kaldırma takvimi yayımlayacağını söylüyor (IR 8547'de şu an 2030 önerilmiyor / 2035 yasak). IBM Research ve Cloudflare de araştırmanın kullanımdaki sistemleri etkilemediği sonucuna vardı."
+impact.en = "The 2030/2035 dates in the nist profile are a ceiling, not a target. Until the new timeline is out, plan against an earlier date: use --profile cnsa2 (2033) or lower crqc_year."
+impact.tr = "nist profilindeki 2030/2035 tarihleri hedef değil, üst sınırdır. Yeni takvim yayımlanana kadar daha erken bir tarihe göre planlayın: --profile cnsa2 (2033) kullanın ya da crqc_year değerini düşürün."
+source = "https://www.nist.gov/node/1924576"
+
+[[event]]
 date = "2026-12-02"
 kind = "guidance"
 title.en = "NSA urges National Security Systems to accelerate PQC migration 'immediately'"

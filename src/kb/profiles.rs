@@ -75,8 +75,8 @@ pub static PROFILES: &[Profile] = &[
             "https://csrc.nist.gov/pubs/fips/204/final",
             "https://csrc.nist.gov/pubs/fips/205/final",
         ],
-        note_en: "NIST IR 8547 (final, 2026): RSA, ECDSA, EdDSA, (EC)DH are deprecated after 2030 and disallowed after 2035 regardless of key size. Hybrid modes pairing an approved PQC algorithm remain acceptable.",
-        note_tr: "NIST IR 8547 (nihai, 2026): RSA, ECDSA, EdDSA ve (EC)DH anahtar boyutundan bağımsız olarak 2030 sonrası önerilmez, 2035 sonrası yasaktır. Onaylı bir PQC algoritmasıyla eşleşen hibrit modlar kabul edilebilir kalır.",
+        note_en: "NIST IR 8547 (final, 2026): RSA, ECDSA, EdDSA, (EC)DH are deprecated after 2030 and disallowed after 2035 regardless of key size. Hybrid modes pairing an approved PQC algorithm remain acceptable. On 3 Dec 2026 NIST announced a revised, more aggressive deprecation timeline; treat these dates as a ceiling.",
+        note_tr: "NIST IR 8547 (nihai, 2026): RSA, ECDSA, EdDSA ve (EC)DH anahtar boyutundan bağımsız olarak 2030 sonrası önerilmez, 2035 sonrası yasaktır. Onaylı bir PQC algoritmasıyla eşleşen hibrit modlar kabul edilebilir kalır. NIST 3 Aralık 2026'da daha agresif, revize bir takvim açıkladı; bu tarihleri üst sınır olarak görün.",
     },
     Profile {
         id: "cnsa2",
