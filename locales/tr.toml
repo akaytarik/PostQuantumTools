@@ -176,6 +176,10 @@ private = "{alg} özel anahtarı ({format})"
 public = "{alg} açık anahtarı ({format})"
 parameters = "{alg} Diffie-Hellman parametreleri"
 
+[rule.key.pkcs8]
+weak-pbe = "Şifreli özel anahtar eski {alg} ile korunuyor (PKCS#8 parola tabanlı şifreleme)"
+"weak-pbe#hash" = "Şifreli özel anahtarın şifreleme anahtarı {alg} ile türetiliyor (PKCS#8 parola tabanlı şifreleme)"
+
 [rule.keystore.pkcs12]
 legacy-pbe = "Eski {alg} şifrelemesiyle korunan PKCS#12 anahtar deposu"
 

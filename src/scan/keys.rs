@@ -91,7 +91,9 @@ fn algorithm_from_oid(
     if oids::is_composite_mldsa(oid) {
         return Some(k.algorithm_ref("composite-ml-dsa", None, None));
     }
-    let info = oids::lookup(oid)?;
+    let Some(info) = oids::lookup(oid) else {
+        return Some(unknown_oid(oid));
+    };
     match info.algorithm {
         "rsa" => {
             let bits = key.and_then(rsa_public_bits);
@@ -321,8 +323,8 @@ fn parse_cert(der_bytes: &[u8], format: &str) -> Option<ParsedCert> {
     use x509_parser::prelude::*;
     let (_, cert) = X509Certificate::from_der(der_bytes).ok()?;
     let k = kb();
-    let public_key =
-        spki_algorithm(cert.public_key().raw).unwrap_or_else(|| k.algorithm_ref("rsa", None, None));
+    let public_key = spki_algorithm(cert.public_key().raw)
+        .unwrap_or_else(|| unknown_oid(&cert.public_key().algorithm.algorithm.to_id_string()));
     let sig_oid = cert.signature_algorithm.algorithm.to_id_string();
     let (signature, sig_hash, hash_name) = match oids::lookup(&sig_oid) {
         Some(info) => {
@@ -339,7 +341,7 @@ fn parse_cert(der_bytes: &[u8], format: &str) -> Option<ParsedCert> {
         None if oids::is_composite_mldsa(&sig_oid) => {
             (k.algorithm_ref("composite-ml-dsa", None, None), None, None)
         }
-        None => (k.algorithm_ref("rsa", None, None), None, None),
+        None => (unknown_oid(&sig_oid), None, None),
     };
     let fmt_time = |t: &ASN1Time| crate::risk::fmt_date(t.to_datetime().date());
     let mut san = Vec::new();
@@ -454,8 +456,12 @@ impl<'a> Emitter<'a> {
         op: Operation,
         loc: Location,
     ) -> Draft {
+        let oid = (alg.id == "unknown").then(|| alg.param.clone()).flatten();
         let mut d = Draft::new(rule, cat, alg, op);
         d.location = loc;
+        if let Some(oid) = oid {
+            d.context.insert("oid".into(), oid);
+        }
         if self.test {
             d.context.insert("test".into(), "true".into());
         }
@@ -576,6 +582,7 @@ impl<'a> Emitter<'a> {
             format: format.into(),
             encrypted,
             comment: None,
+            protection: None,
             locations: vec![loc],
         });
     }
@@ -655,22 +662,25 @@ pub fn scan_file(ctx: &FileCtx<'_>, detected_language: bool) -> FileOutput {
     let Some(text) = ctx.text else { return em.out };
 
     // PEM blocks (also inside source strings with escaped newlines).
-    let unescaped;
-    let pem_text: &str = if text.contains("-----BEGIN ") && text.contains("\\n") {
-        unescaped = text.replace("\\r\\n", "\n").replace("\\n", "\n");
-        &unescaped
-    } else {
-        text
-    };
-    let idx = LineIndex::new(pem_text);
+    let (unescaped, offsets);
+    let (pem_text, map): (&str, Option<&[usize]>) =
+        if text.contains("-----BEGIN ") && text.contains("\\n") {
+            (unescaped, offsets) = unescape_newlines(text);
+            (&unescaped, Some(&offsets))
+        } else {
+            (text, None)
+        };
+    // Lines and snippets always refer to the original file.
+    let idx = LineIndex::new(text);
     for caps in PEM_RE.captures_iter(pem_text) {
         let label = caps.get(1).map(|m| m.as_str()).unwrap_or("");
         if caps.get(3).map(|m| m.as_str()) != Some(label) {
             continue;
         }
         let start = caps.get(0).unwrap().start();
+        let start = map.map_or(start, |m| m[start]);
         let (line, _) = idx.position(start);
-        let loc = em.loc(Some(line), Some(snippet(idx.line(pem_text, line))));
+        let loc = em.loc(Some(line), Some(snippet(idx.line(text, line))));
         let body = caps.get(2).map(|m| m.as_str()).unwrap_or("");
         let encrypted_legacy = body.contains("Proc-Type: 4,ENCRYPTED");
         let Some(data) = pem_body(body) else {
@@ -733,6 +743,7 @@ pub fn scan_file(ctx: &FileCtx<'_>, detected_language: bool) -> FileOutput {
             }
         }
     }
+    super::source::apply_inline_suppressions(&mut em.out.findings, text);
     em.out
 }
 
@@ -823,22 +834,7 @@ fn pem_block(
                 em.key("private-key", a, "pkcs8", false, data, loc);
             }
         }
-        "ENCRYPTED PRIVATE KEY" => {
-            em.out.keys.push(KeyAsset {
-                id: fp(data)[..32].to_string(),
-                kind: "private-key".into(),
-                algorithm: AlgorithmRef {
-                    id: "unknown".into(),
-                    name: "encrypted PKCS#8".into(),
-                    param: None,
-                    bits: None,
-                },
-                format: "pkcs8-encrypted".into(),
-                encrypted: true,
-                comment: None,
-                locations: vec![loc],
-            });
-        }
+        "ENCRYPTED PRIVATE KEY" => encrypted_pkcs8(em, data, loc),
         "PUBLIC KEY" => {
             if let Some(a) = spki_algorithm(data) {
                 em.key("public-key", a, "spki", false, data, loc);
@@ -896,6 +892,190 @@ fn encode_len(n: usize) -> Vec<u8> {
     }
 }
 
+/// Cipher and hash protecting an `EncryptedPrivateKeyInfo` (PKCS#8): PBES1,
+/// PKCS#12 PBE and PBES2 (PBKDF2 PRF + encryption scheme).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Pbe {
+    /// Knowledge-base cipher id and key bits.
+    cipher: Option<(&'static str, Option<u32>)>,
+    /// Knowledge-base hash id (PBES1 digest or PBKDF2 PRF).
+    hash: Option<&'static str>,
+}
+
+fn pbe_cipher_oid(oid: &str) -> Option<(&'static str, Option<u32>)> {
+    Some(match oid {
+        "2.16.840.1.101.3.4.1.2" | "2.16.840.1.101.3.4.1.6" => ("aes", Some(128)),
+        "2.16.840.1.101.3.4.1.22" | "2.16.840.1.101.3.4.1.26" => ("aes", Some(192)),
+        "2.16.840.1.101.3.4.1.42" | "2.16.840.1.101.3.4.1.46" => ("aes", Some(256)),
+        "1.2.840.113549.3.7" => ("3des", None),
+        "1.3.14.3.2.7" => ("des", None),
+        "1.2.840.113549.3.2" => ("rc2", None),
+        "1.2.840.113549.3.4" => ("rc4", None),
+        "1.2.156.10197.1.104.2" => ("sm4", None),
+        _ => return None,
+    })
+}
+
+fn pbe_prf_oid(oid: &str) -> Option<&'static str> {
+    Some(match oid {
+        "1.2.840.113549.2.7" => "sha1",
+        "1.2.840.113549.2.5" => "md5",
+        "1.2.840.113549.2.8"
+        | "1.2.840.113549.2.9"
+        | "1.2.840.113549.2.10"
+        | "1.2.840.113549.2.11" => "sha2",
+        _ => return None,
+    })
+}
+
+fn pbe_info(data: &[u8]) -> Option<Pbe> {
+    let (seq, _) = der::read(data)?;
+    let alg = *der::children(seq.value).first()?;
+    let parts = der::children(alg.value);
+    let oid = parts
+        .first()
+        .filter(|t| t.tag == OID)
+        .and_then(|t| der::oid_string(t.value))?;
+    let pbes1 = |cipher: &'static str, hash: &'static str| Pbe {
+        cipher: Some((cipher, None)),
+        hash: Some(hash),
+    };
+    Some(match oid.as_str() {
+        "1.2.840.113549.1.5.1" => pbes1("des", "md4"),
+        "1.2.840.113549.1.5.3" => pbes1("des", "md5"),
+        "1.2.840.113549.1.5.4" => pbes1("rc2", "md4"),
+        "1.2.840.113549.1.5.6" => pbes1("rc2", "md5"),
+        "1.2.840.113549.1.5.10" => pbes1("des", "sha1"),
+        "1.2.840.113549.1.5.11" => pbes1("rc2", "sha1"),
+        "1.2.840.113549.1.12.1.1" | "1.2.840.113549.1.12.1.2" => pbes1("rc4", "sha1"),
+        "1.2.840.113549.1.12.1.3" | "1.2.840.113549.1.12.1.4" => pbes1("3des", "sha1"),
+        "1.2.840.113549.1.12.1.5" | "1.2.840.113549.1.12.1.6" => pbes1("rc2", "sha1"),
+        // PBES2: SEQUENCE { keyDerivationFunc, encryptionScheme }
+        "1.2.840.113549.1.5.13" => {
+            let params = der::children(parts.get(1)?.value);
+            let mut pbe = Pbe::default();
+            if let Some(enc) = params.get(1)
+                && let Some((enc_oid, _)) = der::algorithm_identifier(enc)
+            {
+                pbe.cipher = pbe_cipher_oid(&enc_oid);
+            }
+            if let Some(kdf) = params.first() {
+                let kdf_parts = der::children(kdf.value);
+                // PBKDF2-params: salt, iterationCount, keyLength?, prf (default hmacWithSHA1)
+                let pbkdf2 = kdf_parts
+                    .first()
+                    .and_then(|t| der::oid_string(t.value))
+                    .is_some_and(|o| o == "1.2.840.113549.1.5.12");
+                if pbkdf2 {
+                    let prf = kdf_parts
+                        .get(1)
+                        .map(|p| der::children(p.value))
+                        .and_then(|c| {
+                            c.iter()
+                                .find(|t| t.tag == SEQUENCE)
+                                .and_then(der::algorithm_identifier)
+                        })
+                        .map(|(o, _)| o);
+                    pbe.hash = match prf {
+                        Some(o) => pbe_prf_oid(&o),
+                        None => Some("sha1"),
+                    };
+                }
+            }
+            pbe
+        }
+        _ => return None,
+    })
+}
+
+/// Findings for a weak cipher or hash protecting an encrypted PKCS#8 key.
+fn encrypted_pkcs8(em: &mut Emitter<'_>, data: &[u8], loc: Location) {
+    let k = kb();
+    let pbe = pbe_info(data).unwrap_or_default();
+    let protection = pbe.cipher.map(|(id, bits)| k.algorithm_ref(id, None, bits));
+    let weak = |a: &AlgorithmRef| {
+        matches!(
+            k.classify(a).status,
+            QuantumStatus::Broken | QuantumStatus::Weak
+        )
+    };
+    if let Some(c) = protection.clone().filter(|c| weak(c)) {
+        let mut d = em.draft(
+            "key.pkcs8.weak-pbe",
+            Category::Key,
+            c,
+            Operation::Encrypt,
+            loc.clone(),
+        );
+        d.primitive = Some(Primitive::BlockCipher);
+        em.push(d);
+    }
+    if let Some(h) = pbe.hash.map(|h| k.algorithm_ref(h, None, None))
+        && weak(&h)
+    {
+        let mut d = em.draft(
+            "key.pkcs8.weak-pbe#hash",
+            Category::Key,
+            h,
+            Operation::Digest,
+            loc.clone(),
+        );
+        d.primitive = Some(Primitive::Hash);
+        em.push(d);
+    }
+    em.out.keys.push(KeyAsset {
+        id: fp(data)[..32].to_string(),
+        kind: "private-key".into(),
+        algorithm: AlgorithmRef {
+            id: "unknown".into(),
+            name: "encrypted PKCS#8".into(),
+            param: None,
+            bits: None,
+        },
+        format: "pkcs8-encrypted".into(),
+        encrypted: true,
+        comment: None,
+        protection,
+        locations: vec![loc],
+    });
+}
+
+/// Reference for an algorithm OID the knowledge base does not know.
+fn unknown_oid(oid: &str) -> AlgorithmRef {
+    AlgorithmRef {
+        id: "unknown".into(),
+        name: format!("unknown ({oid})"),
+        param: Some(oid.to_string()),
+        bits: None,
+    }
+}
+
+/// Text with `\n` / `\r\n` escapes turned into newlines, and for each byte of
+/// the result its offset in the original (so findings keep original lines).
+fn unescape_newlines(text: &str) -> (String, Vec<usize>) {
+    let b = text.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut map = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i..].starts_with(b"\\r\\n") {
+            out.push(b'\n');
+            map.push(i);
+            i += 4;
+        } else if b[i..].starts_with(b"\\n") {
+            out.push(b'\n');
+            map.push(i);
+            i += 2;
+        } else {
+            out.push(b[i]);
+            map.push(i);
+            i += 1;
+        }
+    }
+    map.push(b.len());
+    (String::from_utf8_lossy(&out).into_owned(), map)
+}
+
 /// A DER file: certificate, PKCS#8, SPKI or PKCS#1.
 fn der_blob(em: &mut Emitter<'_>, data: &[u8], format: &str, loc: Location) {
     if parse_cert(data, format).is_some() {
@@ -946,6 +1126,7 @@ fn pkcs12(em: &mut Emitter<'_>) {
         comment: Some(
             "contents are password-protected; certificates inside were not inspected".into(),
         ),
+        protection: None,
         locations: vec![loc],
     });
 }
@@ -1014,6 +1195,24 @@ fn jks(em: &mut Emitter<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_oids_are_not_reported_as_rsa() {
+        let a = algorithm_from_oid("1.3.6.1.4.1.99999.1.2", None, None).unwrap();
+        assert_eq!(a.id, "unknown");
+        assert_eq!(a.param.as_deref(), Some("1.3.6.1.4.1.99999.1.2"));
+        assert_eq!(kb().classify(&a).status, QuantumStatus::Unknown);
+    }
+
+    #[test]
+    fn escaped_newlines_map_back_to_original_offsets() {
+        let src = "a\\nb\\r\\nc";
+        let (text, map) = unescape_newlines(src);
+        assert_eq!(text, "a\nb\nc");
+        assert_eq!(map[2], 3, "'b' sits at byte 3 of the original");
+        assert_eq!(map[4], 8, "'c' sits at byte 8 of the original");
+        assert_eq!(map[text.len()], src.len());
+    }
 
     #[test]
     fn ssh_blob_rsa_bits() {

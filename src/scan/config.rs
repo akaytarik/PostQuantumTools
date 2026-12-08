@@ -401,5 +401,6 @@ pub fn scan_file(file: &FileCtx<'_>) -> FileOutput {
     {
         scan_ipsec(&mut c);
     }
+    super::source::apply_inline_suppressions(&mut c.out.findings, text);
     c.out
 }

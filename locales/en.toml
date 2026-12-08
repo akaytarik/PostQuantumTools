@@ -178,6 +178,10 @@ private = "{alg} private key ({format})"
 public = "{alg} public key ({format})"
 parameters = "{alg} Diffie-Hellman parameters"
 
+[rule.key.pkcs8]
+weak-pbe = "Encrypted private key protected with legacy {alg} (PKCS#8 password-based encryption)"
+"weak-pbe#hash" = "Encrypted private key derives its encryption key with {alg} (PKCS#8 password-based encryption)"
+
 [rule.keystore.pkcs12]
 legacy-pbe = "PKCS#12 keystore protected with legacy {alg} encryption"
 

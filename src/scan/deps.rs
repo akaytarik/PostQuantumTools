@@ -644,6 +644,7 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         );
         out.findings.push(finish(dr, ctx.lang));
     }
+    super::source::apply_inline_suppressions(&mut out.findings, text);
     out
 }
 

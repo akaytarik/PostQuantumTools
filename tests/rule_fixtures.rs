@@ -481,3 +481,84 @@ fn rule_logic_fixes() {
         );
     }
 }
+
+#[test]
+fn encrypted_pkcs8_protection_is_inspected() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/keys");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    let at = |rule: &str, file: &str, alg: &str| {
+        r.findings.iter().any(|f| {
+            f.rule_id == rule && f.location.path.as_deref() == Some(file) && f.algorithm.id == alg
+        })
+    };
+    assert!(at("key.pkcs8.weak-pbe", "legacy-3des.p8.pem", "3des"));
+    assert!(at("key.pkcs8.weak-pbe#hash", "legacy-3des.p8.pem", "sha1"));
+    assert!(at("key.pkcs8.weak-pbe", "pbes2-des3-sha1.p8.pem", "3des"));
+    assert!(at(
+        "key.pkcs8.weak-pbe#hash",
+        "pbes2-des3-sha1.p8.pem",
+        "sha1"
+    ));
+    assert!(
+        !r.findings
+            .iter()
+            .any(|f| f.location.path.as_deref() == Some("pbes2-aes256.p8.pem")),
+        "PBES2 with AES-256 and HMAC-SHA256 is fine"
+    );
+    let aes = r
+        .keys
+        .iter()
+        .find(|k| k.locations[0].path.as_deref() == Some("pbes2-aes256.p8.pem"))
+        .unwrap();
+    assert!(aes.encrypted);
+    assert_eq!(
+        aes.protection.as_ref().map(|a| a.name.as_str()),
+        Some("AES-256")
+    );
+}
+
+#[test]
+fn inline_ignore_in_keys_config_and_deps() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/suppress");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    let get = |rule: &str, file: &str| {
+        r.findings
+            .iter()
+            .find(|f| f.rule_id == rule && f.location.path.as_deref() == Some(file))
+            .unwrap_or_else(|| panic!("{rule} in {file}: {:#?}", r.findings))
+    };
+    assert_eq!(
+        get("ssh.kex.no-pq", "sshd_config").suppressed.as_deref(),
+        Some("inline")
+    );
+    assert_eq!(
+        get("key.public", "ignored.pem").suppressed.as_deref(),
+        Some("inline")
+    );
+    assert_eq!(
+        get("dep.library", "requirements.txt").suppressed.as_deref(),
+        Some("inline")
+    );
+    // A PEM block with escaped newlines keeps the line of the source string.
+    let embedded = get("key.public", "embedded_key.py");
+    assert_eq!(embedded.location.line, Some(5));
+    assert!(embedded.suppressed.is_none());
+    assert!(
+        embedded
+            .location
+            .snippet
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("VERIFY_KEY = ")
+    );
+}

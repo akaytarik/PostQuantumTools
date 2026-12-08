@@ -563,6 +563,9 @@ pub struct KeyAsset {
     pub encrypted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// Cipher protecting an encrypted key (PBES2 AES-256, legacy 3DES ...), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection: Option<AlgorithmRef>,
     pub locations: Vec<Location>,
 }
 

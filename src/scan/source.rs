@@ -87,6 +87,19 @@ pub fn inline_suppression(
     None
 }
 
+/// Applies `pqtools:ignore` comments in `text` to the findings of a scanner
+/// that does not go through the rule engine (keys, config, dependencies).
+pub fn apply_inline_suppressions(findings: &mut [Finding], text: &str) {
+    let idx = LineIndex::new(text);
+    for f in findings.iter_mut().filter(|f| f.suppressed.is_none()) {
+        if let Some(line) = f.location.line
+            && let Some(s) = inline_suppression(text, &idx, line, &f.rule_id)
+        {
+            f.suppressed = Some(s);
+        }
+    }
+}
+
 fn first_group<'t>(caps: &Captures<'t>, rule: &Rule, prefix: &str) -> Option<&'t str> {
     rule.regex
         .capture_names()
