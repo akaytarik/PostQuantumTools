@@ -176,16 +176,24 @@ rule_generic = "Cryptography that needs post-quantum migration ({rule})"
 rule_generic_full = "Rule {rule} matched these algorithms: {algs}. Each result names the algorithm found, its replacement and the migration deadline."
 rule_generic_help = "Follow the replacement and deadline given in each result. Inline suppression: add `pqtools:ignore[{rule}]` on the line."
 
+[keys]
+pkcs12-locked = "contents are password-protected; certificates and keys inside were not inspected (use --keystore-password or PQTOOLS_KEYSTORE_PASSWORD)"
+pkcs12-wrong-password = "the keystore password did not open the encrypted PKCS#12 contents"
+pkcs12-unparsed = "not a readable PKCS#12 structure; contents were not inspected"
+archive-unreadable = "not a readable ZIP archive; signing certificates were not inspected"
+
 [rule.cert]
 public-key = "Certificate {subject} has a {alg} public key (valid until {not_after})"
 signature = "Certificate {subject} is signed with {alg} by {issuer}"
 "signature#hash" = "Certificate {subject} signature uses {alg}"
 request = "Certificate signing request with a {alg} key"
+expired = "Certificate {subject} expired on {not_after}"
 
 [rule.key]
 private = "{alg} private key ({format})"
 public = "{alg} public key ({format})"
 parameters = "{alg} Diffie-Hellman parameters"
+secret = "{alg} secret key ({format})"
 
 [rule.key.pkcs8]
 weak-pbe = "Encrypted private key protected with legacy {alg} (PKCS#8 password-based encryption)"
@@ -193,6 +201,10 @@ weak-pbe = "Encrypted private key protected with legacy {alg} (PKCS#8 password-b
 
 [rule.keystore.pkcs12]
 legacy-pbe = "PKCS#12 keystore protected with legacy {alg} encryption"
+
+[rule.cms]
+signer = "Signed data ({format}) is signed with {alg}"
+"signer#hash" = "Signed data ({format}) uses the {alg} digest"
 
 [rule.ssh]
 hostkey = "SSH host key uses {alg} ({file})"

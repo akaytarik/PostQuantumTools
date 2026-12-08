@@ -97,6 +97,25 @@ pub struct ScanOptions {
     pub extra_rules: Vec<PathBuf>,
     pub scanners: Scanners,
     pub lang: Lang,
+    /// Opens encrypted PKCS#12 keystores; never written to reports.
+    pub keystore_password: Option<Secret>,
+}
+
+/// A secret string that is redacted in `Debug` output.
+#[derive(Clone, Default)]
+pub struct Secret(pub String);
+
+impl std::str::FromStr for Secret {
+    type Err = std::convert::Infallible;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Secret(s.to_string()))
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(<redacted>)")
+    }
 }
 
 /// Everything one file contributed.
@@ -130,6 +149,8 @@ pub struct FileCtx<'a> {
     /// UTF-8 text (lossy) unless the file is binary.
     pub text: Option<&'a str>,
     pub lang: Lang,
+    /// Password for encrypted PKCS#12 keystores (`--keystore-password`).
+    pub keystore_password: Option<&'a str>,
 }
 
 fn scan_file(
@@ -166,7 +187,15 @@ fn scan_file(
         out.extend(deps::scan_file(ctx));
     }
     if opts.scanners.keys && keys::is_candidate(ctx.file_name, ctx.text) {
-        out.extend(keys::scan_file(ctx, detected.is_some_and(|l| l.is_code())));
+        let k = keys::scan_file(ctx, detected.is_some_and(|l| l.is_code()));
+        // A JSON Web Key file parsed structurally: the generic JOSE text rules
+        // would only repeat (less precisely) what the key scanner reports.
+        if k.keys.iter().any(|a| a.format == "jwk") {
+            out.findings.retain(|f| {
+                !(f.rule_id.starts_with("generic.jwk-") || f.rule_id.starts_with("generic.jose-"))
+            });
+        }
+        out.extend(k);
     }
     finding::dedup_same_line(&mut out.findings);
     out
@@ -208,6 +237,40 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                 } else {
                     e.rel.clone()
                 };
+                let file_name = e
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if keys::archive::is_archive(&file_name) {
+                    if !opts.scanners.keys || e.deps_only {
+                        return FileOutput::default();
+                    }
+                    let ctx = FileCtx {
+                        path: &display,
+                        file_name: &file_name,
+                        bytes: &[],
+                        text: None,
+                        lang: opts.lang,
+                        keystore_password: None,
+                    };
+                    let out = match std::fs::File::open(&e.path) {
+                        Ok(f) => keys::archive::scan(&mut std::io::BufReader::new(f), &ctx),
+                        Err(err) => {
+                            skipped.fetch_add(1, Ordering::Relaxed);
+                            return FileOutput {
+                                issues: vec![ScanIssue {
+                                    target: display,
+                                    message: err.to_string(),
+                                }],
+                                ..Default::default()
+                            };
+                        }
+                    };
+                    scanned.fetch_add(1, Ordering::Relaxed);
+                    bytes.fetch_add(e.size, Ordering::Relaxed);
+                    return out;
+                }
                 let data = match std::fs::read(&e.path) {
                     Ok(d) => d,
                     Err(err) => {
@@ -224,17 +287,13 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                 let binary = walker::looks_binary(&data);
                 let text = (!binary).then(|| String::from_utf8_lossy(&data));
                 let detected = lang::detect(&e.path);
-                let file_name = e
-                    .path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
                 let ctx = FileCtx {
                     path: &display,
                     file_name: &file_name,
                     bytes: &data,
                     text: text.as_deref(),
                     lang: opts.lang,
+                    keystore_password: opts.keystore_password.as_ref().map(|s| s.0.as_str()),
                 };
                 let out = scan_file(&rules, opts, &ctx, detected, e.deps_only);
                 scanned.fetch_add(1, Ordering::Relaxed);

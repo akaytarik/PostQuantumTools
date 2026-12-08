@@ -556,6 +556,9 @@ pub struct CertificateAsset {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extended_key_usage: Vec<String>,
     pub format: String,
+    /// `notAfter` is in the past (relative to the scan date).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expired: bool,
     pub locations: Vec<Location>,
 }
 

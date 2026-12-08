@@ -214,6 +214,10 @@ pub fn dedup_same_line(findings: &mut Vec<Finding>) {
         let (Some(path), Some(line)) = (&f.location.path, f.location.line) else {
             continue;
         };
+        // Informational companions of another finding on the same line.
+        if f.rule_id == "cert.expired" {
+            continue;
+        }
         let kept = groups
             .entry((path.clone(), line, f.algorithm.id.clone()))
             .or_default();

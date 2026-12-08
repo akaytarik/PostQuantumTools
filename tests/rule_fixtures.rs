@@ -267,6 +267,126 @@ fn lockfile_fixtures() {
     );
 }
 
+#[test]
+fn keystore_and_archive_fixtures() {
+    use pqtools::scan::{ScanOptions, Secret, run};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let scan = |password: Option<&str>| {
+        run(&ScanOptions {
+            targets: vec![root.join("keystores"), root.join("archives")],
+            keystore_password: password.map(|p| Secret(p.into())),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let r = scan(None);
+    let has = |r: &pqtools::model::ScanReport, rule: &str, file: &str, alg: &str| {
+        r.findings.iter().any(|f| {
+            f.rule_id == rule
+                && f.location
+                    .path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with(file))
+                && f.algorithm.name == alg
+        })
+    };
+    // X.509 details: DSA/DH sizes from SPKI parameters, RSASSA-PSS hash, expiry.
+    assert!(has(&r, "key.public", "dsa-2048.pub.pem", "DSA-2048"));
+    assert!(has(&r, "key.public", "dh-2048.pub.pem", "DH-2048"));
+    let pss = r
+        .certificates
+        .iter()
+        .find(|c| c.subject == "CN=pss.example.com" && c.format == "pem")
+        .unwrap();
+    assert_eq!(pss.signature_hash.as_deref(), Some("sha256"));
+    assert!(!pss.expired);
+    assert!(has(&r, "cert.expired", "expired.crt", "EC P-256"));
+    let expired = r
+        .findings
+        .iter()
+        .find(|f| f.rule_id == "cert.expired")
+        .unwrap();
+    assert_eq!(expired.severity, pqtools::model::Severity::Info);
+    // PKCS#7 chains, DER and PEM.
+    assert!(has(&r, "cert.public-key", "chain.p7b", "RSA-2048"));
+    assert!(has(&r, "cert.public-key", "chain.p7b", "EC P-256"));
+    assert!(has(&r, "cert.public-key", "chain-pem.p7c", "RSA-2048"));
+    // Binary OpenPGP.
+    assert!(has(&r, "key.public", "pgp-rsa.gpg", "RSA-3072"));
+    // JSON Web Key Set: real RSA size, curves, PQ and secret keys; no duplicate text-rule hits.
+    for (rule, alg) in [
+        ("key.public", "RSA-2048"),
+        ("key.public", "ECDSA P-256"),
+        ("key.public", "Ed25519"),
+        ("key.public", "ML-DSA-65"),
+        ("key.secret", "HMAC-SHA-256"),
+    ] {
+        assert!(has(&r, rule, "jwks.json", alg), "{rule} {alg}");
+    }
+    assert!(
+        r.findings
+            .iter()
+            .all(|f| !f.rule_id.starts_with("generic.jo") && !f.rule_id.starts_with("generic.jwk"))
+    );
+    let jwk = r
+        .findings
+        .iter()
+        .find(|f| {
+            f.algorithm.name == "RSA-2048" && f.context.get("format").is_some_and(|v| v == "jwk")
+        })
+        .unwrap();
+    assert_eq!(jwk.context["kid"], "rsa-2048");
+    assert_eq!(jwk.location.line, Some(4));
+    // Signed archives: JAR signature block (PKCS#7) and APK v2 signing block.
+    assert!(has(&r, "cert.public-key", "signed.jar", "RSA-2048"));
+    assert!(has(&r, "cms.signer", "signed.jar", "RSA"));
+    let apk = r
+        .findings
+        .iter()
+        .find(|f| {
+            f.location
+                .path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("app.apk"))
+        })
+        .unwrap();
+    assert_eq!(
+        apk.location.snippet.as_deref(),
+        Some("APK Signing Block (apk-v2)")
+    );
+    // PKCS#12 without a password: unencrypted bags are read, encrypted ones are not.
+    assert!(has(&r, "cert.public-key", "plain-certs.p12", "RSA-2048"));
+    assert!(!has(&r, "cert.public-key", "modern-aes.p12", "RSA-2048"));
+    assert!(has(
+        &r,
+        "keystore.pkcs12.legacy-pbe",
+        "legacy-rc2.p12",
+        "RC2"
+    ));
+    let locked = r
+        .keys
+        .iter()
+        .filter(|k| {
+            k.kind == "keystore"
+                && k.comment
+                    .as_deref()
+                    .is_some_and(|c| c.contains("--keystore-password"))
+        })
+        .count();
+    assert_eq!(locked, 2);
+    // With the password: PBES2/AES-256 and legacy RC2-40 + 3DES contents.
+    let r = scan(Some("changeit"));
+    assert!(has(&r, "cert.public-key", "modern-aes.p12", "RSA-2048"));
+    assert!(has(&r, "key.private", "modern-aes.p12", "RSA-2048"));
+    assert!(has(&r, "cert.public-key", "legacy-rc2.p12", "EC P-256"));
+    assert!(has(&r, "key.private", "legacy-rc2.p12", "EC P-256"));
+    assert!(r.issues.is_empty(), "{:?}", r.issues);
+    // A wrong password is reported, not guessed around.
+    let r = scan(Some("wrong"));
+    assert!(!has(&r, "key.private", "modern-aes.p12", "RSA-2048"));
+    assert_eq!(r.issues.len(), 2, "{:?}", r.issues);
+}
+
 /// Representative texts for the open parts of a capture group (`\w+`, `\d*`).
 const FILLS: &[&str] = &[
     "256",

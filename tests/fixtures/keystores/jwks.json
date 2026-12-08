@@ -1,0 +1,39 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "rsa-2048",
+      "use": "sig",
+      "alg": "RS256",
+      "n": "ul0YKxHhMg23MW1hm7tFaCWw4qQJEzS7X_xIGPdxPSKdbzuwufn4XgpCT54wF_C5plsZLLQ0xdGVBS_8Vx_HgO8n2XGDe1u0f9kQX0SXXGvlLluuIKPAXkdSwsMdRkPHqlklPWszOFSeyLExLz9e16pE7fY7l73NXs8qO4jFWhFrFkNNbrm6Spa9gC_KiUKxcQ1kxqcGqeh0pGaBZPTx1_D4V4MNsS08TOVF9ZpGnS8Cqov4hlzM0mXgrumhYasbbxdn8IW4m1HnE-PnXQgSiwW7dSELdwkttHxy-OhzbA0FLZI4cODdo2Er-bDhpthrm5pB8jWsO4wiaCnFxhs3vQ",
+      "e": "AQAB"
+    },
+    {
+      "kty": "EC",
+      "kid": "ec-p256",
+      "use": "sig",
+      "alg": "ES256",
+      "crv": "P-256",
+      "x": "gAgy0-sZYjBYUYSrHBUH7P0BlIi7_gg4jksdXCSZmgM",
+      "y": "-seKrjJNKlHckUmnZA851UzjXrJ4XwaLdGSJ3gaVJX4"
+    },
+    {
+      "kty": "OKP",
+      "kid": "ed",
+      "crv": "Ed25519",
+      "x": "M7tgS5FbfJPEDkot1UlG9QixOYHYlYNNp7X0weljCKs"
+    },
+    {
+      "kty": "AKP",
+      "kid": "mldsa",
+      "alg": "ML-DSA-65",
+      "pub": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+    },
+    {
+      "kty": "oct",
+      "kid": "hmac",
+      "alg": "HS256",
+      "k": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+    }
+  ]
+}

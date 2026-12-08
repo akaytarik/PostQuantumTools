@@ -157,6 +157,15 @@ pub struct ScanArgs {
     /// Maximum file size in MiB.
     #[arg(long, value_name = "MIB")]
     pub max_file_size: Option<u64>,
+    /// Password to open encrypted PKCS#12 keystores and list the certificates and
+    /// keys inside (prefer the environment variable: arguments are visible to other users).
+    #[arg(
+        long,
+        value_name = "PASSWORD",
+        env = "PQTOOLS_KEYSTORE_PASSWORD",
+        hide_env_values = true
+    )]
+    pub keystore_password: Option<scan::Secret>,
     /// Assumed CRQC year for Mosca's theorem.
     #[arg(long)]
     pub crqc_year: Option<u16>,
@@ -443,6 +452,7 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
         extra_rules,
         scanners: Scanners::from_names(scanners)?,
         lang,
+        keystore_password: a.keystore_password.clone(),
     };
     let mut report = scan::run(&opts)?;
     apply_baseline(&mut report, &a.out, lang)?;

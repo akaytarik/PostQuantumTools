@@ -138,7 +138,10 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             continue;
         }
         let Ok(md) = e.metadata() else { continue };
-        if md.len() == 0 || md.len() > opts.max_file_size {
+        // Archives are not read whole (only their signature entries), so the size
+        // limit does not apply to them.
+        let archive = super::keys::archive::is_archive(&name);
+        if md.len() == 0 || (md.len() > opts.max_file_size && !archive) {
             continue;
         }
         out.push(Entry {

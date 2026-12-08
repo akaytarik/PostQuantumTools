@@ -1,5 +1,11 @@
 //! Certificates and key material: PEM/DER X.509, PKCS#1/#8, SEC1, SPKI, DH parameters,
-//! OpenSSH private/public keys, authorized_keys/known_hosts, PuTTY, OpenPGP, JKS/JCEKS, PKCS#12.
+//! OpenSSH private/public keys, authorized_keys/known_hosts, PuTTY, OpenPGP (armored and
+//! binary), JKS/JCEKS, PKCS#12, PKCS#7/CMS, JSON Web Keys and signed JAR/APK archives.
+
+pub mod archive;
+mod cms;
+mod jwk;
+mod pkcs12;
 
 use super::der::{self, BIT_STRING, INTEGER, OCTET_STRING, OID, SEQUENCE};
 use super::finding::{Draft, finish};
@@ -33,6 +39,9 @@ const KEY_EXTS: &[&str] = &[
     "req",
     "p7b",
     "p7c",
+    "p7s",
+    "jwk",
+    "jwks",
     "asc",
     "gpg",
     "pgp",
@@ -61,6 +70,7 @@ pub fn is_candidate(file_name: &str, text: Option<&str>) -> bool {
         || lower.starts_with("id_ed25519")
         || (lower.starts_with("ssh_host_") && lower.contains("_key"))
         || text.is_some_and(|t| t.contains("-----BEGIN ") || t.contains("PuTTY-User-Key-File"))
+        || jwk::is_candidate(&lower, text)
 }
 
 fn fp(bytes: &[u8]) -> String {
@@ -74,12 +84,26 @@ pub fn spki_algorithm(spki: &[u8]) -> Option<AlgorithmRef> {
         return None;
     }
     let ch = der::children(seq.value);
-    let (oid, param) = der::algorithm_identifier(ch.first()?)?;
+    let alg_id = ch.first()?;
+    let (oid, param) = der::algorithm_identifier(alg_id)?;
     let key = ch
         .get(1)
         .filter(|t| t.tag == BIT_STRING)
         .map(|t| t.value.get(1..).unwrap_or(&[]));
-    algorithm_from_oid(&oid, param.as_deref(), key)
+    let mut a = algorithm_from_oid(&oid, param.as_deref(), key)?;
+    if matches!(a.id.as_str(), "dsa" | "dh") && a.bits.is_none() {
+        // Dss-Parms / DomainParameters / DHParameter: the prime p comes first.
+        a.bits = der::children(alg_id.value)
+            .get(1)
+            .filter(|t| t.tag == SEQUENCE)
+            .and_then(|t| der::children(t.value).first().copied())
+            .filter(|t| t.tag == INTEGER)
+            .map(|t| der::int_bits(t.value));
+        if a.bits.is_some() {
+            a = kb().algorithm_ref(&a.id, a.param.as_deref(), a.bits);
+        }
+    }
+    Some(a)
 }
 
 fn algorithm_from_oid(
@@ -343,6 +367,18 @@ fn parse_cert(der_bytes: &[u8], format: &str) -> Option<ParsedCert> {
         }
         None => (unknown_oid(&sig_oid), None, None),
     };
+    // RSASSA-PSS names its hash in the parameters (default SHA-1).
+    let (sig_hash, hash_name) = if sig_oid == RSASSA_PSS && hash_name.is_none() {
+        let h = pss_hash(der_bytes).unwrap_or("sha1");
+        let (id, p) = oids::hash_ref(h);
+        (
+            Some(k.algorithm_ref(id, p.as_deref(), None)),
+            Some(h.to_string()),
+        )
+    } else {
+        (sig_hash, hash_name)
+    };
+    let expired = cert.validity().not_after.to_datetime().date() < crate::risk::today();
     let fmt_time = |t: &ASN1Time| crate::risk::fmt_date(t.to_datetime().date());
     let rfc3339 = |t: &ASN1Time| {
         let d = t.to_datetime();
@@ -402,9 +438,41 @@ fn parse_cert(der_bytes: &[u8], format: &str) -> Option<ParsedCert> {
             san,
             extended_key_usage: eku,
             format: format.to_string(),
+            expired,
             locations: Vec::new(),
         },
         sig_hash,
+    })
+}
+
+const RSASSA_PSS: &str = "1.2.840.113549.1.1.10";
+
+/// Hash of an RSASSA-PSS certificate signature: `RSASSA-PSS-params` →
+/// `[0] hashAlgorithm` (absent means SHA-1).
+fn pss_hash(cert_der: &[u8]) -> Option<&'static str> {
+    let (cert, _) = der::read(cert_der)?;
+    let sig_alg = *der::children(cert.value).get(1)?;
+    let params = *der::children(sig_alg.value).get(1)?;
+    let Some(hash) = der::children(params.value)
+        .into_iter()
+        .find(|t| t.tag == 0xa0)
+    else {
+        return Some("sha1");
+    };
+    let (alg, _) = der::read(hash.value)?;
+    let (oid, _) = der::algorithm_identifier(&alg)?;
+    let info = oids::lookup(&oid)?;
+    Some(match (info.algorithm, info.param) {
+        ("sha1", _) => "sha1",
+        ("md5", _) => "md5",
+        ("sha2", Some("224")) => "sha224",
+        ("sha2", Some("256")) => "sha256",
+        ("sha2", Some("384")) => "sha384",
+        ("sha2", Some("512")) => "sha512",
+        ("sha3", Some("256")) => "sha3-256",
+        ("sha3", Some("384")) => "sha3-384",
+        ("sha3", Some("512")) => "sha3-512",
+        _ => return None,
     })
 }
 
@@ -431,6 +499,7 @@ pub fn certificate_findings(
         bytes: &[],
         text: None,
         lang,
+        keystore_password: None,
     };
     let mut em = Emitter {
         ctx: &ctx,
@@ -496,13 +565,16 @@ impl<'a> Emitter<'a> {
         };
         let c = &pc.asset;
         let cn = short_name(&c.subject);
-        let ctx_pairs = [
+        let mut ctx_pairs = vec![
             ("subject", cn.clone()),
             ("issuer", short_name(&c.issuer)),
             ("not_after", c.not_after.clone()),
             ("ca", c.is_ca.to_string()),
             ("self_signed", c.self_signed.to_string()),
         ];
+        if c.expired {
+            ctx_pairs.push(("expired", "true".into()));
+        }
         let mut d = self.draft(
             "cert.public-key",
             Category::Certificate,
@@ -549,6 +621,25 @@ impl<'a> Emitter<'a> {
             }
             self.push(d);
         }
+        if c.expired {
+            // Hygiene, not quantum risk: informational.
+            let mut d = self.draft(
+                "cert.expired",
+                Category::Certificate,
+                c.public_key.clone(),
+                Operation::Certificate,
+                loc.clone(),
+            );
+            d.status = Some(QuantumStatus::Unknown);
+            d.primitive = Some(Primitive::Signature);
+            d.confidence = Confidence::High;
+            for (k, v) in &ctx_pairs {
+                d.context.insert((*k).into(), v.clone());
+            }
+            d.tags.push("expired-certificate".into());
+            d.asset = Some(c.id.clone());
+            self.push(d);
+        }
         let mut asset = pc.asset;
         asset.locations.push(loc);
         self.out.certificates.push(asset);
@@ -566,9 +657,9 @@ impl<'a> Emitter<'a> {
         let id = fp(raw)[..32].to_string();
         let rule = match kind {
             "private-key" => "key.private",
+            "secret-key" => "key.secret",
             "public-key" => "key.public",
-            "parameters" => "key.parameters",
-            _ => "key.material",
+            _ => "key.parameters",
         };
         let mut d = self.draft(
             rule,
@@ -578,10 +669,10 @@ impl<'a> Emitter<'a> {
             loc.clone(),
         );
         d.context.insert("format".into(), format.into());
-        if kind == "private-key" {
+        if kind == "private-key" || kind == "secret-key" {
             d.context.insert("encrypted".into(), encrypted.to_string());
             if !encrypted {
-                d.tags.push("unencrypted-private-key".into());
+                d.tags.push(format!("unencrypted-{kind}"));
             }
         }
         d.asset = Some(id.clone());
@@ -658,22 +749,51 @@ pub fn scan_file(ctx: &FileCtx<'_>, detected_language: bool) -> FileOutput {
     let der_like = bytes.first() == Some(&SEQUENCE)
         && matches!(
             ext,
-            "der" | "cer" | "crt" | "p12" | "pfx" | "key" | "pub" | "p7b"
+            "der" | "cer" | "crt" | "p12" | "pfx" | "key" | "pub" | "p7b" | "p7c" | "p7s"
         )
         && bytes
             .iter()
             .take(64)
             .any(|b| *b < 0x09 || (*b > 0x0d && *b < 0x20) || *b >= 0x80);
+    // Binary OpenPGP (transferable keys, keyrings): the first byte is a packet tag.
+    let pgp_binary = matches!(ext, "gpg" | "pgp" | "key" | "pub")
+        && bytes
+            .first()
+            .is_some_and(|b| b & 0x80 != 0 && b & 0x40 == 0 || matches!(b, 0xc5 | 0xc6));
+    if pgp_binary {
+        let loc = em.loc(None, None);
+        for (secret, a) in pgp_keys(bytes) {
+            em.key(
+                if secret { "private-key" } else { "public-key" },
+                a,
+                "openpgp",
+                false,
+                bytes,
+                loc.clone(),
+            );
+        }
+        return em.out;
+    }
     if ctx.text.is_none() || der_like {
         if lower.ends_with(".p12") || lower.ends_with(".pfx") {
             pkcs12(&mut em);
         } else if bytes.first() == Some(&SEQUENCE) {
             let loc = em.loc(None, None);
-            der_blob(&mut em, bytes, "der", loc);
+            let format = if matches!(ext, "p7b" | "p7c" | "p7s") {
+                "pkcs7"
+            } else {
+                "der"
+            };
+            der_blob(&mut em, bytes, format, loc);
         }
         return em.out;
     }
     let Some(text) = ctx.text else { return em.out };
+    if jwk::is_candidate(&lower, Some(text)) {
+        jwk::scan(&mut em, text);
+        super::source::apply_inline_suppressions(&mut em.out.findings, text);
+        return em.out;
+    }
 
     // PEM blocks (also inside source strings with escaped newlines).
     let (unescaped, offsets);
@@ -873,6 +993,9 @@ fn pem_block(
             if let Some(a) = ssh_key_blob(data) {
                 em.key("public-key", a, "ssh2", false, data, loc);
             }
+        }
+        "PKCS7" | "CMS" | "PKCS #7 SIGNED DATA" => {
+            cms::emit(em, data, "pkcs7", loc);
         }
         "PGP PUBLIC KEY BLOCK" | "PGP PRIVATE KEY BLOCK" => {
             for (secret, a) in pgp_keys(data) {
@@ -1090,8 +1213,11 @@ fn unescape_newlines(text: &str) -> (String, Vec<usize>) {
     (String::from_utf8_lossy(&out).into_owned(), map)
 }
 
-/// A DER file: certificate, PKCS#8, SPKI or PKCS#1.
+/// A DER file: certificate, PKCS#7/CMS, PKCS#8, SPKI or PKCS#1.
 fn der_blob(em: &mut Emitter<'_>, data: &[u8], format: &str, loc: Location) {
+    if cms::emit(em, data, "pkcs7", loc.clone()) {
+        return;
+    }
     if parse_cert(data, format).is_some() {
         em.certificate(data, format, loc);
     } else if let Some(a) = pkcs8_algorithm(data) {
@@ -1126,6 +1252,34 @@ fn pkcs12(em: &mut Emitter<'_>) {
             em.push(d);
         }
     }
+    let contents = pkcs12::read(b, em.ctx.keystore_password);
+    let lang = em.ctx.lang;
+    let comment = match &contents {
+        None => Some(crate::i18n::t(lang, "keys.pkcs12-unparsed")),
+        Some(c) if c.failed > 0 => {
+            em.out.issues.push(ScanIssue {
+                target: em.ctx.path.into(),
+                message: crate::i18n::t(lang, "keys.pkcs12-wrong-password"),
+            });
+            Some(crate::i18n::t(lang, "keys.pkcs12-wrong-password"))
+        }
+        Some(c) if c.locked > 0 => Some(crate::i18n::t(lang, "keys.pkcs12-locked")),
+        Some(_) => None,
+    };
+    for (name, cert) in contents.iter().flat_map(|c| &c.certs) {
+        let mut l = loc.clone();
+        l.snippet = name.as_ref().map(|n| format!("alias: {n}"));
+        em.certificate(cert, "pkcs12", l);
+    }
+    for (name, key) in contents.iter().flat_map(|c| &c.keys) {
+        let Some(a) = pkcs8_algorithm(key) else {
+            continue;
+        };
+        let mut l = loc.clone();
+        l.snippet = name.as_ref().map(|n| format!("alias: {n}"));
+        // Stored inside the (encrypted or MAC-protected) keystore.
+        em.key("private-key", a, "pkcs12", true, key, l);
+    }
     em.out.keys.push(KeyAsset {
         id: fp(b)[..32].to_string(),
         kind: "keystore".into(),
@@ -1137,9 +1291,7 @@ fn pkcs12(em: &mut Emitter<'_>) {
         },
         format: "pkcs12".into(),
         encrypted: true,
-        comment: Some(
-            "contents are password-protected; certificates inside were not inspected".into(),
-        ),
+        comment,
         protection: None,
         locations: vec![loc],
     });
@@ -1245,6 +1397,75 @@ mod tests {
         let a = ssh_key_blob(&blob).unwrap();
         assert_eq!(a.id, "rsa");
         assert_eq!(a.bits, Some(2048));
+    }
+
+    fn fixture(rel: &str) -> Vec<u8> {
+        std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap()
+    }
+
+    /// Truncated and corrupted inputs must never panic and must not invent keys.
+    #[test]
+    fn hostile_inputs_are_safe() {
+        let ctx = |b: &'static [u8]| FileCtx {
+            path: "x",
+            file_name: "x.apk",
+            bytes: b,
+            text: None,
+            lang: crate::i18n::Lang::En,
+            keystore_password: Some("changeit"),
+        };
+        for rel in [
+            "tests/fixtures/archives/app.apk",
+            "tests/fixtures/archives/signed.jar",
+            "tests/fixtures/keystores/modern-aes.p12",
+            "tests/fixtures/keystores/legacy-rc2.p12",
+            "tests/fixtures/keystores/chain.p7b",
+            "tests/fixtures/keystores/pgp-rsa.gpg",
+        ] {
+            let full = fixture(rel);
+            for cut in (0..full.len()).step_by(full.len() / 97 + 1) {
+                let mut part = full[..cut].to_vec();
+                let _ = pkcs12::read(&part, Some("changeit"));
+                let _ = cms::signed_data(&part);
+                let _ = pgp_keys(&part);
+                let c = ctx(&[]);
+                let _ = archive::scan(&mut std::io::Cursor::new(&part), &c);
+                // Flip a byte in the middle as well.
+                if let Some(b) = part.get_mut(cut / 2) {
+                    *b ^= 0x5a;
+                }
+                let _ = pkcs12::read(&part, Some("changeit"));
+                let _ = archive::scan(&mut std::io::Cursor::new(&part), &c);
+            }
+        }
+        let out = archive::scan(&mut std::io::Cursor::new(b"not a zip"), &ctx(&[]));
+        assert_eq!(out.issues.len(), 1);
+        assert!(pkcs12::read(b"\x30\x03\x02\x01\x03", None).is_none());
+    }
+
+    #[test]
+    fn jwk_details() {
+        let j = |s: &str| jwk::jwk_algorithm(&serde_json::from_str(s).unwrap());
+        let (a, kind) = j(r#"{"kty":"EC","crv":"P-384","alg":"ECDH-ES","d":"AA"}"#).unwrap();
+        assert_eq!(
+            (a.id.as_str(), a.param.as_deref(), kind),
+            ("ecdh", Some("P-384"), "private-key")
+        );
+        let (a, _) = j(r#"{"kty":"OKP","crv":"X25519"}"#).unwrap();
+        assert_eq!(a.id, "x25519");
+        let (a, kind) =
+            j(r#"{"kty":"oct","alg":"A256KW","k":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#)
+                .unwrap();
+        assert_eq!(
+            (a.id.as_str(), a.bits, kind),
+            ("aes", Some(256), "secret-key")
+        );
+        assert!(j(r#"{"kty":"XYZ"}"#).is_none());
+        assert!(jwk::is_candidate("jwks.json", None));
+        assert!(jwk::is_candidate("keys.json", Some(r#"{"kty":"RSA"}"#)));
+        assert!(!jwk::is_candidate("package.json", Some("{}")));
+        assert!(archive::is_archive("App.APK"));
+        assert!(!archive::is_archive("app.zip"));
     }
 
     #[test]

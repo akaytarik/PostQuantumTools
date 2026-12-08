@@ -62,6 +62,46 @@ pub fn children(value: &[u8]) -> Vec<Tlv<'_>> {
     out
 }
 
+/// All children of a constructed element with their complete encodings
+/// (tag, length and value), e.g. to hand a nested certificate to a parser.
+pub fn children_raw(value: &[u8]) -> Vec<(Tlv<'_>, &[u8])> {
+    let mut out = Vec::new();
+    let mut rest = value;
+    while !rest.is_empty() {
+        match read(rest) {
+            Some((t, r)) => {
+                out.push((t, &rest[..rest.len() - r.len()]));
+                rest = r;
+            }
+            None => break,
+        }
+    }
+    out
+}
+
+/// Content of an OCTET STRING, also in its constructed (BER) form.
+pub fn octets(t: &Tlv<'_>) -> Option<Vec<u8>> {
+    match t.tag {
+        OCTET_STRING | 0x80 => Some(t.value.to_vec()),
+        0x24 | 0xa0 => {
+            let mut v = Vec::new();
+            for c in children(t.value) {
+                v.extend(octets(&c)?);
+            }
+            Some(v)
+        }
+        _ => None,
+    }
+}
+
+/// Small unsigned INTEGER.
+pub fn uint(t: &Tlv<'_>) -> Option<u64> {
+    if t.tag != INTEGER || t.value.len() > 8 || t.value.first().is_some_and(|b| b & 0x80 != 0) {
+        return None;
+    }
+    Some(t.value.iter().fold(0u64, |a, &b| (a << 8) | b as u64))
+}
+
 /// Decodes an OBJECT IDENTIFIER body to dotted form.
 pub fn oid_string(body: &[u8]) -> Option<String> {
     let (&first, rest) = body.split_first()?;
@@ -130,6 +170,13 @@ mod tests {
         );
         assert_eq!(int_bits(&[0x00, 0x80, 0x00]), 16);
         assert_eq!(int_bits(&[0x01]), 1);
+        let ch = children_raw(&[0x02, 0x01, 0x05, 0x04, 0x01, 0x07]);
+        assert_eq!(ch[1].1, &[0x04, 0x01, 0x07]);
+        assert_eq!(octets(&ch[1].0), Some(vec![7]));
+        assert_eq!(uint(&ch[0].0), Some(5));
+        // Constructed OCTET STRING made of two segments.
+        let (t, _) = read(&[0x24, 0x06, 0x04, 0x01, 0xaa, 0x04, 0x01, 0xbb]).unwrap();
+        assert_eq!(octets(&t), Some(vec![0xaa, 0xbb]));
         let (t, rest) = read(&[0x02, 0x01, 0x05, 0xff]).unwrap();
         assert_eq!((t.tag, t.value, rest), (INTEGER, &[5u8][..], &[0xffu8][..]));
     }

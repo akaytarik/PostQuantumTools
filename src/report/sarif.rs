@@ -100,21 +100,27 @@ fn rule_entry(rule_id: &str, findings: &[&Finding], lang: Lang) -> Value {
 fn location(f: &Finding) -> Value {
     match &f.location.path {
         Some(p) => {
-            let mut region = serde_json::Map::new();
-            if let Some(l) = f.location.line {
-                region.insert("startLine".into(), json!(l));
-            }
-            if let Some(c) = f.location.column {
-                region.insert("startColumn".into(), json!(c));
-            }
-            if let Some(s) = &f.location.snippet {
-                region.insert("snippet".into(), json!({ "text": s }));
-            }
             let mut phys = json!({ "artifactLocation": { "uri": p.replace('\\', "/") } });
-            if !region.is_empty() {
+            // A region needs a line; binary files (keystores, archives) have none, and
+            // their snippet names the entry inside the file instead.
+            if let Some(l) = f.location.line {
+                let mut region = serde_json::Map::new();
+                region.insert("startLine".into(), json!(l));
+                if let Some(c) = f.location.column {
+                    region.insert("startColumn".into(), json!(c));
+                }
+                if let Some(s) = &f.location.snippet {
+                    region.insert("snippet".into(), json!({ "text": s }));
+                }
                 phys["region"] = Value::Object(region);
             }
-            json!({ "physicalLocation": phys })
+            let mut loc = json!({ "physicalLocation": phys });
+            if f.location.line.is_none()
+                && let Some(s) = f.location.snippet.as_deref().filter(|s| !s.is_empty())
+            {
+                loc["logicalLocations"] = json!([{ "name": s, "kind": "resource" }]);
+            }
+            loc
         }
         None => json!({
             "logicalLocations": [{ "name": f.location.endpoint.clone().unwrap_or_default(), "kind": "resource" }]
@@ -208,6 +214,24 @@ mod tests {
             "replacement": "ML-DSA-65", "deadline": "2030-12-31"
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn binary_locations_have_no_region() {
+        let mut f = finding("1", "cert.public-key", "rsa", "RSA-2048", "high");
+        f.location.line = None;
+        f.location.snippet = Some("META-INF/CERT.RSA".into());
+        let l = location(&f);
+        assert!(l["physicalLocation"].get("region").is_none());
+        assert_eq!(l["logicalLocations"][0]["name"], "META-INF/CERT.RSA");
+        f.location.line = Some(3);
+        let l = location(&f);
+        assert_eq!(l["physicalLocation"]["region"]["startLine"], 3);
+        assert_eq!(
+            l["physicalLocation"]["region"]["snippet"]["text"],
+            "META-INF/CERT.RSA"
+        );
+        assert!(l.get("logicalLocations").is_none());
     }
 
     #[test]
