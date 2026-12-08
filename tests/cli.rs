@@ -379,3 +379,229 @@ fn plan_accepts_scan_options() {
         .sum();
     assert!(actionable < before, "{actionable} vs {before}");
 }
+
+/// A one-shot SSH server on localhost: banner and KEXINIT, then it hangs up.
+fn tiny_ssh_server(kex: &str) -> u16 {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let mut payload = vec![20u8];
+    payload.extend([1u8; 16]);
+    for list in [
+        kex,
+        "ssh-ed25519",
+        "aes256-gcm@openssh.com",
+        "aes256-gcm@openssh.com",
+        "hmac-sha2-256",
+        "hmac-sha2-256",
+        "none",
+        "none",
+        "",
+        "",
+    ] {
+        payload.extend((list.len() as u32).to_be_bytes());
+        payload.extend(list.as_bytes());
+    }
+    payload.extend([0u8; 5]);
+    let pad = 8 - (payload.len() + 5) % 8 + 8;
+    let mut packet = ((payload.len() + pad + 1) as u32).to_be_bytes().to_vec();
+    packet.push(pad as u8);
+    packet.extend(&payload);
+    packet.extend(vec![0u8; pad]);
+    std::thread::spawn(move || {
+        for s in l.incoming().take(4).flatten() {
+            let mut s = s;
+            let _ = s.write_all(b"SSH-2.0-OpenSSH_9.9\r\n");
+            let _ = s.write_all(&packet);
+            let mut sink = [0u8; 4096];
+            let _ = s.read(&mut sink);
+        }
+    });
+    port
+}
+
+fn rule_ids(r: &serde_json::Value) -> Vec<String> {
+    r["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn scan_with_probes_from_cli_and_config() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("app.py"),
+        "from Crypto.PublicKey import RSA\nk = RSA.generate(2048)\n",
+    )
+    .unwrap();
+    let port = tiny_ssh_server("mlkem768x25519-sha256,curve25519-sha256");
+    let out = dir.path().join("r.json");
+    let o = bin()
+        .arg("scan")
+        .arg(dir.path())
+        .args([
+            "--no-config",
+            "--probe-ssh",
+            &format!("127.0.0.1:{port}"),
+            "-o",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("authorised to test"));
+    let r = json(&out);
+    let ids = rule_ids(&r);
+    assert!(ids.iter().any(|i| i == "ssh.pq-kex"), "{ids:?}");
+    assert!(ids.iter().any(|i| i.starts_with("py.")), "{ids:?}");
+    assert_eq!(r["endpoints"][0]["protocol"], "ssh");
+    assert!(r["endpoints"][0]["pq_ready"].as_bool().unwrap());
+    let scanners = r["scan"]["scanners"].as_array().unwrap();
+    assert!(scanners.iter().any(|s| s == "probe-ssh"), "{scanners:?}");
+    assert_eq!(
+        r["summary"]["total_findings"].as_u64().unwrap() as usize,
+        ids.len()
+    );
+
+    // The same endpoint from .pqtools.toml [probe]; an unreachable TLS target
+    // becomes an issue, not an error.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let port = tiny_ssh_server("sntrup761x25519-sha512@openssh.com,curve25519-sha256");
+    std::fs::write(
+        dir.path().join(".pqtools.toml"),
+        format!(
+            "[probe]\nssh = [\"127.0.0.1:{port}\"]\ntls = [\"127.0.0.1:{closed_port}\"]\ntimeout = 2\n"
+        ),
+    )
+    .unwrap();
+    let o = bin()
+        .arg("--lang")
+        .arg("tr")
+        .arg("scan")
+        .arg(dir.path())
+        .args(["-q", "-o"])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let r = json(&out);
+    let ids = rule_ids(&r);
+    assert!(ids.iter().any(|i| i == "ssh.pq-kex-sntrup-only"), "{ids:?}");
+    let eps = r["endpoints"].as_array().unwrap();
+    assert_eq!(eps.len(), 2);
+    let issues = r["issues"].as_array().unwrap();
+    assert!(
+        issues.iter().any(|i| i["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("bağlantı kurulamadı")),
+        "{issues:?}"
+    );
+}
+
+#[test]
+fn merge_deduplicates_and_rescores() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = |n: &str| dir.path().join(n);
+    // The same app scanned twice, the second time under another profile.
+    let scan = |target: PathBuf, out: &Path, extra: &[&str]| {
+        let st = bin()
+            .arg("scan")
+            .arg(target)
+            .args(["-q", "--fail-on", "never", "-o"])
+            .arg(out)
+            .args(extra)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    };
+    scan(example(), &p("all.json"), &[]);
+    scan(example(), &p("again.json"), &["--profile", "cnsa2"]);
+    let all = json(&p("all.json"));
+    let n = all["findings"].as_array().unwrap().len();
+
+    let o = bin()
+        .arg("merge")
+        .arg(p("all.json"))
+        .arg(p("again.json"))
+        .arg("-o")
+        .arg(p("m.json"))
+        .arg("-o")
+        .arg(p("m.html"))
+        .arg("-o")
+        .arg(p("m.cdx.json"))
+        .args(["--fail-on", "never"])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("merged 2 reports"));
+    let m = json(&p("m.json"));
+    // Identical findings collapse; the first report's profile is kept.
+    assert_eq!(m["findings"].as_array().unwrap().len(), n);
+    assert_eq!(m["summary"]["total_findings"].as_u64().unwrap() as usize, n);
+    assert_eq!(m["scan"]["profile"], "nist");
+    assert_eq!(
+        m["certificates"].as_array().unwrap().len(),
+        all["certificates"].as_array().unwrap().len()
+    );
+    assert_eq!(
+        m["libraries"].as_array().unwrap().len(),
+        all["libraries"].as_array().unwrap().len()
+    );
+    assert_eq!(
+        m["summary"]["readiness_score"],
+        all["summary"]["readiness_score"]
+    );
+    let cdx = json(&p("m.cdx.json"));
+    assert_eq!(cdx["bomFormat"], "CycloneDX");
+    assert!(
+        std::fs::read_to_string(p("m.html"))
+            .unwrap()
+            .contains("<html")
+    );
+
+    // A probe report adds its endpoint; --profile re-scores everything.
+    let port = tiny_ssh_server("curve25519-sha256");
+    let st = bin()
+        .args([
+            "probe",
+            "ssh",
+            &format!("127.0.0.1:{port}"),
+            "-q",
+            "--no-config",
+            "-o",
+        ])
+        .arg(p("ssh.json"))
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let o = bin()
+        .arg("--lang")
+        .arg("tr")
+        .arg("merge")
+        .arg(p("all.json"))
+        .arg(p("ssh.json"))
+        .args(["--profile", "cnsa2", "--fail-on", "never", "-o"])
+        .arg(p("m2.json"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("rapor birleştirildi"));
+    let m = json(&p("m2.json"));
+    assert_eq!(m["scan"]["profile"], "cnsa2");
+    assert_eq!(m["endpoints"].as_array().unwrap().len(), 1);
+    assert!(rule_ids(&m).iter().any(|i| i == "ssh.no-pq-kex"));
+    assert_eq!(
+        m["findings"].as_array().unwrap().len(),
+        n + json(&p("ssh.json"))["findings"].as_array().unwrap().len()
+    );
+
+    // A single report is refused.
+    let o = bin().arg("merge").arg(p("all.json")).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}

@@ -12,6 +12,23 @@ pub struct Config {
     pub scan: ScanConfig,
     pub risk: RiskConfig,
     pub policy: PolicyConfig,
+    pub probe: ProbeConfig,
+}
+
+/// Endpoints probed by every `pqtools scan` (in addition to `--probe-tls` /
+/// `--probe-ssh`). Only list systems you own or are authorised to test.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProbeConfig {
+    /// TLS targets: `host`, `host:port` or a URL; `smtp://`, `imap://`, `pop3://`,
+    /// `ftp://`, `postgres://` and `ldap://` upgrade with STARTTLS first.
+    pub tls: Vec<String>,
+    /// SSH targets: `host` or `host:port`.
+    pub ssh: Vec<String>,
+    /// Connect/read timeout in seconds (default 8).
+    pub timeout: Option<u64>,
+    /// Endpoints probed in parallel (default 16).
+    pub concurrency: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +175,13 @@ shelf_life = 5
 # Fail CI when a finding reaches this severity: critical, high, medium, low
 # fail_on = "high"
 
+[probe]
+# Endpoints probed by every scan — only systems you own or are authorised to test.
+# smtp://, imap://, pop3://, ftp://, postgres:// and ldap:// targets use STARTTLS.
+# tls = ["www.example.com", "smtp://mail.example.com"]
+# ssh = ["git.example.com:22"]
+# timeout = 8
+
 # [[policy.ignore]]
 # rule = "py.hashlib.weak"
 # path = "tests/**"
@@ -173,6 +197,15 @@ mod tests {
     fn template_parses() {
         let c: Config = toml::from_str(TEMPLATE).unwrap();
         assert_eq!(c.risk.profile, "nist");
+        assert!(c.probe.tls.is_empty() && c.probe.ssh.is_empty());
+        let c: Config = toml::from_str(
+            "[probe]\ntls = [\"example.com\", \"smtp://mail.example.com\"]\nssh = [\"h:2222\"]\ntimeout = 3\n",
+        )
+        .unwrap();
+        assert_eq!(c.probe.tls.len(), 2);
+        assert_eq!(c.probe.ssh, ["h:2222"]);
+        assert_eq!(c.probe.timeout, Some(3));
+        assert!(toml::from_str::<Config>("[probe]\nhosts = []\n").is_err());
         assert_eq!(c.scan.max_file_size_mb, 5);
     }
 }

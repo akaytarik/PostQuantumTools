@@ -4,6 +4,7 @@ use crate::config::{self, Config};
 use crate::i18n::{Lang, t, tf};
 use crate::kb::{kb, landscape, profiles};
 use crate::model::{ScanReport, Severity};
+use crate::probe::Protocol;
 use crate::report::{self, Format};
 use crate::risk::{self, Engine, Mosca};
 use crate::scan::{self, Scanners, walker::WalkOptions};
@@ -50,6 +51,9 @@ pub enum Command {
     Plan(PlanArgs),
     /// Compare two JSON reports: new, fixed and unchanged findings.
     Diff(DiffArgs),
+    /// Merge JSON reports (e.g. one per repository plus probes) into one
+    /// deduplicated, re-scored report: `merge a.json b.json -o all.json -o all.html`.
+    Merge(MergeArgs),
     /// CycloneDX CBOM utilities.
     #[command(subcommand)]
     Cbom(CbomCommand),
@@ -166,6 +170,13 @@ pub struct ScanArgs {
         hide_env_values = true
     )]
     pub keystore_password: Option<scan::Secret>,
+    /// Also probe this TLS endpoint (repeatable; `smtp://host` etc. use STARTTLS).
+    /// Only probe systems you own or are authorised to test.
+    #[arg(long, value_name = "TARGET")]
+    pub probe_tls: Vec<String>,
+    /// Also probe this SSH endpoint (repeatable).
+    #[arg(long, value_name = "TARGET")]
+    pub probe_ssh: Vec<String>,
     /// Assumed CRQC year for Mosca's theorem.
     #[arg(long)]
     pub crqc_year: Option<u16>,
@@ -188,14 +199,15 @@ pub struct ProbeArgs {
     /// Protocol to probe.
     #[arg(value_enum)]
     pub protocol: ProbeProtocol,
-    /// Targets: host, host:port, [v6]:port or URL.
+    /// Targets: host, host:port, [v6]:port or URL (default: `[probe]` in .pqtools.toml).
+    /// TLS URLs with smtp://, imap://, pop3://, ftp://, postgres:// or ldap:// use STARTTLS.
     pub targets: Vec<String>,
     /// Read targets from a file (one per line, # comments allowed).
     #[arg(long, value_name = "FILE")]
     pub file: Option<PathBuf>,
-    /// Connect/read timeout in seconds.
-    #[arg(long, default_value_t = 8)]
-    pub timeout: u64,
+    /// Connect/read timeout in seconds (default 8, or `[probe] timeout`).
+    #[arg(long, value_name = "SECONDS")]
+    pub timeout: Option<u64>,
     /// SNI server name (TLS); defaults to the target host.
     #[arg(long)]
     pub sni: Option<String>,
@@ -203,9 +215,9 @@ pub struct ProbeArgs {
     /// Targets without a port use the protocol's standard port.
     #[arg(long, value_name = "PROTOCOL")]
     pub starttls: Option<crate::probe::StartTls>,
-    /// Number of endpoints probed in parallel.
-    #[arg(long, value_name = "N", default_value_t = crate::probe::DEFAULT_CONCURRENCY)]
-    pub concurrency: usize,
+    /// Number of endpoints probed in parallel (default 16, or `[probe] concurrency`).
+    #[arg(long, value_name = "N")]
+    pub concurrency: Option<usize>,
     #[command(flatten)]
     pub out: OutputArgs,
     #[command(flatten)]
@@ -274,6 +286,18 @@ pub struct EnrichArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct MergeArgs {
+    /// JSON reports produced by `pqtools scan` / `pqtools probe` (`-o report.json`).
+    #[arg(required = true, num_args = 2.., value_name = "REPORT")]
+    pub inputs: Vec<PathBuf>,
+    #[command(flatten)]
+    pub out: OutputArgs,
+    /// Re-assess with this configuration (default: the risk settings of the first report).
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
 pub struct DiffArgs {
     /// Baseline JSON report (e.g. from the main branch).
     pub base: PathBuf,
@@ -311,6 +335,7 @@ pub fn run(cli: Cli) -> Result<i32> {
         Command::Report(a) => cmd_report(a, lang, color),
         Command::Plan(a) => cmd_plan(a, lang),
         Command::Diff(a) => cmd_diff(a, lang),
+        Command::Merge(a) => cmd_merge(a, lang, color),
         Command::Cbom(CbomCommand::Enrich(a)) => cmd_cbom_enrich(a, lang),
         Command::Init { dir, force } => {
             let p = dir.join(config::FILE_NAME);
@@ -462,6 +487,24 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
         keystore_password: a.keystore_password.clone(),
     };
     let mut report = scan::run(&opts)?;
+    let union = |cfg: &[String], cli: &[String]| -> Vec<String> {
+        let mut v: Vec<String> = cfg.to_vec();
+        v.extend(cli.iter().filter(|t| !cfg.contains(t)).cloned());
+        v
+    };
+    let tls = union(&cfg.probe.tls, &a.probe_tls);
+    let ssh = union(&cfg.probe.ssh, &a.probe_ssh);
+    if !tls.is_empty() || !ssh.is_empty() {
+        if !a.out.quiet {
+            eprintln!("{}", t(lang, "cli.probe_warning"));
+        }
+        let base = probe_options(&cfg, None, None, None, lang);
+        for (targets, protocol) in [(&tls, Protocol::Tls), (&ssh, Protocol::Ssh)] {
+            if !targets.is_empty() {
+                report.merge(crate::probe::run_targets(targets, protocol, &base)?);
+            }
+        }
+    }
     apply_baseline(&mut report, &a.out, lang)?;
     engine.assess(&mut report);
     Ok((report, cfg))
@@ -520,20 +563,37 @@ fn report_unresolved(report: &ScanReport, lang: Lang) {
     );
 }
 
+/// Probe settings: command-line values over `[probe]` in the configuration.
+fn probe_options(
+    cfg: &Config,
+    timeout: Option<u64>,
+    concurrency: Option<usize>,
+    sni: Option<String>,
+    lang: Lang,
+) -> crate::probe::ProbeOptions {
+    use crate::probe::{DEFAULT_CONCURRENCY, ProbeOptions};
+    ProbeOptions {
+        timeout: std::time::Duration::from_secs(timeout.or(cfg.probe.timeout).unwrap_or(8).max(1)),
+        sni,
+        concurrency: concurrency
+            .or(cfg.probe.concurrency)
+            .unwrap_or(DEFAULT_CONCURRENCY)
+            .max(1),
+        ..ProbeOptions::new(Protocol::Tls, Vec::new(), lang)
+    }
+}
+
 fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
-    use crate::probe::{ProbeOptions, Protocol, Target};
-    let (protocol, port) = match a.protocol {
-        ProbeProtocol::Tls => (
-            Protocol::Tls,
-            a.starttls.map(|s| s.default_port()).unwrap_or(443),
-        ),
+    let protocol = match a.protocol {
+        ProbeProtocol::Tls => Protocol::Tls,
         ProbeProtocol::Ssh => {
             if a.starttls.is_some() {
                 bail!("--starttls applies to TLS probes only");
             }
-            (Protocol::Ssh, 22)
+            Protocol::Ssh
         }
     };
+    let mut cfg = load_config(&a.cfg, Some(Path::new(".")), lang, a.out.quiet)?;
     let mut raw: Vec<String> = a.targets.clone();
     if let Some(f) = &a.file {
         let s = std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
@@ -544,23 +604,23 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
         );
     }
     if raw.is_empty() {
+        raw = match protocol {
+            Protocol::Tls => cfg.probe.tls.clone(),
+            Protocol::Ssh => cfg.probe.ssh.clone(),
+        };
+    }
+    if raw.is_empty() {
         bail!("no targets given");
     }
-    let targets = raw
-        .iter()
-        .map(|t| Target::parse(t, port))
-        .collect::<Result<Vec<_>>>()?;
+    // Validate every target before contacting any of them.
+    crate::probe::group_targets(&raw, protocol, a.starttls)?;
     if !a.out.quiet {
         eprintln!("{}", t(lang, "cli.probe_warning"));
     }
-    let opts = ProbeOptions {
-        timeout: std::time::Duration::from_secs(a.timeout.max(1)),
-        sni: a.sni.clone(),
+    let base = crate::probe::ProbeOptions {
         starttls: a.starttls,
-        concurrency: a.concurrency.max(1),
-        ..ProbeOptions::new(protocol, targets, lang)
+        ..probe_options(&cfg, a.timeout, a.concurrency, a.sni.clone(), lang)
     };
-    let mut cfg = load_config(&a.cfg, Some(Path::new(".")), lang, a.out.quiet)?;
     if let Some(p) = &a.out.profile {
         cfg.risk.profile = p.clone();
     }
@@ -568,7 +628,7 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
         cfg.policy.fail_on = a.out.fail_on.clone();
     }
     let engine = Engine::new(cfg, lang)?;
-    let mut report = crate::probe::run(&opts);
+    let mut report = crate::probe::run_targets(&raw, protocol, &base)?;
     apply_baseline(&mut report, &a.out, lang)?;
     engine.assess(&mut report);
     finish(
@@ -589,9 +649,10 @@ fn reassess_loaded(
     report: &mut ScanReport,
     out: &OutputArgs,
     config: Option<&Path>,
+    always: bool,
     lang: Lang,
 ) -> Result<Option<String>> {
-    if out.profile.is_none() && out.baseline.is_none() && config.is_none() {
+    if !always && out.profile.is_none() && out.baseline.is_none() && config.is_none() {
         return Ok(None);
     }
     let mut cfg = match config {
@@ -629,7 +690,7 @@ fn reassess_loaded(
 
 fn cmd_report(a: ReportArgs, lang: Lang, color: bool) -> Result<i32> {
     let mut report = report::load_json(&a.input)?;
-    let configured = reassess_loaded(&mut report, &a.out, a.config.as_deref(), lang)?;
+    let configured = reassess_loaded(&mut report, &a.out, a.config.as_deref(), false, lang)?;
     let fail_on = a.out.fail_on.clone().or(configured);
     finish(report, &a.out, fail_on.as_deref(), lang, color)
 }
@@ -753,7 +814,7 @@ fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
     };
     let report = if is_json {
         let mut r = report::load_json(&a.input[0])?;
-        reassess_loaded(&mut r, &out, a.cfg.config.as_deref(), lang)?;
+        reassess_loaded(&mut r, &out, a.cfg.config.as_deref(), false, lang)?;
         r
     } else {
         let sa = ScanArgs {
@@ -804,6 +865,35 @@ fn cmd_cbom_enrich(a: EnrichArgs, lang: Lang) -> Result<i32> {
         )
     );
     Ok(0)
+}
+
+fn cmd_merge(a: MergeArgs, lang: Lang, color: bool) -> Result<i32> {
+    let mut inputs = a.inputs.iter();
+    let first = inputs.next().context("no reports given")?;
+    let mut report = report::load_json(first)?;
+    for p in inputs {
+        report.merge(report::load_json(p)?);
+    }
+    report.dedup();
+    report.scan.scanners.sort();
+    // Summary, scores and readiness must cover the combined findings.
+    let configured = reassess_loaded(&mut report, &a.out, a.config.as_deref(), true, lang)?;
+    if !a.out.quiet {
+        eprintln!(
+            "{}",
+            tf(
+                lang,
+                "cli.merged",
+                &[
+                    ("n", &a.inputs.len().to_string()),
+                    ("findings", &report.findings.len().to_string()),
+                    ("endpoints", &report.endpoints.len().to_string()),
+                ]
+            )
+        );
+    }
+    let fail_on = a.out.fail_on.clone().or(configured);
+    finish(report, &a.out, fail_on.as_deref(), lang, color)
 }
 
 fn cmd_diff(a: DiffArgs, lang: Lang) -> Result<i32> {

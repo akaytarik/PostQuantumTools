@@ -136,6 +136,7 @@ baseline = "{path} temel raporunda bulunan {n} bulgu bastırıldı"
 unresolved = "{path}:{line}: {rule} kuralı '{token}' yakaladı; bu bilinen bir algoritma değil (bulgu atlandı)"
 unresolved_total = "{n} çözümlenemeyen algoritma yakalaması"
 cbom_enriched = "CBOM birleştirildi: {added} bileşen eklendi, {matched} bileşen mevcut bileşenlerle eşleşti, {deps} bağımlılık kaydı eklendi veya genişletildi"
+merged = "{n} rapor birleştirildi: {findings} bulgu, {endpoints} uç nokta"
 
 [plan.wave]
 broken = "Kırık kriptografiyi hemen kaldırın"

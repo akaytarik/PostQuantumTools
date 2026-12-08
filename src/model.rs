@@ -786,12 +786,98 @@ impl ScanReport {
                 self.scan.scanners.push(s);
             }
         }
+        self.unresolved.extend(other.unresolved);
+        // Combined time span; RFC 3339 UTC timestamps order as strings.
+        if !other.scan.started_at.is_empty()
+            && (self.scan.started_at.is_empty() || other.scan.started_at < self.scan.started_at)
+        {
+            self.scan.started_at = other.scan.started_at;
+        }
+        if other.scan.finished_at > self.scan.finished_at {
+            self.scan.finished_at = other.scan.finished_at;
+        }
+        self.scan.duration_ms += other.scan.duration_ms;
+    }
+
+    /// Removes duplicates after merging overlapping reports: findings by their
+    /// stable fingerprint, assets by id (an endpoint that was reached wins over
+    /// one that was not), issues by target and message, and repeated targets.
+    pub fn dedup(&mut self) {
+        use std::collections::{HashMap, HashSet};
+        fn by_key<T>(v: &mut Vec<T>, key: impl Fn(&T) -> String) {
+            let mut seen = HashSet::new();
+            v.retain(|x| seen.insert(key(x)));
+        }
+        by_key(&mut self.findings, |f| f.id.clone());
+        by_key(&mut self.certificates, |c| c.id.clone());
+        by_key(&mut self.keys, |k| k.id.clone());
+        by_key(&mut self.libraries, |l| l.id.clone());
+        by_key(&mut self.issues, |i| {
+            format!("{}\u{0}{}", i.target, i.message)
+        });
+        by_key(&mut self.scan.targets, |t| t.clone());
+        let mut endpoints: Vec<EndpointAsset> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
+        for e in std::mem::take(&mut self.endpoints) {
+            match index.get(&e.id) {
+                Some(&i) if !endpoints[i].reachable && e.reachable => endpoints[i] = e,
+                Some(_) => {}
+                None => {
+                    index.insert(e.id.clone(), endpoints.len());
+                    endpoints.push(e);
+                }
+            }
+        }
+        self.endpoints = endpoints;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_and_dedup() {
+        let ep = |reachable: bool| EndpointAsset {
+            id: "tls:h:443".into(),
+            reachable,
+            ..Default::default()
+        };
+        let mut a = ScanReport::new();
+        a.scan.started_at = "2026-12-08T10:00:00Z".into();
+        a.scan.finished_at = "2026-12-08T10:01:00Z".into();
+        a.scan.duration_ms = 60_000;
+        a.scan.targets = vec!["src".into()];
+        a.endpoints.push(ep(false));
+        a.issues.push(ScanIssue {
+            target: "h".into(),
+            message: "m".into(),
+        });
+        let mut b = a.clone();
+        b.scan.started_at = "2026-12-08T09:00:00Z".into();
+        b.scan.finished_at = "2026-12-08T11:00:00Z".into();
+        b.endpoints = vec![ep(true)];
+        b.certificates.push(CertificateAsset {
+            id: "c1".into(),
+            ..Default::default()
+        });
+        let mut c = ScanReport::new();
+        c.certificates.push(CertificateAsset {
+            id: "c1".into(),
+            ..Default::default()
+        });
+        a.merge(b);
+        a.merge(c);
+        a.dedup();
+        assert_eq!(a.scan.started_at, "2026-12-08T09:00:00Z");
+        assert_eq!(a.scan.finished_at, "2026-12-08T11:00:00Z");
+        assert_eq!(a.scan.duration_ms, 120_000);
+        assert_eq!(a.scan.targets, ["src"]);
+        assert_eq!(a.issues.len(), 1);
+        assert_eq!(a.certificates.len(), 1);
+        assert_eq!(a.endpoints.len(), 1);
+        assert!(a.endpoints[0].reachable);
+    }
 
     #[test]
     fn severity_from_score_buckets() {

@@ -172,6 +172,73 @@ pub fn net_finding(
     finish(d, lang)
 }
 
+/// TLS ports of implicit-TLS URL schemes.
+const TLS_SCHEME_PORTS: &[(&str, u16)] = &[
+    ("https", 443),
+    ("imaps", 993),
+    ("pop3s", 995),
+    ("smtps", 465),
+    ("ldaps", 636),
+    ("ftps", 990),
+];
+
+/// Parses target strings and groups them by STARTTLS protocol. For TLS, a URL
+/// scheme naming a plaintext protocol (`smtp://mail.example.com`) selects
+/// STARTTLS and its port unless `starttls` forces one protocol for all.
+pub fn group_targets(
+    raw: &[String],
+    protocol: Protocol,
+    starttls: Option<StartTls>,
+) -> anyhow::Result<Vec<(Option<StartTls>, Vec<Target>)>> {
+    let mut groups: Vec<(Option<StartTls>, Vec<Target>)> = Vec::new();
+    for r in raw {
+        let scheme = r.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
+        let (st, port) = match protocol {
+            Protocol::Ssh => (None, 22),
+            Protocol::Tls => {
+                let st = starttls.or_else(|| scheme.as_deref().and_then(|s| s.parse().ok()));
+                let port = match (st, scheme.as_deref()) {
+                    (Some(st), _) => st.default_port(),
+                    (None, Some(s)) => TLS_SCHEME_PORTS
+                        .iter()
+                        .find(|(n, _)| *n == s)
+                        .map(|(_, p)| *p)
+                        .unwrap_or(443),
+                    (None, None) => 443,
+                };
+                (st, port)
+            }
+        };
+        let t = Target::parse(r, port)?;
+        match groups.iter_mut().find(|(g, _)| *g == st) {
+            Some((_, v)) => v.push(t),
+            None => groups.push((st, vec![t])),
+        }
+    }
+    Ok(groups)
+}
+
+/// Probes target strings (see [`group_targets`]) with the settings of `base`
+/// and returns one combined report.
+pub fn run_targets(
+    raw: &[String],
+    protocol: Protocol,
+    base: &ProbeOptions,
+) -> anyhow::Result<ScanReport> {
+    let mut report = ScanReport::new();
+    for (starttls, targets) in group_targets(raw, protocol, base.starttls)? {
+        let opts = ProbeOptions {
+            protocol,
+            targets,
+            starttls,
+            ..base.clone()
+        };
+        report.merge(run(&opts));
+    }
+    report.scan.scanners.sort();
+    Ok(report)
+}
+
 /// Runs probes against all targets.
 pub fn run(opts: &ProbeOptions) -> ScanReport {
     let started = time::OffsetDateTime::now_utc();
@@ -227,5 +294,36 @@ mod tests {
         assert_eq!(t.display(), "[::1]:22");
         let t = Target::parse("git@github.com", 22).unwrap();
         assert_eq!(t.host, "github.com");
+    }
+
+    #[test]
+    fn groups_targets_by_starttls_scheme() {
+        let raw: Vec<String> = [
+            "example.com",
+            "smtp://mail.example.com",
+            "imaps://mail.example.com",
+            "ldap://dir.example.com:3389",
+            "smtp://relay.example.com:587",
+        ]
+        .map(String::from)
+        .to_vec();
+        let g = group_targets(&raw, Protocol::Tls, None).unwrap();
+        let ports = |st: Option<StartTls>| -> Vec<u16> {
+            g.iter()
+                .find(|(s, _)| *s == st)
+                .map(|(_, v)| v.iter().map(|t| t.port).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(g.len(), 3);
+        assert_eq!(ports(None), [443, 993]);
+        assert_eq!(ports(Some(StartTls::Smtp)), [25, 587]);
+        assert_eq!(ports(Some(StartTls::Ldap)), [3389]);
+        // An explicit --starttls applies to every target.
+        let g = group_targets(&raw[..2], Protocol::Tls, Some(StartTls::Imap)).unwrap();
+        assert_eq!(g.len(), 1);
+        assert!(g[0].1.iter().all(|t| t.port == 143));
+        let g = group_targets(&["host".to_string()], Protocol::Ssh, None).unwrap();
+        assert_eq!(g[0].1[0].port, 22);
+        assert!(group_targets(&["".to_string()], Protocol::Tls, None).is_err());
     }
 }

@@ -26,12 +26,13 @@ $ pqtools scan examples/vulnerable-app
 | Step | Command | Output |
 |---|---|---|
 | **Inventory** | `pqtools scan <path>` | every use of RSA, ECC, DH, legacy TLS, weak hashes and ciphers in code, certificates, keys, configs, IaC and dependencies |
-| **Probe** | `pqtools probe tls\|ssh <host>` | whether a live endpoint negotiates hybrid ML-KEM key exchange (X25519MLKEM768, mlkem768x25519-sha256 …) |
+| **Probe** | `pqtools probe tls\|ssh <host>`, `scan --probe-tls <host>` | whether a live endpoint negotiates hybrid ML-KEM key exchange (X25519MLKEM768, mlkem768x25519-sha256 …), its certificate chain, legacy versions and Terrapin exposure |
 | **Assess** | built into every scan | risk score per finding, harvest-now-decrypt-later exposure (Mosca's theorem), deadline from the chosen compliance profile, readiness score A–F |
 | **Report** | `-o report.html -o cbom.cdx.json -o results.sarif` | HTML dashboard, CycloneDX 1.6 CBOM, SARIF for code scanning, Markdown, CSV, JSON |
 | **Enrich** | `pqtools cbom enrich sbom.cdx.json --scan report.json` | adds the cryptographic inventory to an SBOM from Syft, Trivy or cdxgen without losing anything in it |
 | **Plan** | `pqtools plan <path\|report.json>` | five migration waves with grouped work items and effort estimates |
 | **Track** | `pqtools diff base.json head.json`, `--baseline` | new / fixed findings per pull request; fail only on new debt |
+| **Combine** | `pqtools merge a.json b.json -o all.json -o all.html` | one deduplicated, re-scored report across repositories and probes |
 
 ### Coverage
 
@@ -40,21 +41,32 @@ $ pqtools scan examples/vulnerable-app
   patterns. Comments are stripped before matching; key sizes, curves and hash
   names are captured from the call.
 - **Certificates and keys:** X.509 (PEM/DER, chains, CSRs), PKCS#1/#8, SEC1,
-  OpenSSH, PuTTY, OpenPGP, JKS/JCEKS, PKCS#12 (including legacy RC2/3DES
-  protection), DH parameters, `authorized_keys`. ML-DSA, SLH-DSA and composite
-  ML-DSA certificates are recognised as quantum-safe.
+  OpenSSH, PuTTY, OpenPGP (armored and binary), JWK/JWKS, JKS/JCEKS, PKCS#7/CMS
+  (`.p7b`, `.p7s`), PKCS#12 (with `--keystore-password` or
+  `PQTOOLS_KEYSTORE_PASSWORD` the certificates and keys inside are listed,
+  including legacy RC2/3DES protection), JAR and APK (v2/v3) signatures, DH and
+  DSA parameters, `authorized_keys`. Expired certificates and RSASSA-PSS hashes
+  are reported. ML-DSA, SLH-DSA and composite ML-DSA certificates are recognised
+  as quantum-safe. The password is never written to a report.
 - **Configuration and IaC:** nginx, Apache, HAProxy, Caddy, Traefik, Envoy,
   OpenSSL `openssl.cnf`, OpenSSH `sshd_config`/`ssh_config`, OpenVPN, WireGuard
   (pre-shared keys), strongSwan/IPsec (ML-KEM `ke1_` proposals), Spring, Tomcat,
   Postfix, Terraform (AWS/GCP/Azure TLS policies, `tls_private_key`),
   Kubernetes cert-manager and ingress-nginx, CloudFormation.
-- **Dependencies:** npm, PyPI, Go modules, Cargo, Maven, Gradle, NuGet,
-  RubyGems, Composer, SwiftPM, Hex, Dockerfiles. A catalogue of crypto libraries
+- **Dependencies:** npm, PyPI, Go modules, Cargo, Maven, Gradle (including
+  version catalogs), NuGet, RubyGems, Composer, SwiftPM, Hex, pub, CMake,
+  Conan and vcpkg manifests, lockfiles (`package-lock.json`, `yarn.lock`,
+  `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `go.sum` …) and Dockerfiles
+  (base-image OpenSSL). A catalogue of crypto libraries
   says which ones ship ML-KEM/ML-DSA and from which version (for example Go
   1.24, Node 24.7, Java 24, .NET 10, OpenSSL 3.5, Bouncy Castle 1.79).
-- **Network:** TLS 1.3 group discovery through HelloRetryRequest (no full
-  handshake needed), certificate chain, legacy versions, static RSA suites; SSH
-  `KEXINIT` algorithms and host keys.
+- **Network:** TLS 1.3 group discovery through HelloRetryRequest (hybrid and
+  pure ML-KEM, pre-standard Kyber drafts, "supported but not preferred"), the
+  TLS 1.3 certificate chain and signature scheme through a minimal handshake,
+  ALPN, AES-256 suites for CNSA 2.0, legacy versions, static RSA suites and
+  STARTTLS (`--starttls smtp|imap|pop3|ftp|postgres|ldap`); SSH `KEXINIT` in both
+  directions, Terrapin (strict key exchange), sntrup761-only servers and the
+  host key size. Targets can also live in `.pqtools.toml` under `[probe]`.
 
 ## Install
 
@@ -82,6 +94,10 @@ pqtools scan . -o cbom.cdx.json                # CycloneDX 1.6 CBOM
 pqtools cbom enrich sbom.cdx.json --scan report.json -o merged.cdx.json
 pqtools plan . -f markdown -o MIGRATION.md     # migration plan
 pqtools probe tls example.com:443              # only systems you may test
+pqtools probe tls smtp://mail.example.com      # STARTTLS (or --starttls smtp)
+pqtools probe ssh -f hosts.txt --concurrency 32
+pqtools scan . --probe-tls example.com -o report.json
+pqtools merge repo-a.json repo-b.json -o all.json -o dashboard.html -o cbom.cdx.json
 pqtools news                                   # latest PQC developments
 pqtools --lang tr scan .                       # Turkish output
 ```
