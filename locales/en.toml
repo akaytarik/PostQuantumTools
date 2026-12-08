@@ -117,3 +117,25 @@ parameters = "{alg} Diffie-Hellman parameters"
 
 [rule.keystore.pkcs12]
 legacy-pbe = "PKCS#12 keystore protected with legacy {alg} encryption"
+
+[rule.ssh]
+hostkey = "SSH host key uses {alg} ({file})"
+
+[rule.ssh.kex]
+no-pq = "SSH KexAlgorithms has no post-quantum key exchange ({list})"
+pq = "SSH post-quantum key exchange enabled ({ssh_name})"
+
+[rule.ssh.algorithm]
+legacy = "Legacy SSH algorithm enabled: {ssh_name}"
+
+[rule.wireguard]
+peer-no-psk = "WireGuard peer {peer} has no PresharedKey — X25519 only, harvest-now-decrypt-later exposed"
+peer-psk = "WireGuard peer {peer} uses a PresharedKey (post-quantum hardening)"
+
+[rule.ipsec]
+ikev1 = "IKEv1 key exchange enabled"
+
+[rule.ipsec.ke]
+no-pq = "IPsec proposal without ML-KEM key exchange ({proposal})"
+pq = "IPsec proposal with ML-KEM key exchange ({proposal})"
+weak-group = "IPsec proposal uses weak {alg} group ({proposal})"

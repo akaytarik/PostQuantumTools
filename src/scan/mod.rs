@@ -1,6 +1,7 @@
 //! Static scanners: source code, certificates and keys, configuration,
 //! infrastructure-as-code and dependency manifests.
 
+pub mod config;
 pub mod der;
 pub mod finding;
 pub mod keys;
@@ -132,11 +133,20 @@ fn scan_file(
     detected: Option<lang::Language>,
 ) -> FileOutput {
     let mut out = FileOutput::default();
-    if opts.scanners.source
-        && let (Some(text), Some(l)) = (ctx.text, detected)
-    {
+    // Rule packs cover source code (scanner "source") and config/IaC files (scanner "config").
+    let rules_apply = detected.is_some_and(|l| {
+        if l.is_code() {
+            opts.scanners.source
+        } else {
+            opts.scanners.config
+        }
+    });
+    if rules_apply && let (Some(text), Some(l)) = (ctx.text, detected) {
         let r = source::scan_text(rules, l, ctx.path, text, ctx.lang);
         out.findings.extend(r.findings);
+    }
+    if opts.scanners.config && ctx.text.is_some() {
+        out.extend(config::scan_file(ctx));
     }
     if opts.scanners.keys && keys::is_candidate(ctx.file_name, ctx.text) {
         out.extend(keys::scan_file(ctx, detected.is_some_and(|l| l.is_code())));

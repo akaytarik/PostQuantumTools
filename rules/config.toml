@@ -1,0 +1,296 @@
+# Server configuration: nginx, Apache httpd, HAProxy, OpenSSL config, OpenVPN, Postfix,
+# Envoy, Traefik, Caddy, Spring Boot, Tomcat, Kafka, Elasticsearch, MySQL/PostgreSQL.
+languages = ["conf", "ini", "yaml", "properties", "xml", "toml", "json"]
+
+# --- TLS key exchange groups -------------------------------------------------------------
+[[rule]]
+id = "conf.nginx.ecdh-curve"
+pattern = '''\bssl_ecdh_curve\s+(?P<list>[^;\n]+);'''
+languages = ["conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "nginx"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "nginx ssl_ecdh_curve has no hybrid post-quantum group ({list})"
+title.tr = "nginx ssl_ecdh_curve hibrit post-kuantum grup içermiyor ({list})"
+
+[[rule]]
+id = "conf.apache.curves"
+pattern = '''\bSSLOpenSSLConfCmd\s+(?:Curves|Groups)\s+(?P<list>\S+)'''
+languages = ["conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "Apache httpd"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Apache TLS groups have no hybrid post-quantum group ({list})"
+title.tr = "Apache TLS grupları hibrit post-kuantum grup içermiyor ({list})"
+
+[[rule]]
+id = "conf.haproxy.curves"
+pattern = '''\b(?:ssl-default-bind-curves|ssl-default-server-curves|curves)\s+(?P<list>[\w:.-]+)'''
+languages = ["conf", "ini"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "HAProxy"
+requires = '''\b(?:frontend|backend|listen|global)\b'''
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "HAProxy curves list has no hybrid post-quantum group ({list})"
+title.tr = "HAProxy curves listesi hibrit post-kuantum grup içermiyor ({list})"
+
+[[rule]]
+id = "conf.openssl.groups"
+pattern = '''^\s*(?:Groups|Curves)\s*=\s*(?P<list>[^\n#]+)'''
+languages = ["ini", "conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "openssl.cnf"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "OpenSSL system groups have no hybrid post-quantum group ({list})"
+title.tr = "OpenSSL sistem grupları hibrit post-kuantum grup içermiyor ({list})"
+
+[[rule]]
+id = "conf.pq-group-enabled"
+pattern = '''(?P<alg>X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|X25519Kyber768Draft00|x25519_kyber768)'''
+algorithm = "{alg}"
+operation = "configuration"
+confidence = "high"
+
+[[rule]]
+id = "conf.openvpn.tls-groups"
+pattern = '''^\s*tls-groups\s+(?P<list>\S+)'''
+languages = ["conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "OpenVPN"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "OpenVPN tls-groups has no hybrid post-quantum group ({list})"
+title.tr = "OpenVPN tls-groups hibrit post-kuantum grup içermiyor ({list})"
+
+[[rule]]
+id = "conf.envoy.ecdh-curves"
+pattern = '''ecdh_curves:\s*\[?(?P<list>[^\]\n]*(?:\n\s*-\s*[\w-]+)*)'''
+languages = ["yaml", "json"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "Envoy"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Envoy ecdh_curves has no hybrid post-quantum group"
+title.tr = "Envoy ecdh_curves hibrit post-kuantum grup içermiyor"
+
+[[rule]]
+id = "conf.traefik.curves"
+pattern = '''curvePreferences:\s*(?P<list>\[[^\]]*\]|(?:\n\s*-\s*\w+)+)'''
+languages = ["yaml", "toml"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "Traefik"
+absent = { group = "list", pattern = '''mlkem''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Traefik curvePreferences has no hybrid post-quantum group"
+title.tr = "Traefik curvePreferences hibrit post-kuantum grup içermiyor"
+
+[[rule]]
+id = "conf.caddy.curves"
+pattern = '''^\s*curves\s+(?P<list>[^\n{}]+)'''
+languages = ["conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "Caddy"
+requires = '''\btls\s*\{'''
+absent = { group = "list", pattern = '''mlkem''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Caddy curves omits x25519mlkem768 ({list})"
+title.tr = "Caddy curves x25519mlkem768 içermiyor ({list})"
+
+# --- protocol versions -----------------------------------------------------------------------
+[[rule]]
+id = "conf.nginx.protocols-legacy"
+pattern = '''\bssl_protocols\s+(?:[^;\n]*?\s)?(?P<alg>SSLv3|TLSv1\.1|TLSv1)[\s;]'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "nginx"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.nginx.protocols-no13"
+pattern = '''\bssl_protocols\s+(?P<list>[^;\n]+);'''
+languages = ["conf"]
+algorithm = "tls"
+param = "1.2"
+operation = "configuration"
+api = "nginx"
+absent = { group = "list", pattern = '''TLSv1\.3''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "nginx ssl_protocols excludes TLS 1.3 ({list}) — no post-quantum key exchange possible"
+title.tr = "nginx ssl_protocols TLS 1.3 içermiyor ({list}) — post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "conf.apache.protocol-legacy"
+pattern = '''\bSSLProtocol\s+[^\n]*?(?:^|\s)\+?(?P<alg>SSLv3|TLSv1\.1|TLSv1)(?:\s|$)'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Apache httpd"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.haproxy.min-ver"
+pattern = '''\bssl-min-ver\s+(?P<alg>SSLv3|TLSv1\.0|TLSv1\.1)\b'''
+languages = ["conf", "ini"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "HAProxy"
+confidence = "high"
+
+[[rule]]
+id = "conf.openssl.min-protocol"
+pattern = '''^\s*MinProtocol\s*=\s*(?P<alg>SSLv3|TLSv1\.1|TLSv1)\s*$'''
+languages = ["ini", "conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "openssl.cnf"
+confidence = "high"
+
+[[rule]]
+id = "conf.openvpn.tls-version-min"
+pattern = '''^\s*tls-version-min\s+(?P<param>1\.0|1\.1)\b'''
+languages = ["conf"]
+algorithm = "tls"
+operation = "configuration"
+api = "OpenVPN"
+confidence = "high"
+title.en = "OpenVPN allows TLS {param}"
+title.tr = "OpenVPN TLS {param} sürümüne izin veriyor"
+
+[[rule]]
+id = "conf.spring.ssl-protocols"
+pattern = '''server\.ssl\.(?:enabled-protocols|protocol)\s*[=:]\s*(?:[^\n]*?[,\s\[])?(?P<alg>TLSv1\.1|TLSv1|SSLv3)(?:[,\s\]"']|$)'''
+languages = ["properties", "yaml"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Spring Boot"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.tomcat.protocols"
+pattern = '''\b(?:sslEnabledProtocols|protocols)\s*=\s*"(?:[^"]*?[,+\s])?(?P<alg>TLSv1\.1|TLSv1|SSLv3)[,+\s"]'''
+languages = ["xml"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Tomcat"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.envoy.min-version"
+pattern = '''tls_minimum_protocol_version:\s*(?P<alg>TLSv1_0|TLSv1_1)'''
+languages = ["yaml", "json"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Envoy"
+confidence = "high"
+
+[[rule]]
+id = "conf.traefik.min-version"
+pattern = '''minVersion\s*[:=]\s*["']?(?P<alg>VersionTLS10|VersionTLS11)'''
+languages = ["yaml", "toml"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Traefik"
+confidence = "high"
+
+[[rule]]
+id = "conf.postfix.protocols"
+pattern = '''^\s*smtpd?_tls_(?:mandatory_)?protocols\s*=\s*(?P<list>[^\n]+)'''
+languages = ["conf", "ini", "properties"]
+algorithm = "tls"
+param = "1.0"
+operation = "configuration"
+api = "Postfix"
+absent = { group = "list", pattern = '''!TLSv1\b|>=TLSv1\.2|>=TLSv1\.3''' }
+confidence = "medium"
+title.en = "Postfix TLS protocols do not exclude TLS 1.0 ({list})"
+title.tr = "Postfix TLS protokolleri TLS 1.0'ı hariç tutmuyor ({list})"
+
+# --- cipher suites, DH, digests ------------------------------------------------------------------
+[[rule]]
+id = "conf.ciphers.legacy"
+pattern = '''\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|ciphers|CipherString|cipher|server\.ssl\.ciphers)\b\s*[=:\s]\s*["']?[^\n;"']*?(?:^|[:,\s"'])(?P<alg>3DES|DES-CBC3-SHA|DES-CBC-SHA|RC4(?:-[\w-]+)?|BF-CBC|DES-EDE3-CBC|DES-CBC|NULL-[\w-]+|EXP-[\w-]+)(?:[:,\s"';]|$)'''
+languages = ["conf", "ini", "properties", "yaml", "xml"]
+algorithm = "{alg}"
+operation = "configuration"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.ciphers.static-rsa"
+pattern = '''\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|CipherString)\b\s*[=\s]\s*["']?[^\n;"']*?(?:^|[:\s"'])(?P<suite>AES(?:128|256)(?:-GCM)?-SHA(?:256|384)?|kRSA|TLS_RSA_WITH_\w+)(?:[:\s"';]|$)'''
+languages = ["conf", "ini"]
+algorithm = "rsa"
+operation = "key-agreement"
+primitive = "pke"
+case_sensitive = true
+confidence = "high"
+title.en = "Static RSA key exchange cipher suite enabled ({suite}) — no forward secrecy, harvest-now-decrypt-later exposed"
+title.tr = "Statik RSA anahtar değişimli şifre takımı etkin ({suite}) — ileri gizlilik yok, şimdi topla-sonra çöz riskine açık"
+
+[[rule]]
+id = "conf.openssl.default-md"
+pattern = '''^\s*default_md\s*=\s*(?P<alg>md5|sha1|md4)\b'''
+languages = ["ini", "conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "openssl.cnf"
+confidence = "high"
+
+[[rule]]
+id = "conf.openssl.default-bits"
+pattern = '''^\s*default_bits\s*=\s*(?P<bits>\d+)'''
+languages = ["ini", "conf"]
+algorithm = "rsa"
+operation = "keygen"
+api = "openssl.cnf"
+requires = '''\[\s*req\s*\]'''
+confidence = "high"
+
+[[rule]]
+id = "conf.openvpn.auth"
+pattern = '''^\s*auth\s+(?P<alg>MD5|SHA1|md5|sha1)\b'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "mac"
+api = "OpenVPN"
+requires = '''^\s*(?:client|remote|dev\s+tun|dev\s+tap)\b'''
+confidence = "medium"
+
+[[rule]]
+id = "conf.openvpn.static-key"
+pattern = '''^\s*(?:secret|tls-auth|tls-crypt)\s+\S+'''
+languages = ["conf"]
+algorithm = "aes"
+operation = "configuration"
+api = "OpenVPN"
+requires = '''^\s*(?:client|remote|dev\s+tun|dev\s+tap)\b'''
+status = "safe"
+confidence = "medium"
+title.en = "OpenVPN pre-shared/TLS-crypt key adds a symmetric layer (quantum-resistant)"
+title.tr = "OpenVPN önceden paylaşılan/TLS-crypt anahtarı simetrik koruma katmanı ekliyor (kuantuma dayanıklı)"

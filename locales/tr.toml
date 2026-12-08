@@ -115,3 +115,25 @@ parameters = "{alg} Diffie-Hellman parametreleri"
 
 [rule.keystore.pkcs12]
 legacy-pbe = "Eski {alg} şifrelemesiyle korunan PKCS#12 anahtar deposu"
+
+[rule.ssh]
+hostkey = "SSH sunucu anahtarı {alg} kullanıyor ({file})"
+
+[rule.ssh.kex]
+no-pq = "SSH KexAlgorithms post-kuantum anahtar değişimi içermiyor ({list})"
+pq = "SSH post-kuantum anahtar değişimi etkin ({ssh_name})"
+
+[rule.ssh.algorithm]
+legacy = "Eski SSH algoritması etkin: {ssh_name}"
+
+[rule.wireguard]
+peer-no-psk = "WireGuard eşi {peer} PresharedKey kullanmıyor — yalnızca X25519, şimdi topla-sonra çöz riskine açık"
+peer-psk = "WireGuard eşi {peer} PresharedKey kullanıyor (post-kuantum güçlendirme)"
+
+[rule.ipsec]
+ikev1 = "IKEv1 anahtar değişimi etkin"
+
+[rule.ipsec.ke]
+no-pq = "IPsec önerisi ML-KEM anahtar değişimi içermiyor ({proposal})"
+pq = "IPsec önerisi ML-KEM anahtar değişimi içeriyor ({proposal})"
+weak-group = "IPsec önerisi zayıf {alg} grubu kullanıyor ({proposal})"

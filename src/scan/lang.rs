@@ -145,6 +145,19 @@ pub fn detect(path: &Path) -> Option<Language> {
     if name == ".env" || name.starts_with(".env.") {
         return Some(Language::Properties);
     }
+    if matches!(
+        name.as_str(),
+        "caddyfile"
+            | "sshd_config"
+            | "ssh_config"
+            | ".htaccess"
+            | "httpd.conf"
+            | "main.cf"
+            | "master.cf"
+    ) || name.starts_with("caddyfile.")
+    {
+        return Some(Language::Conf);
+    }
     let ext = name.rsplit_once('.').map(|(_, e)| e)?;
     Some(match ext {
         "py" | "pyw" | "pyi" => Language::Python,
@@ -174,7 +187,7 @@ pub fn detect(path: &Path) -> Option<Language> {
         "xml" | "csproj" | "config" => Language::Xml,
         "properties" | "env" => Language::Properties,
         "ini" | "cfg" | "cnf" => Language::Ini,
-        "conf" => Language::Conf,
+        "conf" | "ovpn" | "vhost" | "site" | "nginx" => Language::Conf,
         _ => return None,
     })
 }

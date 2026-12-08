@@ -134,3 +134,38 @@ fn key_and_certificate_fixtures() {
     assert!(r.certificates.iter().any(|c| c.format == "der"));
     assert!(r.issues.is_empty(), "{:?}", r.issues);
 }
+
+#[test]
+fn config_fixtures() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/config");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    let at = |rule: &str, path: &str, line: usize| {
+        r.findings.iter().any(|f| {
+            f.rule_id == rule
+                && f.location.path.as_deref() == Some(path)
+                && f.location.line == Some(line)
+        })
+    };
+    assert!(at("conf.nginx.ecdh-curve", "nginx.conf", 4));
+    assert!(at("conf.nginx.protocols-legacy", "nginx.conf", 3));
+    assert!(
+        !at("conf.nginx.protocols-legacy", "nginx.conf", 10),
+        "TLSv1.3 is not TLSv1"
+    );
+    assert!(at("conf.pq-group-enabled", "nginx.conf", 11));
+    assert!(at("conf.ciphers.static-rsa", "nginx.conf", 5));
+    assert!(at("ssh.kex.no-pq", "sshd_config", 4));
+    assert!(at("ssh.kex.pq", "sshd_config.d/10-pq.conf", 1));
+    assert!(at("wireguard.peer-no-psk", "wg0.conf", 5));
+    assert!(at("wireguard.peer-psk", "wg0.conf", 9));
+    assert!(at("ipsec.ke.weak-group", "swanctl.conf", 3));
+    assert!(at("ipsec.ke.pq", "swanctl.conf", 6));
+    assert!(at("conf.openssl.default-bits", "openssl.cnf", 2));
+    assert!(at("conf.openvpn.tls-groups", "client.ovpn", 4));
+    assert!(at("conf.spring.ssl-protocols", "application.properties", 1));
+}

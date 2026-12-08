@@ -1,0 +1,7 @@
+# hardened? not quite
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha1
+Ciphers aes256-gcm@openssh.com,3des-cbc
+MACs hmac-sha2-256,hmac-md5
+HostKeyAlgorithms ssh-ed25519,ssh-rsa

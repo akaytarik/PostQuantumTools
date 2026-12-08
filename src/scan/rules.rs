@@ -28,6 +28,7 @@ pub static BUILTIN_PACKS: &[(&str, &str)] = &[
     ("generic", include_str!("../../rules/generic.toml")),
     ("shell", include_str!("../../rules/shell.toml")),
     ("iac", include_str!("../../rules/iac.toml")),
+    ("config", include_str!("../../rules/config.toml")),
 ];
 
 #[derive(Debug, Clone, Deserialize)]
