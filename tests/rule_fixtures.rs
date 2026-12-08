@@ -103,3 +103,34 @@ fn inline_ignore_and_hash_split() {
             .any(|f| f.rule_id == "tf.aws.lb-ssl-policy" && f.location.line == Some(11))
     );
 }
+
+#[test]
+fn key_and_certificate_fixtures() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/keys");
+    let opts = ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    };
+    let r = run(&opts).unwrap();
+    let has = |rule: &str, alg: &str| {
+        r.findings
+            .iter()
+            .any(|f| f.rule_id == rule && f.algorithm.name == alg)
+    };
+    assert!(has("key.parameters", "DH-1024"));
+    assert!(has("keystore.pkcs12.legacy-pbe", "RC2"));
+    assert!(has("cert.signature#hash", "SHA-1"));
+    assert!(has("key.public", "RSA-3072"), "OpenPGP RSA key");
+    assert!(has("key.public", "RSA-2048"), "authorized_keys / PKCS#1");
+    assert!(has("key.private", "EC P-256"));
+    assert!(has("key.private", "Ed25519"), "OpenSSH private key");
+    assert!(has("cert.request", "EC P-256"));
+    assert!(
+        r.certificates
+            .iter()
+            .any(|c| c.format == "jks" && c.signature_hash.as_deref() == Some("sha1"))
+    );
+    assert!(r.certificates.iter().any(|c| c.format == "der"));
+    assert!(r.issues.is_empty(), "{:?}", r.issues);
+}

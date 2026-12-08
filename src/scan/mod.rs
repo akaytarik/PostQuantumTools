@@ -1,7 +1,9 @@
 //! Static scanners: source code, certificates and keys, configuration,
 //! infrastructure-as-code and dependency manifests.
 
+pub mod der;
 pub mod finding;
+pub mod keys;
 pub mod lang;
 pub mod lexer;
 pub mod rules;
@@ -135,6 +137,9 @@ fn scan_file(
     {
         let r = source::scan_text(rules, l, ctx.path, text, ctx.lang);
         out.findings.extend(r.findings);
+    }
+    if opts.scanners.keys && keys::is_candidate(ctx.file_name, ctx.text) {
+        out.extend(keys::scan_file(ctx, detected.is_some_and(|l| l.is_code())));
     }
     out
 }

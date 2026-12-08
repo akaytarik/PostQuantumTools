@@ -101,3 +101,17 @@ config_loaded = "Kullanılan yapılandırma: {path}"
 init_written = "{path} oluşturuldu"
 init_exists = "{path} zaten var (üzerine yazmak için --force kullanın)"
 probe_warning = "Yalnızca sahibi olduğunuz veya test etme yetkiniz bulunan sistemleri tarayın."
+
+[rule.cert]
+public-key = "{subject} sertifikası {alg} açık anahtarı kullanıyor ({not_after} tarihine kadar geçerli)"
+signature = "{subject} sertifikası {issuer} tarafından {alg} ile imzalanmış"
+"signature#hash" = "{subject} sertifika imzası {alg} kullanıyor"
+request = "{alg} anahtarlı sertifika imzalama isteği (CSR)"
+
+[rule.key]
+private = "{alg} özel anahtarı ({format})"
+public = "{alg} açık anahtarı ({format})"
+parameters = "{alg} Diffie-Hellman parametreleri"
+
+[rule.keystore.pkcs12]
+legacy-pbe = "Eski {alg} şifrelemesiyle korunan PKCS#12 anahtar deposu"

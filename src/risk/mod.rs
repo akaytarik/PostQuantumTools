@@ -333,6 +333,17 @@ impl Engine {
                 Severity::Info
             };
             f.deadline = self.deadline(f);
+            // Certificates that outlive the migration deadline need re-issuance before expiry.
+            if let (Some(na), Some(dl)) = (f.context.get("not_after").cloned(), f.deadline.clone())
+                && f.status.needs_action()
+                && na > dl
+                && !f.context.contains_key("expires_after_deadline")
+            {
+                f.context
+                    .insert("expires_after_deadline".into(), "true".into());
+                f.score = (f.score as u16 + 8).min(100) as u8;
+                f.severity = Severity::from_score(f.score);
+            }
             if f.suppressed.is_none() {
                 f.suppressed = self.ignored(f);
             }

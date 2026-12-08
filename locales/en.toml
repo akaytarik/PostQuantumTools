@@ -102,3 +102,18 @@ config_loaded = "Using configuration {path}"
 init_written = "Created {path}"
 init_exists = "{path} already exists (use --force to overwrite)"
 probe_warning = "Only probe systems you own or are authorised to test."
+
+# Titles for built-in non-source rules. Context keys are available as {name}.
+[rule.cert]
+public-key = "Certificate {subject} has a {alg} public key (valid until {not_after})"
+signature = "Certificate {subject} is signed with {alg} by {issuer}"
+"signature#hash" = "Certificate {subject} signature uses {alg}"
+request = "Certificate signing request with a {alg} key"
+
+[rule.key]
+private = "{alg} private key ({format})"
+public = "{alg} public key ({format})"
+parameters = "{alg} Diffie-Hellman parameters"
+
+[rule.keystore.pkcs12]
+legacy-pbe = "PKCS#12 keystore protected with legacy {alg} encryption"
