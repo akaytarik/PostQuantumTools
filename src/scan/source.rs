@@ -281,7 +281,12 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                 d.title = Some(i18n::format_template(t.get(ui), &args));
             }
             d.note = rule.note.as_ref().map(|n| n.get(ui).to_string());
-            let suppressed = inline_suppression(raw, &idx, line, &rule.id);
+            let suppressed = inline_suppression(raw, &idx, line, &rule.id).or_else(|| {
+                rule.suppress.as_ref().and_then(|(re, reason)| {
+                    re.is_match(call_extent(&stripped, m.start()))
+                        .then(|| reason.clone())
+                })
+            });
 
             // An accompanying weak hash (e.g. SHA1withRSA) is a separate finding.
             let hash_draft = first_group(&caps, rule, "hash").and_then(|h| {
@@ -327,7 +332,33 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
             }
         }
     }
+    super::finding::dedup_same_line(&mut out.findings);
     out
+}
+
+/// The text of the call that starts at `start`: up to the parenthesis that
+/// closes the first one opened, or the end of the line when no call opens on it.
+fn call_extent(text: &str, start: usize) -> &str {
+    const MAX: usize = 2000;
+    let rest = &text[start..];
+    let mut depth = 0usize;
+    for (i, c) in rest.char_indices() {
+        if i > MAX {
+            return &rest[..i];
+        }
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    return &rest[..=i];
+                }
+            }
+            '\n' if depth == 0 => return &rest[..i],
+            _ => {}
+        }
+    }
+    rest
 }
 
 /// Convenience: algorithm reference for a token, if the knowledge base knows it.

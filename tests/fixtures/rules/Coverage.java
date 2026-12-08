@@ -1,5 +1,6 @@
 // One positive example per Java rule (see tests/rule_fixtures.rs).
 import java.security.KeyFactory;
+import javax.crypto.Cipher;
 import javax.crypto.Mac;
 
 class Coverage {
@@ -18,6 +19,9 @@ class Coverage {
         KyberKeyPairGenerator kyber = new KyberKeyPairGenerator();
         DilithiumSigner dilithium = new DilithiumSigner();
         String jwt = Jwts.builder().signWith(key, SignatureAlgorithm.ES256).compact();
+        Cipher ecb = Cipher.getInstance("AES/ECB/PKCS5Padding");
+        Cipher legacyRsa = Cipher.getInstance("RSA/ECB/PKCS1Padding");
+        Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
         JWEHeader header = new JWEHeader(JWEAlgorithm.RSA_OAEP_256, EncryptionMethod.A256GCM);
     }
 }

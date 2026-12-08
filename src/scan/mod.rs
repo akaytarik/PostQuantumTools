@@ -161,6 +161,7 @@ fn scan_file(
     if opts.scanners.keys && keys::is_candidate(ctx.file_name, ctx.text) {
         out.extend(keys::scan_file(ctx, detected.is_some_and(|l| l.is_code())));
     }
+    finding::dedup_same_line(&mut out.findings);
     out
 }
 

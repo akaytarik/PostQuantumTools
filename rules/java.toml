@@ -43,6 +43,36 @@ algorithm = "{alg}"
 operation = "encrypt"
 api = "JCA Cipher"
 confidence = "high"
+# ECB block ciphers and RSA with PKCS#1 v1.5 padding have their own rules below.
+absent = { pattern = '''"(?:RSA(?:/(?:ECB|NONE)/PKCS1Padding)?|(?:AES(?:_\d+)?|DESede|TripleDES|DES|Blowfish|RC2|Camellia|SM4)(?:/ECB(?:/[^"]*)?)?)"''' }
+
+[[rule]]
+id = "java.jca.cipher-ecb"
+# A block cipher without a mode defaults to ECB in the JCA ("AES" = "AES/ECB/PKCS5Padding").
+pattern = '''Cipher\s*\.\s*getInstance\s*\(\s*"(?P<alg>AES(?:_\d+)?|DESede|TripleDES|DES|Blowfish|RC2|Camellia|SM4)(?P<mode>/ECB(?:/[^"]*)?)?"'''
+algorithm = "{alg}"
+operation = "encrypt"
+api = "JCA Cipher"
+status = "broken"
+confidence = "high"
+title.en = "{alg} in ECB mode (identical plaintext blocks stay visible)"
+title.tr = "ECB kipinde {alg} (aynı açık metin blokları görünür kalır)"
+note.en = "ECB has no IV and leaks plaintext structure. Use AES/GCM/NoPadding with a unique 96-bit IV per message."
+note.tr = "ECB kipinde IV yoktur ve açık metnin yapısı sızar. Her mesaj için benzersiz 96 bit IV ile AES/GCM/NoPadding kullanın."
+
+[[rule]]
+id = "java.jca.rsa-pkcs1"
+# "RSA" alone defaults to RSA/ECB/PKCS1Padding.
+pattern = '''Cipher\s*\.\s*getInstance\s*\(\s*"RSA(?:/(?:ECB|NONE)/(?P<padding>PKCS1Padding))?"'''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "JCA Cipher"
+confidence = "high"
+title.en = "RSA encryption with PKCS#1 v1.5 padding"
+title.tr = "PKCS#1 v1.5 dolgulu RSA şifreleme"
+note.en = "PKCS#1 v1.5 encryption padding is exposed to padding-oracle (Bleichenbacher) attacks; until the move to ML-KEM use RSA/ECB/OAEPWithSHA-256AndMGF1Padding."
+note.tr = "PKCS#1 v1.5 şifreleme dolgusu padding-oracle (Bleichenbacher) saldırılarına açıktır; ML-KEM'e geçene kadar RSA/ECB/OAEPWithSHA-256AndMGF1Padding kullanın."
 
 [[rule]]
 id = "java.jca.keyagreement"
@@ -176,9 +206,17 @@ confidence = "high"
 
 [[rule]]
 id = "java.bc.kyber"
-pattern = '''\b(?:KyberKeyPairGenerator|KyberParameters|DilithiumSigner|DilithiumKeyPairGenerator)\b'''
+pattern = '''\b(?:KyberKeyPairGenerator|KyberParameters|KyberKEMGenerator|KyberKEMExtractor)\b'''
 algorithm = "kyber"
 operation = "usage"
+api = "Bouncy Castle (pre-standard)"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.dilithium"
+pattern = '''\b(?:DilithiumSigner|DilithiumKeyPairGenerator|DilithiumParameters)\b'''
+algorithm = "dilithium"
+operation = "sign"
 api = "Bouncy Castle (pre-standard)"
 confidence = "high"
 

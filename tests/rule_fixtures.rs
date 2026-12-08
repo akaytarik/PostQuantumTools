@@ -392,3 +392,92 @@ fn decomposed_and_split_rules_report_the_right_algorithm() {
         "ECDHE key exchange is harvest-now-decrypt-later"
     );
 }
+
+/// Negative fixtures: lines that look like crypto findings but must not be
+/// reported as active, actionable findings (false-positive regressions).
+#[test]
+fn negative_fixtures_raise_no_active_findings() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/negative");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    let active: Vec<String> = r
+        .findings
+        .iter()
+        .filter(|f| !f.is_suppressed() && f.status.needs_action())
+        .map(|f| {
+            format!(
+                "{} {} {}:{}",
+                f.rule_id,
+                f.algorithm.name,
+                f.location.path.as_deref().unwrap_or(""),
+                f.location.line.unwrap_or(0)
+            )
+        })
+        .collect();
+    assert!(active.is_empty(), "false positives:\n{}", active.join("\n"));
+    assert!(
+        !r.findings
+            .iter()
+            .any(|f| f.rule_id == "conf.openssl.groups"),
+        "Groups = wheel is not an OpenSSL group list"
+    );
+    let suppressed: Vec<_> = r
+        .findings
+        .iter()
+        .filter(|f| f.rule_id == "py.hashlib.weak")
+        .collect();
+    assert_eq!(suppressed.len(), 2, "{suppressed:?}");
+    assert!(
+        suppressed
+            .iter()
+            .all(|f| f.suppressed.as_deref() == Some("usedforsecurity=False"))
+    );
+}
+
+#[test]
+fn rule_logic_fixes() {
+    let (findings, _) = scan_fixtures();
+    let find = |rule: &'static str| findings.iter().filter(move |f| f.rule_id == rule);
+    // ECB is broken; the generic cipher rule stays quiet on that line.
+    let ecb = find("java.jca.cipher-ecb").next().expect("ECB finding");
+    assert_eq!(ecb.status, pqtools::model::QuantumStatus::Broken);
+    let line = ecb.location.line;
+    assert!(
+        !find("java.jca.cipher")
+            .any(|f| f.location.line == line && f.location.path == ecb.location.path)
+    );
+    let pkcs1 = find("java.jca.rsa-pkcs1").next().expect("PKCS#1 finding");
+    assert!(pkcs1.remediation.as_deref().unwrap_or("").contains("OAEP"));
+    // Dilithium classes are signatures, not Kyber.
+    let dil = find("java.bc.dilithium").next().unwrap();
+    assert_eq!(dil.algorithm.id, "dilithium");
+    assert_eq!(dil.operation, pqtools::model::Operation::Sign);
+    assert!(!find("java.bc.kyber").any(|f| f.location.line == dil.location.line));
+    // PKCS1v15 is ambiguous: no harvest-now-decrypt-later flag.
+    let p15 = find("py.cryptography.rsa-pkcs1v15").next().unwrap();
+    assert_eq!(p15.operation, pqtools::model::Operation::Usage);
+    assert!(!p15.hndl);
+    // Node createSign: the captured algorithm, or a low-confidence ambiguous finding.
+    assert!(find("js.node.sign").any(|f| f.algorithm.id == "ecdsa"));
+    let amb = find("js.node.sign-ambiguous").next().unwrap();
+    assert_eq!(amb.confidence, pqtools::model::Confidence::Low);
+    // One WebCrypto finding per line.
+    let mut lines = BTreeSet::new();
+    for f in findings
+        .iter()
+        .filter(|f| f.rule_id.starts_with("js.webcrypto."))
+    {
+        assert!(
+            lines.insert((
+                f.location.path.clone(),
+                f.location.line,
+                f.algorithm.id.clone()
+            )),
+            "duplicate WebCrypto finding {f:?}"
+        );
+    }
+}

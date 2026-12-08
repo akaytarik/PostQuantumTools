@@ -185,6 +185,58 @@ pub fn default_title(
     }
 }
 
+/// When several rules report the same algorithm on the same line, keeps the
+/// most useful finding: unsuppressed first, then a parameterised algorithm
+/// (RSA-2048 over RSA), the highest confidence, the most severe status and the
+/// richest context. Findings whose parameters differ (TLS 1.0 and TLS 1.2,
+/// RSA-1024 and RSA-4096) are different findings. The order is kept.
+pub fn dedup_same_line(findings: &mut Vec<Finding>) {
+    use std::cmp::Reverse;
+    use std::collections::HashMap;
+    let rank = |f: &Finding| {
+        (
+            !f.is_suppressed(),
+            f.algorithm.param.is_some() || f.algorithm.bits.is_some(),
+            f.confidence,
+            Reverse(f.status),
+            f.context.len(),
+        )
+    };
+    let compatible = |a: &AlgorithmRef, b: &AlgorithmRef| {
+        let same = |x: &Option<String>, y: &Option<String>| x.is_none() || y.is_none() || x == y;
+        let same_bits = |x: Option<u32>, y: Option<u32>| x.is_none() || y.is_none() || x == y;
+        same(&a.param, &b.param) && same_bits(a.bits, b.bits)
+    };
+    let mut groups: HashMap<(String, usize, String), Vec<usize>> = HashMap::new();
+    let mut keep = vec![true; findings.len()];
+    for i in 0..findings.len() {
+        let f = &findings[i];
+        let (Some(path), Some(line)) = (&f.location.path, f.location.line) else {
+            continue;
+        };
+        let kept = groups
+            .entry((path.clone(), line, f.algorithm.id.clone()))
+            .or_default();
+        match kept
+            .iter()
+            .position(|&j| compatible(&findings[j].algorithm, &f.algorithm))
+        {
+            None => kept.push(i),
+            Some(k) => {
+                let j = kept[k];
+                if rank(f) > rank(&findings[j]) {
+                    keep[j] = false;
+                    kept[k] = i;
+                } else {
+                    keep[i] = false;
+                }
+            }
+        }
+    }
+    let mut it = keep.into_iter();
+    findings.retain(|_| it.next().unwrap_or(true));
+}
+
 /// Assigns stable fingerprints: sha256(rule|location-key|snippet) + occurrence counter.
 pub fn assign_ids(findings: &mut [Finding]) {
     let mut seen: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
@@ -203,5 +255,65 @@ pub fn assign_ids(findings: &mut [Finding]) {
         h.update(key.as_bytes());
         h.update(n.to_string().as_bytes());
         f.id = hex::encode(&h.finalize()[..10]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Confidence;
+
+    fn f(rule: &str, alg: AlgorithmRef, conf: Confidence) -> Finding {
+        let mut d = Draft::new(rule, Category::Code, alg, Operation::Usage);
+        d.confidence = conf;
+        d.location = Location {
+            path: Some("a.js".into()),
+            line: Some(3),
+            ..Default::default()
+        };
+        finish(d, Lang::En)
+    }
+
+    #[test]
+    fn dedup_keeps_the_most_specific_finding_per_line_and_algorithm() {
+        let k = kb();
+        let mut v = vec![
+            f(
+                "generic",
+                k.algorithm_ref("rsa", None, None),
+                Confidence::High,
+            ),
+            f(
+                "specific",
+                k.algorithm_ref("rsa", None, Some(2048)),
+                Confidence::Medium,
+            ),
+            f(
+                "tls10",
+                k.algorithm_ref("tls", Some("1.0"), None),
+                Confidence::High,
+            ),
+            f(
+                "tls12",
+                k.algorithm_ref("tls", Some("1.2"), None),
+                Confidence::High,
+            ),
+            f("hash", k.algorithm_ref("sha1", None, None), Confidence::Low),
+        ];
+        dedup_same_line(&mut v);
+        let ids: Vec<&str> = v.iter().map(|f| f.rule_id.as_str()).collect();
+        assert_eq!(ids, vec!["specific", "tls10", "tls12", "hash"]);
+        let mut s = vec![
+            f("a", k.algorithm_ref("ecdsa", None, None), Confidence::High),
+            f(
+                "b",
+                k.algorithm_ref("ecdsa", None, None),
+                Confidence::Medium,
+            ),
+        ];
+        s[0].suppressed = Some("inline".into());
+        dedup_same_line(&mut s);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].rule_id, "b", "an unsuppressed finding wins");
     }
 }

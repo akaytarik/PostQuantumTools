@@ -42,20 +42,42 @@ titles as `{name}`.
 |---|---|
 | `requires` | regex that must also match somewhere in the file (for example an import) |
 | `absent = { pattern = "...", group = "@file" }` | fire only when this pattern is absent (in the match, a named group, or the whole file with `@file`) |
+| `suppress = { pattern = "...", reason = "..." }` | keep the finding but mark it suppressed with `reason` when the matched call contains the pattern (e.g. `usedforsecurity=False`) |
 | `primitive` | override the primitive (`kem`, `key-agree`, `pke`, `signature`, `hash` …) |
 | `status` | force a status (`broken`, `vulnerable`, `weak`, `hybrid`, `safe`) |
 | `category` | `code` (default for code), `config`, `infrastructure` |
 | `case_sensitive` | default `false` |
 | `tags` | free-form labels stored on the finding |
 
+## Cipher suites
+
+An `{alg}` capture that is an IANA cipher-suite name
+(`TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA`) is decomposed: the finding reports
+the key exchange (ECDH, DH or RSA key transport), and a broken bulk cipher or
+MD5 MAC is reported as `<rule>#cipher` / `<rule>#hash`. The suite name is
+available in titles as `{suite}`.
+
+## Duplicates
+
+When several rules report the same algorithm on the same line, only the most
+specific finding is kept (unsuppressed, parameterised, highest confidence,
+most severe). A generic rule can also step aside explicitly with `absent`.
+
 ## Testing
 
-Add a line that should match to a sample file in `tests/fixtures/rules/`, add
-the rule id to the `expected` list in `tests/rule_fixtures.rs`, then run
-`cargo test --test rule_fixtures`. The test fails when an expected rule does
-not fire or when a captured algorithm token does not resolve in the knowledge
-base. `PQTOOLS_DUMP=1 cargo test --test rule_fixtures -- --nocapture` prints
-every finding.
+Every rule must fire on a positive fixture: add a line that should match to a
+file in `tests/fixtures/rules/` (or `tests/fixtures/config/` for
+configuration files). `cargo test --test rule_fixtures` then checks that:
+
+- every one of the built-in rules fires at least once;
+- every literal an `alg` / `hash` group can capture resolves in the knowledge
+  base (`kb/algorithms.toml` or the resolver patterns in `src/kb/mod.rs`); for
+  open groups such as `\w+` a representative filling must resolve;
+- the files in `tests/fixtures/negative/` raise no active, actionable finding.
+
+`PQTOOLS_DUMP=1 cargo test --test rule_fixtures -- --nocapture` prints every
+finding. While writing a pack, `pqtools scan <dir> --rules my-pack.toml
+--debug-unresolved` lists captures that did not resolve.
 
 ## Suppressing a finding
 

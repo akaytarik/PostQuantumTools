@@ -39,6 +39,16 @@ pub struct AbsentCheck {
     pub pattern: String,
 }
 
+/// Marks a finding as suppressed (still reported) when the call or match
+/// contains `pattern`, e.g. `usedforsecurity=False` for a non-security hash.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SuppressCheck {
+    pub pattern: String,
+    /// Recorded as the finding's `suppressed` reason.
+    pub reason: String,
+}
+
 /// A rule as written in TOML.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,6 +74,9 @@ pub struct RuleDef {
     /// Emit only if this regex does NOT match (the whole match or a capture group).
     #[serde(default)]
     pub absent: Option<AbsentCheck>,
+    /// Suppress (but keep) the finding when the matched call contains this pattern.
+    #[serde(default)]
+    pub suppress: Option<SuppressCheck>,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
@@ -103,6 +116,8 @@ pub struct Rule {
     pub confidence: Confidence,
     pub requires: Option<Regex>,
     pub absent: Option<(Option<String>, Regex)>,
+    /// Pattern and reason of a `suppress` check.
+    pub suppress: Option<(Regex, String)>,
     pub status: Option<QuantumStatus>,
     pub category: Option<crate::model::Category>,
     pub title: Option<LText>,
@@ -184,7 +199,12 @@ fn compile(def: RuleDef, pack: &str, default_langs: &[String]) -> Result<Rule> {
         Some(a) => Some((a.group, build_regex(&a.pattern, true).with_context(ctx)?)),
         None => None,
     };
+    let suppress = match def.suppress {
+        Some(sc) => Some((build_regex(&sc.pattern, ci).with_context(ctx)?, sc.reason)),
+        None => None,
+    };
     Ok(Rule {
+        suppress,
         operation: def
             .operation
             .parse()

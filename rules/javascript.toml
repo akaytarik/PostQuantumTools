@@ -37,11 +37,23 @@ confidence = "high"
 
 [[rule]]
 id = "js.node.sign"
-pattern = '''\bcreate(?:Sign|Verify)\s*\(\s*['"`](?:(?P<alg>RSA|ecdsa|DSA)-)?(?P<hash>[\w-]+)['"`]'''
-algorithm = "rsa"
+pattern = '''\bcreate(?:Sign|Verify)\s*\(\s*['"`](?P<alg>RSA|ecdsa|DSA)-(?:with-)?(?P<hash>[\w-]+)['"`]'''
+algorithm = "{alg}"
 operation = "sign"
 api = "node:crypto"
 confidence = "medium"
+
+[[rule]]
+id = "js.node.sign-ambiguous"
+pattern = '''\bcreate(?:Sign|Verify)\s*\(\s*['"`](?P<hash>sha[\w-]*|md5|md4|ripemd160|sm3)['"`]'''
+algorithm = "rsa"
+operation = "sign"
+api = "node:crypto"
+confidence = "low"
+title.en = "Signature whose algorithm depends on the key (createSign('{hash}'): RSA, ECDSA or DSA)"
+title.tr = "Algoritması anahtara bağlı imza (createSign('{hash}'): RSA, ECDSA veya DSA)"
+note.en = "The key passed to sign() decides the algorithm; all of RSA, ECDSA and DSA are quantum-vulnerable."
+note.tr = "Algoritmayı sign() fonksiyonuna verilen anahtar belirler; RSA, ECDSA ve DSA'nın tümü kuantuma karşı savunmasızdır."
 
 [[rule]]
 id = "js.node.weak-hash"

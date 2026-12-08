@@ -45,8 +45,10 @@ title.tr = "HAProxy curves listesi hibrit post-kuantum grup içermiyor ({list})"
 
 [[rule]]
 id = "conf.openssl.groups"
-pattern = '''^\s*(?:Groups|Curves)\s*=\s*(?P<list>[^\n#]+)'''
+pattern = '''^\s*(?:Groups|Curves)\s*=\s*(?P<list>[^\n#]*(?:X25519|X448|secp\d|prime\d|P-\d{3}|ffdhe|brainpool|MLKEM|Kyber)[^\n#]*)'''
 languages = ["ini", "conf"]
+# Only in OpenSSL configuration: an [ssl] / [system_default] section or ssl_conf reference.
+requires = '''(?m)^\s*\[\s*[\w.]*(?:ssl|system_default|tls)[\w.]*\s*\]|\b(?:ssl_conf|openssl_conf)\s*='''
 algorithm = "ecdh"
 operation = "configuration"
 api = "openssl.cnf"

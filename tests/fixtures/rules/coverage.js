@@ -13,3 +13,7 @@ const md = forge.md.md5.create();
 const ec = new elliptic.ec('secp256k1');
 const pair = nacl.sign.keyPair();
 const jwe = await new CompactEncrypt(payload).setProtectedHeader({ alg: 'RSA-OAEP-256', enc: 'A256GCM' });
+const signer = crypto.createSign('sha256');
+const pss = { name: 'RSA-PSS', saltLength: 32 };
+const sig = await crypto.subtle.sign(pss, privateKey, data);
+const verifier = crypto.createVerify('ecdsa-with-SHA256');

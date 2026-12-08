@@ -12,12 +12,25 @@ confidence = "high"
 
 [[rule]]
 id = "py.cryptography.rsa-padding"
-pattern = '''\bpadding\.(?P<alg>OAEP|PKCS1v15)\s*\('''
+pattern = '''\bpadding\.OAEP\s*\('''
 algorithm = "rsa"
 operation = "encrypt"
 primitive = "pke"
 api = "pyca/cryptography"
 confidence = "medium"
+
+[[rule]]
+id = "py.cryptography.rsa-pkcs1v15"
+# PKCS1v15 is used for both signatures and encryption: the operation is unknown here.
+pattern = '''\bpadding\.PKCS1v15\s*\('''
+algorithm = "rsa"
+operation = "usage"
+api = "pyca/cryptography"
+confidence = "medium"
+title.en = "RSA with PKCS#1 v1.5 padding (pyca/cryptography)"
+title.tr = "PKCS#1 v1.5 dolgulu RSA (pyca/cryptography)"
+note.en = "When used for encryption, PKCS#1 v1.5 padding is exposed to padding-oracle attacks; prefer OAEP until the move to ML-KEM / ML-DSA."
+note.tr = "Şifrelemede kullanıldığında PKCS#1 v1.5 dolgusu padding-oracle saldırılarına açıktır; ML-KEM / ML-DSA'ya geçene kadar OAEP tercih edin."
 
 [[rule]]
 id = "py.cryptography.rsa-pss"
@@ -258,6 +271,7 @@ algorithm = "{alg}"
 operation = "digest"
 api = "hashlib"
 confidence = "medium"
+suppress = { pattern = '''usedforsecurity\s*=\s*False''', reason = "usedforsecurity=False" }
 note.en = "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding."
 note.tr = "Hash güvenlik amacıyla kullanılmıyorsa (ör. önbellek anahtarı) usedforsecurity=False verin ve bulguyu bastırın."
 
