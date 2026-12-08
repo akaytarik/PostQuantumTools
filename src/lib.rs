@@ -6,9 +6,11 @@
 
 pub mod cli;
 pub mod config;
+pub mod diff;
 pub mod i18n;
 pub mod kb;
 pub mod model;
+pub mod plan;
 pub mod probe;
 pub mod report;
 pub mod risk;

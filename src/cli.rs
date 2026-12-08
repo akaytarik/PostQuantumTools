@@ -46,6 +46,10 @@ pub enum Command {
     Probe(ProbeArgs),
     /// Re-render a saved JSON report in another format.
     Report(ReportArgs),
+    /// Build a wave-by-wave migration plan from a JSON report or by scanning paths.
+    Plan(PlanArgs),
+    /// Compare two JSON reports: new, fixed and unchanged findings.
+    Diff(DiffArgs),
     /// Create a .pqtools.toml configuration file.
     Init {
         /// Directory to create the file in.
@@ -111,6 +115,9 @@ pub struct OutputArgs {
     /// Only print the summary line.
     #[arg(short, long)]
     pub quiet: bool,
+    /// Previous JSON report: findings already in it are suppressed as "baseline", so only new ones fail the build.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -180,6 +187,39 @@ pub struct ReportArgs {
     pub out: OutputArgs,
 }
 
+#[derive(Args, Debug)]
+pub struct PlanArgs {
+    /// JSON report, or files/directories to scan.
+    #[arg(default_value = ".")]
+    pub input: Vec<PathBuf>,
+    /// Output format: text, markdown or json.
+    #[arg(short, long, default_value = "text")]
+    pub format: String,
+    /// Write the plan to a file instead of stdout (format inferred from .md / .json).
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Compliance profile used when scanning.
+    #[arg(long)]
+    pub profile: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct DiffArgs {
+    /// Baseline JSON report (e.g. from the main branch).
+    pub base: PathBuf,
+    /// New JSON report (e.g. from the pull request).
+    pub head: PathBuf,
+    /// Output format: text, markdown or json.
+    #[arg(short, long, default_value = "text")]
+    pub format: String,
+    /// Write to a file instead of stdout.
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Exit with code 1 when a new finding reaches this severity.
+    #[arg(long, value_name = "SEVERITY")]
+    pub fail_on: Option<String>,
+}
+
 fn resolve_lang(cli: &Cli) -> Result<Lang> {
     match &cli.lang {
         Some(l) => l.parse().map_err(|e: String| anyhow::anyhow!(e)),
@@ -199,6 +239,8 @@ pub fn run(cli: Cli) -> Result<i32> {
         Command::Scan(a) => cmd_scan(a, lang, color),
         Command::Probe(a) => cmd_probe(a, lang, color),
         Command::Report(a) => cmd_report(a, lang, color),
+        Command::Plan(a) => cmd_plan(a, lang),
+        Command::Diff(a) => cmd_diff(a, lang),
         Command::Init { dir, force } => {
             let p = dir.join(config::FILE_NAME);
             if p.exists() && !force {
@@ -293,8 +335,9 @@ fn parse_fail_on(s: Option<&str>) -> Result<Option<Severity>> {
     }
 }
 
-fn cmd_scan(a: ScanArgs, lang: Lang, color: bool) -> Result<i32> {
-    let mut cfg = load_config(&a, lang, a.out.quiet)?;
+/// Runs a scan and assesses it; returns the report and the effective configuration.
+fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
+    let mut cfg = load_config(a, lang, a.out.quiet)?;
     if let Some(p) = &a.out.profile {
         cfg.risk.profile = p.clone();
     }
@@ -327,7 +370,31 @@ fn cmd_scan(a: ScanArgs, lang: Lang, color: bool) -> Result<i32> {
         lang,
     };
     let mut report = scan::run(&opts)?;
+    apply_baseline(&mut report, &a.out, lang)?;
     engine.assess(&mut report);
+    Ok((report, cfg))
+}
+
+fn apply_baseline(report: &mut ScanReport, out: &OutputArgs, lang: Lang) -> Result<()> {
+    if let Some(b) = &out.baseline {
+        let base = report::load_json(b)?;
+        let n = crate::diff::apply_baseline(report, &base);
+        if !out.quiet {
+            eprintln!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.baseline",
+                    &[("n", &n.to_string()), ("path", &b.display().to_string())]
+                )
+            );
+        }
+    }
+    Ok(())
+}
+
+fn cmd_scan(a: ScanArgs, lang: Lang, color: bool) -> Result<i32> {
+    let (report, cfg) = scan_report(&a, lang)?;
     finish(report, &a.out, cfg.policy.fail_on.as_deref(), lang, color)
 }
 
@@ -364,6 +431,7 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
         lang,
     };
     let mut report = crate::probe::run(&opts);
+    apply_baseline(&mut report, &a.out, lang)?;
     let mut cfg = Config::default();
     if let Some(p) = &a.out.profile {
         cfg.risk.profile = p.clone();
@@ -374,6 +442,7 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
 
 fn cmd_report(a: ReportArgs, lang: Lang, color: bool) -> Result<i32> {
     let mut report = report::load_json(&a.input)?;
+    apply_baseline(&mut report, &a.out, lang)?;
     let mut cfg = Config::default();
     cfg.risk.profile = a
         .out
@@ -448,6 +517,104 @@ pub fn finish(
             .active_findings()
             .filter(|f| f.status.needs_action() && f.severity >= level)
             .count();
+        if n > 0 {
+            eprintln!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.fail",
+                    &[("n", &n.to_string()), ("level", level.as_str())]
+                )
+            );
+            return Ok(1);
+        }
+    }
+    Ok(0)
+}
+
+fn text_format(f: &str, output: Option<&std::path::Path>) -> Result<&'static str> {
+    let by_ext = output
+        .and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase());
+    Ok(match by_ext.as_deref() {
+        Some("md") | Some("markdown") => "markdown",
+        Some("json") => "json",
+        _ => match f.to_ascii_lowercase().as_str() {
+            "text" | "console" | "txt" => "text",
+            "markdown" | "md" => "markdown",
+            "json" => "json",
+            other => bail!("unknown format '{other}' (available: text, markdown, json)"),
+        },
+    })
+}
+
+fn emit(body: String, output: Option<&std::path::Path>, lang: Lang) -> Result<()> {
+    match output {
+        Some(p) => {
+            std::fs::write(p, body).with_context(|| format!("writing {}", p.display()))?;
+            eprintln!(
+                "{}",
+                tf(lang, "cli.written", &[("path", &p.display().to_string())])
+            );
+        }
+        None => std::io::stdout().lock().write_all(body.as_bytes())?,
+    }
+    Ok(())
+}
+
+fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
+    let is_json = a.input.len() == 1
+        && a.input[0].is_file()
+        && a.input[0]
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let report = if is_json {
+        let mut r = report::load_json(&a.input[0])?;
+        let mut cfg = Config::default();
+        cfg.risk.profile = a.profile.clone().unwrap_or_else(|| r.scan.profile.clone());
+        if cfg.risk.profile.is_empty() {
+            cfg.risk.profile = "nist".into();
+        }
+        Engine::new(cfg, lang)?.assess(&mut r);
+        r
+    } else {
+        let mut argv: Vec<std::ffi::OsString> = vec!["pqtools".into(), "scan".into(), "-q".into()];
+        if let Some(p) = &a.profile {
+            argv.push("--profile".into());
+            argv.push(p.into());
+        }
+        argv.extend(a.input.iter().map(|p| p.clone().into_os_string()));
+        let cli = Cli::try_parse_from(argv)?;
+        let Command::Scan(sa) = cli.command else {
+            unreachable!()
+        };
+        scan_report(&sa, lang)?.0
+    };
+    let plan = crate::plan::build(&report, lang);
+    let out = a.output.as_deref();
+    let body = match text_format(&a.format, out)? {
+        "markdown" => crate::plan::render_markdown(&plan, lang),
+        "json" => serde_json::to_string_pretty(&plan)? + "\n",
+        _ => crate::plan::render_text(&plan, lang),
+    };
+    emit(body, out, lang)?;
+    Ok(0)
+}
+
+fn cmd_diff(a: DiffArgs, lang: Lang) -> Result<i32> {
+    let base = report::load_json(&a.base)?;
+    let head = report::load_json(&a.head)?;
+    let d = crate::diff::compare(&base, &head);
+    let out = a.output.as_deref();
+    let body = match text_format(&a.format, out)? {
+        "markdown" => crate::diff::render_markdown(&d, lang),
+        "json" => serde_json::to_string_pretty(&d)? + "\n",
+        _ => crate::diff::render_text(&d, lang),
+    };
+    emit(body, out, lang)?;
+    if let Some(level) = parse_fail_on(a.fail_on.as_deref())? {
+        let n = d.new.iter().filter(|f| f.severity >= level).count();
         if n > 0 {
             eprintln!(
                 "{}",

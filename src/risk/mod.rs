@@ -422,7 +422,23 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
     s.suppressed = report.findings.iter().filter(|f| f.is_suppressed()).count();
     let mut dims: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
     let mut next_deadline: Option<String> = None;
-    for f in report.active_findings() {
+    for f in &report.findings {
+        // Baseline-suppressed findings are still real debt: they count towards
+        // readiness but not towards the active totals or --fail-on.
+        let baseline = f.suppressed.as_deref() == Some("baseline");
+        if f.is_suppressed() && !baseline {
+            continue;
+        }
+        if !baseline {
+            count_active(&mut s, f, &mut next_deadline);
+        }
+        readiness_weight(&mut dims, f);
+    }
+    finish_summary(s, dims, next_deadline, report, engine)
+}
+
+fn count_active(s: &mut Summary, f: &Finding, next_deadline: &mut Option<String>) {
+    {
         *s.by_severity.entry(f.severity.as_str().into()).or_default() += 1;
         *s.by_status.entry(f.status.as_str().into()).or_default() += 1;
         *s.by_category.entry(f.category.as_str().into()).or_default() += 1;
@@ -431,12 +447,17 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
             if let Some(d) = &f.deadline
                 && next_deadline.as_ref().is_none_or(|n| d < n)
             {
-                next_deadline = Some(d.clone());
+                *next_deadline = Some(d.clone());
             }
         }
         if f.hndl {
             s.hndl_exposed += 1;
         }
+    }
+}
+
+fn readiness_weight(dims: &mut BTreeMap<&'static str, (f64, f64)>, f: &Finding) {
+    {
         // Test code and low-confidence matches weigh less.
         let mut w = 1.0;
         if f.context.get("test").is_some_and(|v| v == "true") {
@@ -457,6 +478,15 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
             }
         }
     }
+}
+
+fn finish_summary(
+    mut s: Summary,
+    mut dims: BTreeMap<&'static str, (f64, f64)>,
+    next_deadline: Option<String>,
+    report: &ScanReport,
+    engine: &Engine,
+) -> Summary {
     // Endpoints count towards the network dimension.
     for ep in report.endpoints.iter().filter(|e| e.reachable) {
         let e = dims.entry("network").or_default();

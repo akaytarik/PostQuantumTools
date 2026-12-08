@@ -128,6 +128,36 @@ config_loaded = "Kullanılan yapılandırma: {path}"
 init_written = "{path} oluşturuldu"
 init_exists = "{path} zaten var (üzerine yazmak için --force kullanın)"
 probe_warning = "Yalnızca sahibi olduğunuz veya test etme yetkiniz bulunan sistemleri tarayın."
+baseline = "{path} temel raporunda bulunan {n} bulgu bastırıldı"
+
+[plan.wave]
+broken = "Kırık kriptografiyi hemen kaldırın"
+enablers = "Kripto kütüphanelerini ve çalışma ortamlarını yükseltin"
+key-exchange = "Hibrit post-kuantum anahtar değişimi (ML-KEM)"
+signatures = "Post-kuantum imzalar ve PKI (ML-DSA / SLH-DSA)"
+hygiene = "Kripto hijyeni ve kalan işler"
+
+[plan.desc]
+broken = "Bu algoritmalar klasik olarak zaten kırık. Post-kuantum çalışmasından önce değiştirin: bugün istismar edilebilirler."
+enablers = "PQC geçişinin çoğu bir kütüphane veya çalışma ortamı yükseltmesi uzağında. Önce yükseltmek, ML-KEM ve ML-DSA'yı her yerde kullanılabilir kılar."
+key-exchange = "Bugün kaydedilen trafik, kuantum bilgisayar ortaya çıktığında çözülebilir (şimdi topla, sonra çöz). Önce X25519MLKEM768 gibi hibrit grupları etkinleştirin."
+signatures = "İmzaların yalnızca kuantum bilgisayar ortaya çıkmadan önce güvenli olması gerekir; ancak sertifika ömürleri ve PKI dağıtımları uzundur: CA ve kod imzalama geçişini şimdi planlayın."
+hygiene = "Zayıf ama acil olmayan işler: anahtar boyutlarını, özet ve şifre güçlerini profil minimumlarına yükseltin."
+
+[plan.effort]
+s = "K"
+m = "O"
+l = "B"
+
+[plan]
+counts = "{files} dosya/uç noktada {findings} bulgu"
+effort_label = "Efor (K/O/B)"
+
+[diff]
+title = "post-kuantum hazırlığındaki değişim"
+new = "Yeni"
+fixed = "Düzeltilen"
+unchanged = "Değişmeyen"
 
 [rule.cert]
 public-key = "{subject} sertifikası {alg} açık anahtarı kullanıyor ({not_after} tarihine kadar geçerli)"

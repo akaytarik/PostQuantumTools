@@ -129,8 +129,38 @@ config_loaded = "Using configuration {path}"
 init_written = "Created {path}"
 init_exists = "{path} already exists (use --force to overwrite)"
 probe_warning = "Only probe systems you own or are authorised to test."
+baseline = "{n} finding(s) already in baseline {path} suppressed"
 
 # Titles for built-in non-source rules. Context keys are available as {name}.
+[plan.wave]
+broken = "Remove broken cryptography now"
+enablers = "Upgrade crypto libraries and runtimes"
+key-exchange = "Hybrid post-quantum key exchange (ML-KEM)"
+signatures = "Post-quantum signatures and PKI (ML-DSA / SLH-DSA)"
+hygiene = "Crypto hygiene and remaining items"
+
+[plan.desc]
+broken = "These algorithms are already broken classically. Replace them before any post-quantum work: they are exploitable today."
+enablers = "Most PQC migration is a library or runtime upgrade away. Upgrading first unlocks ML-KEM and ML-DSA everywhere else."
+key-exchange = "Traffic recorded today can be decrypted once a quantum computer exists (harvest now, decrypt later). Enable hybrid groups such as X25519MLKEM768 first."
+signatures = "Signatures only need to be quantum-safe before a quantum computer exists, but certificate lifetimes and PKI roll-outs are long: plan the CA and code-signing migration now."
+hygiene = "Weak but not urgent items: raise key sizes, hash and cipher strengths to the profile minimums."
+
+[plan.effort]
+s = "S"
+m = "M"
+l = "L"
+
+[plan]
+counts = "{findings} finding(s) in {files} file(s)/endpoint(s)"
+effort_label = "Effort (S/M/L)"
+
+[diff]
+title = "change in post-quantum readiness"
+new = "New"
+fixed = "Fixed"
+unchanged = "Unchanged"
+
 [rule.cert]
 public-key = "Certificate {subject} has a {alg} public key (valid until {not_after})"
 signature = "Certificate {subject} is signed with {alg} by {issuer}"

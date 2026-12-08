@@ -410,6 +410,48 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         o.push_str("</section>");
     }
 
+    // Migration plan summary.
+    let plan = crate::plan::build(r, lang);
+    if !plan.waves.is_empty() {
+        let _ = write!(
+            o,
+            "<section class=\"card\"><h2>{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            tr("report.plan"),
+            tr("report.summary"),
+            tr("report.findings"),
+            tr("plan.effort_label"),
+            tr("report.deadline")
+        );
+        for (i, w) in plan.waves.iter().enumerate() {
+            let n: usize = w.items.iter().map(|it| it.findings).sum();
+            let mut efforts = [0usize; 3];
+            for it in &w.items {
+                efforts[it.effort as usize] += 1;
+            }
+            let effort = ["s", "m", "l"]
+                .iter()
+                .zip(efforts)
+                .filter(|(_, c)| *c > 0)
+                .map(|(e, c)| format!("{}×{c}", t(lang, &format!("plan.effort.{e}"))))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let _ = write!(
+                o,
+                "<tr><td class=\"n\">{}</td><td><b>{}</b><div class=\"muted small\">{}</div></td><td class=\"n\">{}</td><td class=\"nw\">{}</td><td class=\"nw\">{}</td></tr>",
+                i + 1,
+                esc(&w.title),
+                esc(&w.description),
+                n,
+                esc(&effort),
+                esc(w.due.as_deref().unwrap_or("—"))
+            );
+        }
+        let _ = write!(
+            o,
+            "</tbody></table></div><p class=\"muted small\"><code>pqtools plan -f markdown -o plan.md</code></p></section>"
+        );
+    }
+
     // Findings table.
     let _ = write!(
         o,
