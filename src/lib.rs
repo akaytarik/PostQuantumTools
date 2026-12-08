@@ -7,3 +7,4 @@
 pub mod i18n;
 pub mod kb;
 pub mod model;
+pub mod scan;

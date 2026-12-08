@@ -1,0 +1,85 @@
+# PHP: OpenSSL extension, phpseclib, sodium, firebase/php-jwt
+languages = ["php"]
+
+[[rule]]
+id = "php.openssl.pkey-new"
+pattern = '''\bopenssl_pkey_new\s*\((?:[^)]*?private_key_bits['"]\s*=>\s*(?P<bits>\d+))?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "ext/openssl"
+absent = { pattern = '''OPENSSL_KEYTYPE_(?:DSA|DH|EC|X|ED)''' }
+confidence = "high"
+
+[[rule]]
+id = "php.openssl.keytype"
+pattern = '''\bOPENSSL_KEYTYPE_(?P<alg>RSA|DSA|DH|EC|X25519|ED25519|X448|ED448)\b'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "ext/openssl"
+confidence = "high"
+
+[[rule]]
+id = "php.openssl.crypt"
+pattern = '''\bopenssl_(?:public_encrypt|private_decrypt|private_encrypt|public_decrypt|seal|open)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "ext/openssl"
+confidence = "high"
+
+[[rule]]
+id = "php.openssl.sign"
+pattern = '''\bopenssl_(?:sign|verify)\s*\((?:[^)]*?OPENSSL_ALGO_(?P<hash>MD5|SHA1|MD4))?'''
+algorithm = "rsa"
+operation = "sign"
+api = "ext/openssl"
+confidence = "medium"
+
+[[rule]]
+id = "php.weak-hash"
+pattern = '''\b(?P<alg>md5|sha1)(?:_file)?\s*\(|\bhash(?:_hmac)?\s*\(\s*['"](?P<alg2>md5|sha1|md4)['"]'''
+algorithm = "{alg}"
+operation = "digest"
+api = "PHP core"
+confidence = "medium"
+
+[[rule]]
+id = "php.legacy-cipher"
+pattern = '''\bopenssl_(?:encrypt|decrypt)\s*\([^,]*,\s*['"](?P<alg>des-ede3|des|rc4|rc2|bf|blowfish|idea|cast5)[\w-]*['"]'''
+algorithm = "{alg}"
+operation = "cipher"
+api = "ext/openssl"
+confidence = "high"
+
+[[rule]]
+id = "php.phpseclib"
+pattern = '''\b(?P<alg>RSA|EC|DSA|DH)::createKey\s*\(\s*(?:['"](?P<curve>[\w-]+)['"]|(?P<bits>\d+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "phpseclib3"
+requires = '''phpseclib'''
+confidence = "high"
+
+[[rule]]
+id = "php.sodium.box"
+pattern = '''\bsodium_crypto_(?:box(?:_keypair|_seal)?|kx_\w+|scalarmult(?:_base)?)\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "ext/sodium"
+confidence = "high"
+
+[[rule]]
+id = "php.sodium.sign"
+pattern = '''\bsodium_crypto_sign(?:_keypair|_detached|_seed_keypair)?\s*\('''
+algorithm = "ed25519"
+operation = "sign"
+api = "ext/sodium"
+confidence = "high"
+
+[[rule]]
+id = "php.jwt"
+pattern = '''\bJWT::(?:encode|decode)\s*\([^;]*?['"](?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA)['"]'''
+algorithm = "{alg}"
+operation = "sign"
+api = "firebase/php-jwt"
+confidence = "high"

@@ -1,0 +1,67 @@
+# Elixir / Erlang: :crypto, :public_key, JOSE, :ssl
+languages = ["elixir"]
+
+[[rule]]
+id = "ex.crypto.generate-key"
+pattern = ''':crypto\.generate_key\s*\(\s*:(?P<alg>rsa|ecdh|eddh|eddsa|dh|srp|mlkem\d*)\b(?:\s*,\s*\{?\s*(?P<bits>\d+))?(?:\s*,\s*:(?P<curve>\w+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = ":crypto"
+confidence = "high"
+
+[[rule]]
+id = "ex.crypto.sign"
+pattern = ''':crypto\.(?:sign|verify)\s*\(\s*:(?P<alg>rsa|ecdsa|dss|eddsa|mldsa\d*)'''
+algorithm = "{alg}"
+operation = "sign"
+api = ":crypto"
+confidence = "high"
+
+[[rule]]
+id = "ex.crypto.compute-key"
+pattern = ''':crypto\.compute_key\s*\(\s*:(?P<alg>ecdh|dh|eddh)'''
+algorithm = "{alg}"
+operation = "key-agreement"
+api = ":crypto"
+confidence = "high"
+
+[[rule]]
+id = "ex.crypto.weak-hash"
+pattern = ''':crypto\.(?:hash|mac|hmac)\s*\([^,)]*?:(?P<alg>md5|md4|sha|ripemd160)\b'''
+algorithm = "{alg}"
+operation = "digest"
+api = ":crypto"
+confidence = "high"
+
+[[rule]]
+id = "ex.public-key.rsa"
+pattern = ''':public_key\.(?:encrypt_public|decrypt_private|encrypt_private|decrypt_public)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = ":public_key"
+confidence = "high"
+
+[[rule]]
+id = "ex.public-key.generate"
+pattern = ''':public_key\.generate_key\s*\(\s*\{\s*:(?P<alg>rsa|namedCurve)\s*,\s*(?P<bits>\d+)?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = ":public_key"
+confidence = "high"
+
+[[rule]]
+id = "ex.ssl.versions"
+pattern = '''versions:\s*\[[^\]]*?:"?(?P<alg>tlsv1\.1|tlsv1|sslv3)"?[,\]\s]'''
+algorithm = "{alg}"
+operation = "configuration"
+api = ":ssl"
+confidence = "high"
+
+[[rule]]
+id = "ex.jose"
+pattern = '''"alg"\s*(?:=>|:)\s*"(?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA)"'''
+algorithm = "{alg}"
+operation = "sign"
+api = "JOSE / Joken"
+confidence = "high"

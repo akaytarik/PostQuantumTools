@@ -54,7 +54,7 @@ aliases = [
   "ec_sign_p256_sha256@P-256", "ec_sign_p384_sha384@P-384", "ec_sign_secp256k1_sha256@secp256k1",
   "ecdsap256@P-256", "ecdsap384@P-384", "ecdsap521@P-521", "ecdsa_p256@P-256", "ecdsa_p384@P-384",
   "ecdsa_secp256r1_sha256@P-256", "ecdsa_secp384r1_sha384@P-384", "ecdsa_secp521r1_sha512@P-521",
-  "ecdsacng", "ecdsaopenssl", "kecalgorithmecdsa",
+  "ecdsacng", "ecdsaopenssl", "kecalgorithmecdsa", "ecdsa256@P-256", "ecdsa384@P-384", "ecdsa512@P-521",
 ]
 replacement = "ML-DSA-65 (FIPS 204)"
 summary.en = "ECDSA relies on the elliptic-curve discrete logarithm problem, which Shor's algorithm breaks. Forged signatures become possible once a CRQC exists (\"trust now, forge later\")."
@@ -826,7 +826,7 @@ name = "SSL"
 family = "TLS"
 primitives = ["protocol"]
 status = "broken"
-aliases = ["ssl", "sslv2@2.0", "sslv3@3.0", "ssl2@2.0", "ssl3@3.0", "sslv23"]
+aliases = ["ssl", "sslv2@2.0", "sslv3@3.0", "ssl2@2.0", "ssl3@3.0", "sslv23", "ssl3version@3.0", "ssl2version@2.0", "versionssl30@3.0"]
 replacement = "TLS 1.3"
 summary.en = "SSL 2.0/3.0 are broken (DROWN, POODLE) and prohibited."
 summary.tr = "SSL 2.0/3.0 kırılmıştır (DROWN, POODLE) ve yasaktır."
@@ -839,7 +839,7 @@ name = "TLS"
 family = "TLS"
 primitives = ["protocol"]
 status = "unknown"
-aliases = ["tls", "tlsv1@1.0", "tlsv1.0@1.0", "tls1@1.0", "tls1.0@1.0", "tls10@1.0", "tlsv1.1@1.1", "tls1.1@1.1", "tls11@1.1", "tlsv1.2@1.2", "tls1.2@1.2", "tls12@1.2", "tlsv1.3@1.3", "tls1.3@1.3", "tls13@1.3", "versiontls10@1.0", "versiontls11@1.1", "versiontls12@1.2", "versiontls13@1.3"]
+aliases = ["tls", "tlsv1@1.0", "tlsv1.0@1.0", "tls1@1.0", "tls1.0@1.0", "tls10@1.0", "tlsv1.1@1.1", "tls1.1@1.1", "tls11@1.1", "tlsv1.2@1.2", "tls1.2@1.2", "tls12@1.2", "tlsv1.3@1.3", "tls1.3@1.3", "tls13@1.3", "versiontls10@1.0", "versiontls11@1.1", "versiontls12@1.2", "versiontls13@1.3", "tls1version@1.0", "tls11version@1.1", "tls12version@1.2", "tls13version@1.3", "tlsv12016@1.0", "tlsv112016@1.1", "tlsprotocol1@1.0", "tlsprotocol11@1.1", "ktlsprotocol1@1.0", "ktlsprotocol11@1.1", "tlsprotocol12@1.2", "ktlsprotocol12@1.2"]
 replacement = "TLS 1.3 + X25519MLKEM768"
 summary.en = "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
 summary.tr = "TLS 1.0/1.1 kullanımdan kaldırılmıştır (RFC 8996). Standartlaşmış hibrit post-kuantum anahtar değişimi yalnızca TLS 1.3 için mevcuttur."

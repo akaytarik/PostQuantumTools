@@ -1,0 +1,75 @@
+# Swift: CryptoKit, Security.framework, CommonCrypto, swift-crypto
+languages = ["swift"]
+
+[[rule]]
+id = "swift.cryptokit.signing"
+pattern = '''\b(?P<curve>P256|P384|P521|Curve25519)\.Signing\.(?:PrivateKey|PublicKey)\b'''
+algorithm = "ecdsa"
+operation = "sign"
+api = "CryptoKit"
+confidence = "high"
+
+[[rule]]
+id = "swift.cryptokit.agreement"
+pattern = '''\b(?P<curve>P256|P384|P521|Curve25519)\.KeyAgreement\.(?:PrivateKey|PublicKey)\b'''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "CryptoKit"
+confidence = "high"
+
+[[rule]]
+id = "swift.cryptokit.hpke-classical"
+pattern = '''\bHPKE\.Ciphersuite\.(?P<alg>P256_SHA256_AES_GCM_256|P384_SHA384_AES_GCM_256|P521_SHA512_AES_GCM_256|Curve25519_SHA256_ChachaPoly)\b'''
+algorithm = "{alg}"
+operation = "encapsulate"
+api = "CryptoKit HPKE"
+confidence = "high"
+
+[[rule]]
+id = "swift.cryptokit.insecure"
+pattern = '''\bInsecure\.(?P<alg>MD5|SHA1)\b'''
+algorithm = "{alg}"
+operation = "digest"
+api = "CryptoKit"
+confidence = "high"
+
+[[rule]]
+id = "swift.security.keytype"
+pattern = '''\bkSecAttrKeyType(?P<alg>RSA|EC|ECSECPrimeRandom)\b'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "Security.framework"
+confidence = "high"
+
+[[rule]]
+id = "swift.security.rsa-algorithm"
+pattern = '''\.(?P<alg>rsaEncryption\w*|rsaSignature\w*|ecdsaSignature\w*|eciesEncryption\w*|ecdhKeyExchange\w*)\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "Security.framework (SecKeyAlgorithm)"
+requires = '''SecKey'''
+confidence = "medium"
+
+[[rule]]
+id = "swift.commoncrypto.weak-hash"
+pattern = '''\bCC_(?P<alg>MD5|SHA1)\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "CommonCrypto"
+confidence = "high"
+
+[[rule]]
+id = "swift.tls-version"
+pattern = '''\b(?:tlsMinimumSupportedProtocolVersion|TLSMinimumSupportedProtocol)\s*=\s*\.?(?P<alg>TLSv10|TLSv11|tlsProtocol1|tlsProtocol11|kTLSProtocol1|kTLSProtocol11)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "Network / Security"
+confidence = "high"
+
+[[rule]]
+id = "swift.cryptokit.pq"
+pattern = '''\b(?P<alg>MLKEM768|MLKEM1024|MLDSA65|MLDSA87|XWingMLKEM768X25519)\.(?:PrivateKey|PublicKey)\b|\bHPKE\.Ciphersuite\.(?P<alg2>XWingMLKEM768X25519_SHA256_AES_GCM_256)\b'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "CryptoKit (iOS 26+)"
+confidence = "high"

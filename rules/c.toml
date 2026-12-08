@@ -1,0 +1,273 @@
+# C / C++ / Objective-C: OpenSSL, BoringSSL, libsodium, mbedTLS, wolfSSL, libgcrypt, Crypto++, liboqs, CommonCrypto
+languages = ["c", "cpp", "objc"]
+
+# --- OpenSSL / BoringSSL ---------------------------------------------------------
+[[rule]]
+id = "c.openssl.rsa-generate"
+pattern = '''\b(?:RSA_generate_key(?:_ex)?\s*\(\s*\w+\s*,\s*(?P<bits>\d+)?|EVP_RSA_gen\s*\(\s*(?P<bits2>\d+)?)'''
+algorithm = "rsa"
+operation = "keygen"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.rsa-keygen-bits"
+pattern = '''\bEVP_PKEY_CTX_set_rsa_keygen_bits\s*\(\s*\w+\s*,\s*(?P<bits>\d+)'''
+algorithm = "rsa"
+operation = "keygen"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.rsa-crypt"
+pattern = '''\bRSA_(?:public_encrypt|private_decrypt|private_encrypt|public_decrypt)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.rsa-sign"
+pattern = '''\bRSA_(?:sign|verify)\s*\('''
+algorithm = "rsa"
+operation = "sign"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.pkey-id"
+pattern = '''\bEVP_PKEY_(?P<alg>RSA|RSA_PSS|EC|DSA|DH|DHX|ED25519|ED448|X25519|X448|SM2)\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "OpenSSL EVP"
+confidence = "medium"
+case_sensitive = true
+
+[[rule]]
+id = "c.openssl.pkey-name"
+pattern = '''\bEVP_PKEY_(?:CTX_new_from_name|Q_keygen)\s*\([^,]*,\s*"(?P<alg>RSA|RSA-PSS|EC|DSA|DH|X25519|X448|ED25519|ED448|ML-KEM-\d+|ML-DSA-\d+|SLH-DSA-[\w-]+)"'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "OpenSSL 3"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.ec-curve"
+pattern = '''\b(?:EC_KEY_new_by_curve_name|EC_GROUP_new_by_curve_name|EVP_PKEY_CTX_set_ec_paramgen_curve_nid)\s*\([^)]*?NID_(?P<curve>\w+)'''
+algorithm = "ecc"
+operation = "keygen"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.ecdsa"
+pattern = '''\bECDSA_(?:do_)?(?:sign|verify)\s*\('''
+algorithm = "ecdsa"
+operation = "sign"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.ecdh"
+pattern = '''\bECDH_compute_key\s*\(|\bEVP_PKEY_derive(?:_init)?\s*\('''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "OpenSSL"
+confidence = "medium"
+
+[[rule]]
+id = "c.openssl.dh"
+pattern = '''\bDH_(?:generate_parameters(?:_ex)?|generate_key|compute_key)\s*\('''
+algorithm = "dh"
+operation = "key-agreement"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.dsa"
+pattern = '''\bDSA_(?:generate_parameters(?:_ex)?|generate_key|sign|do_sign)\s*\('''
+algorithm = "dsa"
+operation = "sign"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.weak-hash"
+pattern = '''\b(?:EVP_(?P<alg>md5|md4|sha1|ripemd160)\s*\(|(?P<alg2>MD5|MD4|SHA1)(?:_Init|_Update|_Final)?\s*\()'''
+algorithm = "{alg}"
+operation = "digest"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.legacy-cipher"
+pattern = '''\bEVP_(?P<alg>des_ede3|des_ede|des|rc4|rc2|bf|idea|cast5)_\w*\s*\(|\bEVP_(?P<alg2>rc4)\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.groups"
+pattern = '''\bSSL(?:_CTX)?_set1_(?:groups|curves)_list\s*\(\s*\w+\s*,\s*"(?P<list>[^"]*)"'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "OpenSSL"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "TLS group list has no hybrid post-quantum group ({list})"
+title.tr = "TLS grup listesinde hibrit post-kuantum grup yok ({list})"
+
+[[rule]]
+id = "c.openssl.pq-groups"
+pattern = '''\bSSL(?:_CTX)?_set1_(?:groups|curves)_list\s*\(\s*\w+\s*,\s*"[^"]*?(?P<alg>X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|X25519Kyber768Draft00)'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.legacy-method"
+pattern = '''\b(?P<alg>SSLv2|SSLv3|TLSv1|TLSv1_1)_(?:client_|server_)?method\s*\('''
+algorithm = "{alg}"
+operation = "configuration"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.min-proto"
+pattern = '''\bSSL(?:_CTX)?_set_(?:min|max)_proto_version\s*\([^,]*,\s*(?P<alg>SSL3_VERSION|TLS1_VERSION|TLS1_1_VERSION)'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.openssl.max-tls12"
+pattern = '''\bSSL(?:_CTX)?_set_max_proto_version\s*\([^,]*,\s*(?P<alg>TLS1_2_VERSION)'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "OpenSSL"
+status = "vulnerable"
+confidence = "high"
+title.en = "TLS capped at 1.2 — hybrid post-quantum key exchange impossible"
+title.tr = "TLS 1.2 ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+
+# --- libsodium / NaCl -------------------------------------------------------------
+[[rule]]
+id = "c.sodium.box"
+pattern = '''\bcrypto_(?:box(?:_curve25519xsalsa20poly1305)?(?:_keypair|_easy|_seal|_beforenm)?|kx_(?:keypair|client_session_keys|server_session_keys)|scalarmult(?:_curve25519)?(?:_base)?)\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "libsodium"
+confidence = "high"
+
+[[rule]]
+id = "c.sodium.sign"
+pattern = '''\bcrypto_sign(?:_ed25519)?(?:_keypair|_detached|_seed_keypair)?\s*\('''
+algorithm = "ed25519"
+operation = "sign"
+api = "libsodium"
+confidence = "high"
+
+# --- mbedTLS / wolfSSL / libgcrypt / Crypto++ ---------------------------------------
+[[rule]]
+id = "c.mbedtls.rsa"
+pattern = '''\bmbedtls_rsa_gen_key\s*\([^,]*,[^,]*,[^,]*,\s*(?P<bits>\d+)?|\bmbedtls_rsa_(?:pkcs1_encrypt|pkcs1_sign|rsaes_oaep_encrypt)\s*\('''
+algorithm = "rsa"
+operation = "keygen"
+api = "mbedTLS"
+confidence = "high"
+
+[[rule]]
+id = "c.mbedtls.ecp"
+pattern = '''\bMBEDTLS_ECP_DP_(?P<curve>\w+)'''
+algorithm = "ecc"
+operation = "usage"
+api = "mbedTLS"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "c.mbedtls.ecdh"
+pattern = '''\bmbedtls_ecdh_(?:setup|gen_public|compute_shared|calc_secret)\s*\('''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "mbedTLS"
+confidence = "high"
+
+[[rule]]
+id = "c.wolfssl.rsa"
+pattern = '''\bwc_MakeRsaKey\s*\([^,]*,\s*(?P<bits>\d+)?|\bwc_Rsa(?:PublicEncrypt|PrivateDecrypt|SSL_Sign)\s*\('''
+algorithm = "rsa"
+operation = "keygen"
+api = "wolfSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.wolfssl.ecc"
+pattern = '''\bwc_ecc_(?:make_key|sign_hash|shared_secret)\s*\('''
+algorithm = "ecc"
+operation = "usage"
+api = "wolfSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.wolfssl.pq"
+pattern = '''\bwc_(?P<alg>MlKem|Kyber|dilithium|MlDsa|Falcon|Sphincs)\w*\s*\('''
+algorithm = "{alg}"
+operation = "usage"
+api = "wolfSSL"
+confidence = "high"
+
+[[rule]]
+id = "c.gcrypt.genkey"
+pattern = '''\(genkey\s*\(\s*(?P<alg>rsa|ecc|dsa|elg|ecdsa)'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "libgcrypt"
+confidence = "high"
+
+[[rule]]
+id = "c.cryptopp"
+pattern = '''\bCryptoPP::(?P<alg>RSA|RSAES_OAEP_SHA|RSASS|ECDSA|ECDH|DH|DSA|ElGamal|MD5|SHA1|DES_EDE3|DES|ARC4)\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "Crypto++"
+confidence = "high"
+
+# --- Apple CommonCrypto / Security.framework ---------------------------------------
+[[rule]]
+id = "c.commoncrypto.weak-hash"
+pattern = '''\bCC_(?P<alg>MD5|MD4|SHA1)\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "CommonCrypto"
+confidence = "high"
+
+[[rule]]
+id = "c.commoncrypto.legacy-cipher"
+pattern = '''\bkCCAlgorithm(?P<alg>DES|3DES|RC4|RC2|CAST|Blowfish)\b'''
+algorithm = "{alg}"
+operation = "cipher"
+api = "CommonCrypto"
+confidence = "high"
+
+[[rule]]
+id = "c.secframework.keytype"
+pattern = '''\bkSecAttrKeyType(?P<alg>RSA|EC|ECSECPrimeRandom|DSA)\b'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "Security.framework"
+confidence = "high"
+
+# --- liboqs (positive) ---------------------------------------------------------------
+[[rule]]
+id = "c.liboqs"
+pattern = '''\bOQS_(?:KEM|SIG)_alg_(?P<alg>ml_kem_\d+|ml_dsa_\d+|kyber_\d+|dilithium_\d|falcon_\d+|sphincs_\w+|slh_dsa\w*|hqc_\d+|frodokem\w*|classic_mceliece\w*|bike\w*)'''
+algorithm = "{alg}"
+operation = "usage"
+api = "liboqs"
+confidence = "high"

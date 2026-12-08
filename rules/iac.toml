@@ -1,0 +1,186 @@
+# Infrastructure as Code: Terraform/OpenTofu (AWS, GCP, Azure, tls provider), CloudFormation, Kubernetes, cert-manager, Helm values
+languages = ["terraform"]
+
+# --- hashicorp/tls provider ---------------------------------------------------------
+[[rule]]
+id = "tf.tls.private-key"
+pattern = '''\bresource\s+"tls_private_key"[^{]*\{[^}]*?algorithm\s*=\s*"(?P<alg>RSA|ECDSA|ED25519)"(?:[^}]*?rsa_bits\s*=\s*(?P<bits>\d+))?(?:[^}]*?ecdsa_curve\s*=\s*"(?P<curve>\w+)")?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "terraform tls_private_key"
+category = "infrastructure"
+confidence = "high"
+tags = ["secret-in-state"]
+note.en = "tls_private_key stores the private key unencrypted in Terraform state."
+note.tr = "tls_private_key özel anahtarı Terraform state içinde şifresiz saklar."
+
+# --- AWS ------------------------------------------------------------------------------
+[[rule]]
+id = "tf.aws.kms-key-spec"
+pattern = '''\b(?:customer_master_key_spec|key_spec)\s*=\s*"(?P<alg>RSA_\d+|ECC_NIST_P\d+|ECC_SECG_P256K1|SM2|ML_DSA_\d+|HMAC_\d+|SYMMETRIC_DEFAULT)"'''
+languages = ["terraform", "yaml", "json"]
+algorithm = "{alg}"
+operation = "keygen"
+api = "AWS KMS"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "tf.aws.acm-key-algorithm"
+pattern = '''\bkey_algorithm\s*=\s*"(?P<alg>RSA_\d+|EC_prime256v1|EC_secp384r1|EC_secp521r1)"'''
+algorithm = "{alg}"
+operation = "certificate"
+api = "AWS ACM"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "tf.aws.lb-ssl-policy"
+pattern = '''\bssl_policy\s*=\s*"(?P<policy>ELBSecurityPolicy-[\w-]+)"'''
+algorithm = "tls"
+operation = "configuration"
+api = "AWS ELB"
+category = "infrastructure"
+absent = { group = "policy", pattern = '''PQ''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Load balancer TLS policy {policy} has no hybrid post-quantum key exchange (use an ELBSecurityPolicy-TLS13-*-PQ-* policy)"
+title.tr = "Yük dengeleyici TLS politikası {policy} hibrit post-kuantum anahtar değişimi içermiyor (ELBSecurityPolicy-TLS13-*-PQ-* politikası kullanın)"
+
+[[rule]]
+id = "tf.aws.cloudfront-min-protocol"
+pattern = '''\bminimum_protocol_version\s*=\s*"(?P<alg>SSLv3|TLSv1|TLSv1_2016|TLSv1\.1_2016)"'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "AWS CloudFront"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "tf.aws.transfer-ssh-policy"
+pattern = '''\bsecurity_policy_name\s*=\s*"(?P<policy>TransferSecurityPolicy-[\w-]+)"'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "AWS Transfer Family"
+category = "infrastructure"
+absent = { group = "policy", pattern = '''PQ''' }
+status = "vulnerable"
+confidence = "medium"
+title.en = "Transfer Family policy {policy} has no post-quantum SSH key exchange (use a TransferSecurityPolicy-*-PQ-SSH-* policy)"
+title.tr = "Transfer Family politikası {policy} post-kuantum SSH anahtar değişimi içermiyor (TransferSecurityPolicy-*-PQ-SSH-* kullanın)"
+
+# --- GCP ------------------------------------------------------------------------------
+[[rule]]
+id = "tf.gcp.kms-algorithm"
+pattern = '''\balgorithm\s*=\s*"(?P<alg>RSA_(?:SIGN|DECRYPT)_\w+|EC_SIGN_\w+|PQ_SIGN_\w+|ML_KEM_\d+|KEM_XWING|EXTERNAL_SYMMETRIC_ENCRYPTION|GOOGLE_SYMMETRIC_ENCRYPTION)"'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "Google Cloud KMS"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "tf.gcp.ssl-policy"
+pattern = '''\bmin_tls_version\s*=\s*"(?P<alg>TLS_1_0|TLS_1_1)"'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "Google Cloud SSL policy"
+category = "infrastructure"
+confidence = "high"
+
+# --- Azure ----------------------------------------------------------------------------
+[[rule]]
+id = "tf.azure.keyvault-key"
+pattern = '''\bresource\s+"azurerm_key_vault_key"[^{]*\{[^}]*?key_type\s*=\s*"(?P<alg>RSA|RSA-HSM|EC|EC-HSM)"(?:[^}]*?key_size\s*=\s*(?P<bits>\d+))?(?:[^}]*?curve\s*=\s*"(?P<curve>[\w-]+)")?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "Azure Key Vault"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "tf.azure.min-tls"
+pattern = '''\bmin(?:imum)?_tls_version\s*=\s*"(?P<alg>TLS1_0|TLS1_1)"'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "Azure"
+category = "infrastructure"
+confidence = "high"
+
+# --- Kubernetes / cert-manager / CloudFormation (YAML) ---------------------------------
+[[rule]]
+id = "k8s.cert-manager.private-key"
+pattern = '''privateKey:\s*\n(?:[ \t]+\w+:.*\n)*?[ \t]+algorithm:\s*["']?(?P<alg>RSA|ECDSA|Ed25519)["']?(?:\s*\n(?:[ \t]+\w+:.*\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
+languages = ["yaml"]
+algorithm = "{alg}"
+operation = "certificate"
+api = "cert-manager"
+category = "infrastructure"
+requires = '''cert-manager\.io'''
+confidence = "high"
+
+[[rule]]
+id = "k8s.cert-manager.default-rsa"
+pattern = '''kind:\s*Certificate\b'''
+languages = ["yaml"]
+algorithm = "rsa"
+operation = "certificate"
+api = "cert-manager"
+category = "infrastructure"
+requires = '''cert-manager\.io'''
+absent = { group = "@file", pattern = '''algorithm:''' }
+confidence = "low"
+note.en = "cert-manager issues RSA-2048 keys when spec.privateKey.algorithm is not set."
+note.tr = "spec.privateKey.algorithm belirtilmezse cert-manager RSA-2048 anahtar üretir."
+
+[[rule]]
+id = "k8s.ingress-nginx.ssl-protocols"
+pattern = '''ssl-protocols:\s*["']?(?P<list>[^"'\n]*)'''
+languages = ["yaml"]
+algorithm = "tls"
+operation = "configuration"
+api = "ingress-nginx"
+category = "infrastructure"
+absent = { group = "list", pattern = '''TLSv1\.3''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "ingress-nginx ssl-protocols excludes TLS 1.3 ({list}) — no post-quantum key exchange possible"
+title.tr = "ingress-nginx ssl-protocols TLS 1.3 içermiyor ({list}) — post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "k8s.ingress-nginx.ssl-ecdh-curve"
+pattern = '''ssl-ecdh-curve:\s*["']?(?P<list>[^"'\n]*)'''
+languages = ["yaml"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "ingress-nginx"
+category = "infrastructure"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "ingress-nginx ssl-ecdh-curve has no hybrid post-quantum group ({list})"
+title.tr = "ingress-nginx ssl-ecdh-curve hibrit post-kuantum grup içermiyor ({list})"
+
+[[rule]]
+id = "cfn.kms-key-spec"
+pattern = '''\bKeySpec:\s*["']?(?P<alg>RSA_\d+|ECC_NIST_P\d+|ECC_SECG_P256K1|ML_DSA_\d+)'''
+languages = ["yaml", "json"]
+algorithm = "{alg}"
+operation = "keygen"
+api = "AWS CloudFormation KMS"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "cfn.elb-ssl-policy"
+pattern = '''\bSslPolicy["']?\s*:\s*["']?(?P<policy>ELBSecurityPolicy-[\w-]+)'''
+languages = ["yaml", "json"]
+algorithm = "tls"
+operation = "configuration"
+api = "AWS CloudFormation ELB"
+category = "infrastructure"
+absent = { group = "policy", pattern = '''PQ''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Load balancer TLS policy {policy} has no hybrid post-quantum key exchange"
+title.tr = "Yük dengeleyici TLS politikası {policy} hibrit post-kuantum anahtar değişimi içermiyor"

@@ -1,0 +1,201 @@
+# JVM languages: JCA/JCE, Bouncy Castle, JJWT, Nimbus, JSSE
+languages = ["java", "kotlin", "scala", "groovy"]
+
+[[rule]]
+id = "java.jca.keypairgenerator"
+pattern = '''KeyPairGenerator\s*\.\s*getInstance\s*\(\s*"(?P<alg>[A-Za-z0-9_\-.]+)"'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "JCA KeyPairGenerator"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.keypairgenerator-size"
+pattern = '''KeyPairGenerator\b[\s\S]{0,400}?\.initialize\s*\(\s*(?P<bits>\d{3,5})\s*[,)]'''
+algorithm = "rsa"
+operation = "keygen"
+api = "JCA KeyPairGenerator"
+requires = '''KeyPairGenerator\s*\.\s*getInstance\s*\(\s*"RSA"'''
+confidence = "medium"
+title.en = "RSA key size {bits} configured"
+title.tr = "RSA anahtar boyutu {bits} olarak ayarlanmış"
+
+[[rule]]
+id = "java.jca.ecgenparameterspec"
+pattern = '''new\s+ECGenParameterSpec\s*\(\s*"(?P<curve>[\w\-]+)"'''
+algorithm = "ecc"
+operation = "keygen"
+api = "JCA ECGenParameterSpec"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.signature"
+pattern = '''Signature\s*\.\s*getInstance\s*\(\s*"(?:(?P<hash>MD5|SHA1|SHA-1|SHA224|SHA256|SHA384|SHA512|SHA3-256|SHA3-384|SHA3-512)with)?(?P<alg>[A-Za-z0-9_\-.]+)"'''
+algorithm = "{alg}"
+operation = "sign"
+api = "JCA Signature"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.cipher"
+pattern = '''Cipher\s*\.\s*getInstance\s*\(\s*"(?P<alg>[A-Za-z0-9_\-.]+)(?:/[^"]*)?"'''
+algorithm = "{alg}"
+operation = "encrypt"
+api = "JCA Cipher"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.keyagreement"
+pattern = '''KeyAgreement\s*\.\s*getInstance\s*\(\s*"(?P<alg>[A-Za-z0-9_\-.]+)"'''
+algorithm = "{alg}"
+operation = "key-agreement"
+api = "JCA KeyAgreement"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.kem"
+pattern = '''\bKEM\s*\.\s*getInstance\s*\(\s*"(?P<alg>[A-Za-z0-9_\-.]+)"'''
+algorithm = "{alg}"
+operation = "encapsulate"
+api = "JCA KEM"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.keyfactory"
+pattern = '''KeyFactory\s*\.\s*getInstance\s*\(\s*"(?P<alg>[A-Za-z0-9_\-.]+)"'''
+algorithm = "{alg}"
+operation = "key-load"
+api = "JCA KeyFactory"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.messagedigest"
+pattern = '''MessageDigest\s*\.\s*getInstance\s*\(\s*"(?P<alg>MD5|MD2|SHA|SHA1|SHA-1|SHA-224)"'''
+algorithm = "{alg}"
+operation = "digest"
+api = "JCA MessageDigest"
+confidence = "high"
+
+[[rule]]
+id = "java.jca.mac-weak"
+pattern = '''Mac\s*\.\s*getInstance\s*\(\s*"(?P<alg>HmacMD5|HmacSHA1)"'''
+algorithm = "{alg}"
+operation = "mac"
+api = "JCA Mac"
+confidence = "high"
+
+[[rule]]
+id = "java.jsse.sslcontext-legacy"
+pattern = '''SSLContext\s*\.\s*getInstance\s*\(\s*"(?P<alg>SSL|SSLv3|TLSv1|TLSv1\.1)"'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "JSSE SSLContext"
+confidence = "high"
+
+[[rule]]
+id = "java.jsse.named-groups"
+pattern = '''jdk\.tls\.namedGroups["']?\s*[=,:]?\s*["']?(?P<list>\w[\w,\s]*)'''
+languages = ["java", "kotlin", "scala", "groovy", "properties", "shell", "dockerfile", "yaml", "xml"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "JSSE"
+absent = { group = "list", pattern = '''mlkem''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "jdk.tls.namedGroups pins classical groups ({list}) — disables JDK 27+ hybrid X25519MLKEM768"
+title.tr = "jdk.tls.namedGroups klasik gruplara sabitlenmiş ({list}) — JDK 27+ hibrit X25519MLKEM768'i devre dışı bırakır"
+
+[[rule]]
+id = "java.jsse.setnamedgroups"
+pattern = '''setNamedGroups\s*\(\s*(?:new\s+String\s*\[\s*\]\s*)?\{?(?P<list>[^)]*)\)'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "JSSE SSLParameters"
+absent = { group = "list", pattern = '''mlkem''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "SSLParameters.setNamedGroups without a hybrid ML-KEM group"
+title.tr = "SSLParameters.setNamedGroups hibrit ML-KEM grubu içermiyor"
+
+# --- Bouncy Castle lightweight API ---------------------------------------------
+[[rule]]
+id = "java.bc.rsa"
+pattern = '''new\s+RSA(?:KeyPairGenerator|Engine|Signer|DigestSigner|BlindedEngine)\s*\('''
+algorithm = "rsa"
+operation = "keygen"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.ec"
+pattern = '''new\s+(?:ECKeyPairGenerator|ECDSASigner|ECDHBasicAgreement|ECDHCBasicAgreement)\s*\('''
+algorithm = "ecc"
+operation = "keygen"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.ed25519"
+pattern = '''new\s+(?:Ed25519KeyPairGenerator|Ed25519Signer)\s*\('''
+algorithm = "ed25519"
+operation = "sign"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.x25519"
+pattern = '''new\s+(?:X25519KeyPairGenerator|X25519Agreement)\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.mlkem"
+pattern = '''\b(?:MLKEMKeyPairGenerator|MLKEMParameters\.ml_kem_(?P<param>512|768|1024)|MLKEMGenerator|MLKEMExtractor)\b'''
+algorithm = "ml-kem"
+operation = "encapsulate"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.mldsa"
+pattern = '''\b(?:MLDSAKeyPairGenerator|MLDSAParameters\.ml_dsa_(?P<param>44|65|87)|MLDSASigner)\b'''
+algorithm = "ml-dsa"
+operation = "sign"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.slhdsa"
+pattern = '''\b(?:SLHDSAKeyPairGenerator|SLHDSASigner|SLHDSAParameters)\b'''
+algorithm = "slh-dsa"
+operation = "sign"
+api = "Bouncy Castle"
+confidence = "high"
+
+[[rule]]
+id = "java.bc.kyber"
+pattern = '''\b(?:KyberKeyPairGenerator|KyberParameters|DilithiumSigner|DilithiumKeyPairGenerator)\b'''
+algorithm = "kyber"
+operation = "usage"
+api = "Bouncy Castle (pre-standard)"
+confidence = "high"
+
+# --- JWT -------------------------------------------------------------------------
+[[rule]]
+id = "java.jwt.signaturealgorithm"
+pattern = '''(?:SignatureAlgorithm|JWSAlgorithm|Jwts\.SIG|Algorithm)\s*\.\s*(?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|ES256K|EdDSA|RSA256|RSA384|RSA512|ECDSA256|ECDSA384|ECDSA512)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "JWT library"
+confidence = "high"
+
+[[rule]]
+id = "java.jwt.jwe-rsa"
+pattern = '''JWEAlgorithm\s*\.\s*(?P<alg>RSA_OAEP_256|RSA_OAEP|RSA1_5|ECDH_ES\w*)'''
+algorithm = "{alg}"
+operation = "encrypt"
+primitive = "pke"
+api = "Nimbus JOSE"
+confidence = "high"

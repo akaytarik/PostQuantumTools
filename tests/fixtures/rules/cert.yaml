@@ -1,0 +1,13 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: web
+spec:
+  secretName: web-tls
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+---
+data:
+  ssl-ecdh-curve: "X25519:prime256v1"
+  ssl-protocols: "TLSv1.2"

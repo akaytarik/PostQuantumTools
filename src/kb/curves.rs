@@ -7,13 +7,13 @@ const CURVES: &[(&str, u32, &[&str], &str)] = &[
     (
         "P-192",
         192,
-        &["p192", "secp192r1", "prime192v1", "nistp192"],
+        &["p192", "secp192r1", "prime192v1", "nistp192", "nist192p"],
         "1.2.840.10045.3.1.1",
     ),
     (
         "P-224",
         224,
-        &["p224", "secp224r1", "nistp224"],
+        &["p224", "secp224r1", "nistp224", "nist224p"],
         "1.3.132.0.33",
     ),
     (
@@ -23,7 +23,9 @@ const CURVES: &[(&str, u32, &[&str], &str)] = &[
             "p256",
             "secp256r1",
             "prime256v1",
+            "x962prime256v1",
             "nistp256",
+            "nist256p",
             "curvep256",
             "ecdsap256",
             "nistp256r1",
@@ -33,13 +35,27 @@ const CURVES: &[(&str, u32, &[&str], &str)] = &[
     (
         "P-384",
         384,
-        &["p384", "secp384r1", "nistp384", "curvep384", "ecdsap384"],
+        &[
+            "p384",
+            "secp384r1",
+            "nistp384",
+            "curvep384",
+            "ecdsap384",
+            "nist384p",
+        ],
         "1.3.132.0.34",
     ),
     (
         "P-521",
         521,
-        &["p521", "secp521r1", "nistp521", "curvep521", "ecdsap521"],
+        &[
+            "p521",
+            "secp521r1",
+            "nistp521",
+            "curvep521",
+            "ecdsap521",
+            "nist521p",
+        ],
         "1.3.132.0.35",
     ),
     (

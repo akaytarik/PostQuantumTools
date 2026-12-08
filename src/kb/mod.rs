@@ -2,6 +2,7 @@
 //! and compliance profiles.
 
 pub mod curves;
+pub mod landscape;
 pub mod libraries;
 pub mod oids;
 pub mod profiles;

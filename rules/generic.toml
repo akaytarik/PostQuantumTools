@@ -1,0 +1,41 @@
+# Language-independent rules (PEM blocks are handled by the key scanner): inline SSH keys, JWT/JOSE algorithm strings, TLS suite names.
+languages = ["*"]
+
+[[rule]]
+id = "generic.ssh-public-key"
+pattern = '''\b(?P<alg>ssh-rsa|ssh-dss|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-ed25519|sk-ecdsa-sha2-nistp256@openssh\.com|sk-ssh-ed25519@openssh\.com) AAAA[0-9A-Za-z+/]{20,}'''
+algorithm = "{alg}"
+operation = "key-load"
+category = "key"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "generic.tls-suite"
+pattern = '''\b(?P<alg>TLS_(?:RSA|DHE?_RSA|DHE?_DSS|ECDHE?_RSA|ECDHE?_ECDSA|RSA_PSK|DHE_PSK|ECDHE_PSK)_WITH_\w+)\b'''
+languages = ["code", "conf", "yaml", "json", "properties", "xml", "ini", "toml"]
+algorithm = "{alg}"
+operation = "negotiation"
+category = "config"
+confidence = "medium"
+case_sensitive = true
+
+[[rule]]
+id = "generic.jwk-kty"
+pattern = '''["']kty["']\s*:\s*["'](?P<alg>RSA|EC|OKP)["']'''
+languages = ["code", "json", "yaml"]
+algorithm = "{alg}"
+operation = "key-load"
+category = "key"
+confidence = "medium"
+case_sensitive = true
+
+[[rule]]
+id = "generic.jose-alg"
+pattern = '''["']alg["']\s*:\s*["'](?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES256K|ES384|ES512|EdDSA|RSA-OAEP|RSA-OAEP-256|RSA1_5|ECDH-ES)["']'''
+languages = ["json", "yaml", "toml", "properties", "conf"]
+algorithm = "{alg}"
+operation = "usage"
+category = "config"
+confidence = "medium"
+case_sensitive = true

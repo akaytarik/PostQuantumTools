@@ -1,0 +1,127 @@
+# Shell / PowerShell / Dockerfile / CI scripts: openssl, ssh-keygen, keytool, gpg, certbot, step, mkcert, New-SelfSignedCertificate
+languages = ["shell", "powershell", "dockerfile", "yaml"]
+
+[[rule]]
+id = "sh.openssl.genrsa"
+pattern = '''\bopenssl\s+genrsa\b(?:[^\n]*?\s(?P<bits>\d{3,5})\b)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "openssl CLI"
+confidence = "high"
+
+[[rule]]
+id = "sh.openssl.genpkey"
+pattern = '''\bopenssl\s+(?:genpkey|req)\b[^\n]*?-(?:algorithm|newkey)\s+(?P<alg>RSA|RSA-PSS|EC|ED25519|ED448|X25519|X448|DSA|DH|ML-KEM-\d+|ML-DSA-\d+|SLH-DSA-[\w-]+|rsa|ec|dsa|ed25519|mldsa\d+|mlkem\d+)(?::(?P<bits>\d+))?(?:[^\n]*?rsa_keygen_bits:(?P<bits2>\d+))?(?:[^\n]*?ec_paramgen_curve:(?P<curve>[\w-]+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "openssl CLI"
+confidence = "high"
+
+[[rule]]
+id = "sh.openssl.ecparam"
+pattern = '''\bopenssl\s+ecparam\b[^\n]*?-name\s+(?P<curve>[\w-]+)'''
+algorithm = "ecc"
+operation = "keygen"
+api = "openssl CLI"
+confidence = "high"
+
+[[rule]]
+id = "sh.openssl.dhparam"
+pattern = '''\bopenssl\s+(?:dhparam|gendh)\b(?:[^\n]*?\s(?P<bits>\d{3,5})\b)?'''
+algorithm = "dh"
+operation = "keygen"
+api = "openssl CLI"
+confidence = "high"
+
+[[rule]]
+id = "sh.openssl.weak-digest"
+pattern = '''\bopenssl\s+(?:req|x509|dgst|ca|ts|cms|smime)\b[^\n]*?-(?P<alg>md5|sha1|md4)\b'''
+algorithm = "{alg}"
+operation = "digest"
+api = "openssl CLI"
+confidence = "high"
+
+[[rule]]
+id = "sh.openssl.legacy-cipher"
+pattern = '''\bopenssl\s+enc\b[^\n]*?-(?P<alg>des-ede3|des3|des|rc4|rc2|bf|blowfish|idea|cast5)\b'''
+algorithm = "{alg}"
+operation = "cipher"
+api = "openssl CLI"
+confidence = "high"
+
+[[rule]]
+id = "sh.ssh-keygen"
+pattern = '''\bssh-keygen\b[^\n]*?-t\s+(?P<alg>rsa|dsa|ecdsa|ed25519|ecdsa-sk|ed25519-sk)\b(?:[^\n]*?-b\s+(?P<bits>\d+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "ssh-keygen"
+confidence = "high"
+
+[[rule]]
+id = "sh.keytool"
+pattern = '''\bkeytool\b[^\n]*?-keyalg\s+(?P<alg>RSA|EC|DSA|Ed25519|Ed448|ML-DSA-\d+|ML-KEM-\d+|X25519)\b(?:[^\n]*?-keysize\s+(?P<bits>\d+))?(?:[^\n]*?-groupname\s+(?P<curve>[\w-]+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "keytool"
+confidence = "high"
+
+[[rule]]
+id = "sh.keytool.sigalg"
+pattern = '''\bkeytool\b[^\n]*?-sigalg\s+(?P<hash>MD5|SHA1|SHA256|SHA384|SHA512)with(?P<alg>RSA|ECDSA|DSA)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "keytool"
+confidence = "high"
+
+[[rule]]
+id = "sh.gpg"
+pattern = '''\bgpg2?\b[^\n]*?--(?:quick-gen-key|quick-generate-key|quick-add-key)\b[^\n]*?\s(?P<alg>rsa|dsa|elg|ed25519|cv25519|nistp256|nistp384|brainpoolP\w+|ky768_cv25519|ky1024_cv448)(?P<bits>\d{3,5})?\b'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "GnuPG"
+confidence = "high"
+
+[[rule]]
+id = "sh.certbot"
+pattern = '''\bcertbot\b[^\n]*?--key-type\s+(?P<alg>rsa|ecdsa)\b(?:[^\n]*?--rsa-key-size\s+(?P<bits>\d+))?(?:[^\n]*?--elliptic-curve\s+(?P<curve>[\w-]+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "certbot"
+confidence = "high"
+
+[[rule]]
+id = "sh.step-cli"
+pattern = '''\bstep\s+(?:certificate|crypto\s+keypair)\s+create\b[^\n]*?--kty[=\s]+(?P<alg>RSA|EC|OKP)\b(?:[^\n]*?--size[=\s]+(?P<bits>\d+))?(?:[^\n]*?--crv[=\s]+(?P<curve>[\w-]+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "step CLI"
+confidence = "high"
+
+[[rule]]
+id = "ps.new-selfsignedcertificate"
+pattern = '''\bNew-SelfSignedCertificate\b[^\n]*?-KeyAlgorithm\s+['"]?(?P<alg>RSA|ECDSA_nistP256|ECDSA_nistP384|ECDSA_nistP521|ECDH_nistP256)\b(?:[^\n]*?-KeyLength\s+(?P<bits>\d+))?'''
+languages = ["powershell"]
+algorithm = "{alg}"
+operation = "certificate"
+api = "PowerShell PKI"
+confidence = "high"
+
+[[rule]]
+id = "ps.new-selfsignedcertificate-default"
+pattern = '''\bNew-SelfSignedCertificate\b'''
+languages = ["powershell"]
+algorithm = "rsa"
+operation = "certificate"
+api = "PowerShell PKI"
+absent = { pattern = '''-KeyAlgorithm''' }
+confidence = "medium"
+note.en = "New-SelfSignedCertificate defaults to RSA-2048 when -KeyAlgorithm is omitted."
+note.tr = "-KeyAlgorithm verilmezse New-SelfSignedCertificate varsayılan olarak RSA-2048 kullanır."
+
+[[rule]]
+id = "sh.mkcert-ecdsa"
+pattern = '''\bmkcert\b[^\n]*?-ecdsa\b'''
+algorithm = "ecdsa"
+operation = "certificate"
+api = "mkcert"
+confidence = "high"

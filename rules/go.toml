@@ -1,0 +1,183 @@
+# Go: standard library crypto/*, x/crypto, CIRCL, JWT libraries
+languages = ["go"]
+
+[[rule]]
+id = "go.rsa.generatekey"
+pattern = '''\brsa\.GenerateKey\s*\([^,]*,\s*(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "crypto/rsa"
+requires = '''"crypto/rsa"'''
+confidence = "high"
+
+[[rule]]
+id = "go.rsa.encrypt"
+pattern = '''\brsa\.(?:EncryptOAEP|EncryptPKCS1v15|DecryptOAEP|DecryptPKCS1v15|DecryptPKCS1v15SessionKey)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "crypto/rsa"
+requires = '''"crypto/rsa"'''
+confidence = "high"
+
+[[rule]]
+id = "go.rsa.sign"
+pattern = '''\brsa\.(?:SignPKCS1v15|SignPSS|VerifyPKCS1v15|VerifyPSS)\s*\('''
+algorithm = "rsa"
+operation = "sign"
+api = "crypto/rsa"
+requires = '''"crypto/rsa"'''
+confidence = "high"
+
+[[rule]]
+id = "go.ecdsa"
+pattern = '''\becdsa\.(?:GenerateKey|Sign|SignASN1|Verify|VerifyASN1)\s*\((?:\s*elliptic\.(?P<curve>P\d+)\(\))?'''
+algorithm = "ecdsa"
+operation = "sign"
+api = "crypto/ecdsa"
+requires = '''"crypto/ecdsa"'''
+confidence = "high"
+
+[[rule]]
+id = "go.ecdh"
+pattern = '''\becdh\.(?P<alg>P256|P384|P521|X25519)\s*\(\s*\)'''
+algorithm = "{alg}"
+operation = "key-agreement"
+api = "crypto/ecdh"
+requires = '''"crypto/ecdh"'''
+confidence = "high"
+
+[[rule]]
+id = "go.curve25519"
+pattern = '''\bcurve25519\.(?:X25519|ScalarMult|ScalarBaseMult)\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "x/crypto/curve25519"
+confidence = "high"
+
+[[rule]]
+id = "go.nacl.box"
+pattern = '''\bbox\.(?:GenerateKey|Seal|Open|Precompute)\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "x/crypto/nacl/box"
+requires = '''nacl/box"'''
+confidence = "high"
+
+[[rule]]
+id = "go.ed25519"
+pattern = '''\bed25519\.(?:GenerateKey|Sign|NewKeyFromSeed)\s*\('''
+algorithm = "ed25519"
+operation = "sign"
+api = "crypto/ed25519"
+confidence = "high"
+
+[[rule]]
+id = "go.dsa"
+pattern = '''\bdsa\.(?:GenerateKey|GenerateParameters|Sign)\s*\('''
+algorithm = "dsa"
+operation = "sign"
+api = "crypto/dsa"
+requires = '''"crypto/dsa"'''
+confidence = "high"
+
+[[rule]]
+id = "go.weak-hash"
+pattern = '''\b(?P<alg>md5|sha1)\.(?:New|Sum)\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "crypto/md5, crypto/sha1"
+requires = '''"crypto/(?:md5|sha1)"'''
+confidence = "high"
+
+[[rule]]
+id = "go.legacy-cipher"
+pattern = '''\b(?:des\.New(?P<alg>TripleDES)Cipher|(?P<alg2>des)\.NewCipher|(?P<alg3>rc4)\.NewCipher)\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "crypto/des, crypto/rc4"
+confidence = "high"
+
+[[rule]]
+id = "go.tls.curvepreferences"
+pattern = '''CurvePreferences\s*:\s*\[\]tls\.CurveID\s*\{(?P<list>[^}]*)\}'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "crypto/tls"
+absent = { group = "list", pattern = '''MLKEM''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "tls.Config.CurvePreferences omits X25519MLKEM768 — disables Go's default hybrid post-quantum key exchange"
+title.tr = "tls.Config.CurvePreferences X25519MLKEM768 içermiyor — Go'nun varsayılan hibrit post-kuantum anahtar değişimini devre dışı bırakır"
+
+[[rule]]
+id = "go.tls.minversion"
+pattern = '''(?:MinVersion|MaxVersion)\s*:\s*tls\.(?P<alg>VersionTLS10|VersionTLS11|VersionSSL30)'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "crypto/tls"
+confidence = "high"
+
+[[rule]]
+id = "go.tls.maxversion12"
+pattern = '''MaxVersion\s*:\s*tls\.(?P<alg>VersionTLS12)'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "crypto/tls"
+status = "vulnerable"
+confidence = "high"
+title.en = "TLS capped at 1.2 — hybrid post-quantum key exchange impossible"
+title.tr = "TLS 1.2 ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "go.tls.godebug-disable-pq"
+pattern = '''tlsmlkem\s*=\s*0|tlskyber\s*=\s*0'''
+languages = ["go", "shell", "dockerfile", "yaml", "properties"]
+algorithm = "x25519"
+operation = "configuration"
+api = "GODEBUG"
+status = "vulnerable"
+confidence = "high"
+title.en = "GODEBUG disables Go's hybrid post-quantum TLS key exchange"
+title.tr = "GODEBUG, Go'nun hibrit post-kuantum TLS anahtar değişimini kapatıyor"
+
+[[rule]]
+id = "go.ssh.keytypes"
+pattern = '''ssh\.(?P<alg>KeyAlgoRSA|KeyAlgoDSA|KeyAlgoECDSA256|KeyAlgoED25519|InsecureCertAlgoDSAv01)\b'''
+algorithm = "{alg}"
+operation = "key-load"
+api = "x/crypto/ssh"
+confidence = "medium"
+
+[[rule]]
+id = "go.jwt"
+pattern = '''jwt\.SigningMethod(?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "golang-jwt"
+confidence = "high"
+
+# --- post-quantum ------------------------------------------------------------
+[[rule]]
+id = "go.mlkem"
+pattern = '''\bmlkem\.(?:GenerateKey(?P<param>768|1024)|NewEncapsulationKey(?P<param2>768|1024)|NewDecapsulationKey(?P<param3>768|1024))\b'''
+algorithm = "ml-kem"
+operation = "encapsulate"
+api = "crypto/mlkem"
+confidence = "high"
+
+[[rule]]
+id = "go.tls.x25519mlkem768"
+pattern = '''tls\.(?P<alg>X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "crypto/tls"
+confidence = "high"
+
+[[rule]]
+id = "go.circl"
+pattern = '''"github\.com/cloudflare/circl/(?:kem|sign)/(?P<alg>mlkem|mldsa|kyber|dilithium|xwing|hybrid|slhdsa)[^"]*"'''
+algorithm = "{alg}"
+operation = "usage"
+api = "Cloudflare CIRCL"
+confidence = "high"

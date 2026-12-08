@@ -1,0 +1,190 @@
+# JavaScript / TypeScript: Node.js crypto, WebCrypto, node-forge, jsonwebtoken, jose, elliptic, tweetnacl, noble
+languages = ["javascript", "typescript"]
+
+[[rule]]
+id = "js.node.generatekeypair"
+pattern = '''\bgenerateKeyPair(?:Sync)?\s*\(\s*['"`](?P<alg>rsa|rsa-pss|dsa|ec|ed25519|ed448|x25519|x448|dh|ml-kem-\d+|ml-dsa-\d+|slh-dsa-[\w-]+)['"`](?:[^)]*?modulusLength\s*:\s*(?P<bits>\d+))?(?:[^)]*?namedCurve\s*:\s*['"`](?P<curve>[\w-]+)['"`])?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "node:crypto"
+confidence = "high"
+
+[[rule]]
+id = "js.node.ecdh"
+pattern = '''\bcreateECDH\s*\(\s*['"`](?P<curve>[\w-]+)['"`]'''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "node:crypto"
+confidence = "high"
+
+[[rule]]
+id = "js.node.dh"
+pattern = '''\bcreateDiffieHellman(?:Group)?\s*\(\s*(?:['"`](?P<param>modp\d+)['"`]|(?P<bits>\d+))?'''
+algorithm = "dh"
+operation = "key-agreement"
+api = "node:crypto"
+confidence = "high"
+
+[[rule]]
+id = "js.node.publicencrypt"
+pattern = '''\b(?:publicEncrypt|privateDecrypt|privateEncrypt|publicDecrypt)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "node:crypto"
+requires = '''crypto'''
+confidence = "high"
+
+[[rule]]
+id = "js.node.sign"
+pattern = '''\bcreate(?:Sign|Verify)\s*\(\s*['"`](?:(?P<alg>RSA|ecdsa|DSA)-)?(?P<hash>[\w-]+)['"`]'''
+algorithm = "rsa"
+operation = "sign"
+api = "node:crypto"
+confidence = "medium"
+
+[[rule]]
+id = "js.node.weak-hash"
+pattern = '''\bcreate(?:Hash|Hmac)\s*\(\s*['"`](?P<alg>md5|md4|sha1|ripemd160|sha-1)['"`]'''
+algorithm = "{alg}"
+operation = "digest"
+api = "node:crypto"
+confidence = "high"
+
+[[rule]]
+id = "js.node.legacy-cipher"
+pattern = '''\bcreate(?:Cipher|Decipher)(?:iv)?\s*\(\s*['"`](?P<alg>des-ede3|des-ede|des3|des|rc4|rc2|bf|blowfish|idea|cast5?)[\w-]*['"`]'''
+algorithm = "{alg}"
+operation = "cipher"
+api = "node:crypto"
+confidence = "high"
+
+[[rule]]
+id = "js.node.tls-ecdhcurve"
+pattern = '''\becdhCurve\s*:\s*['"`](?P<list>[^'"`]*)['"`]'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "node:tls"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "TLS ecdhCurve list has no hybrid post-quantum group ({list})"
+title.tr = "TLS ecdhCurve listesinde hibrit post-kuantum grup yok ({list})"
+
+[[rule]]
+id = "js.node.tls-minversion"
+pattern = '''\b(?:minVersion|maxVersion)\s*:\s*['"`](?P<alg>TLSv1(?:\.1)?)['"`]'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "node:tls"
+confidence = "high"
+
+[[rule]]
+id = "js.node.secureprotocol"
+pattern = '''\bsecureProtocol\s*:\s*['"`](?P<alg>SSLv3|TLSv1|TLSv1_1|TLSv1_2)_(?:client_|server_)?method['"`]'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "node:tls"
+confidence = "high"
+
+# --- WebCrypto -----------------------------------------------------------------
+[[rule]]
+id = "js.webcrypto.generatekey"
+pattern = '''\bsubtle\.(?:generateKey|importKey|deriveKey|deriveBits)\s*\([^)]*?name\s*:\s*['"`](?P<alg>RSA-OAEP|RSA-PSS|RSASSA-PKCS1-v1_5|ECDSA|ECDH|Ed25519|X25519|Ed448|X448|ML-KEM-\d+|ML-DSA-\d+)['"`](?:[^)]*?modulusLength\s*:\s*(?P<bits>\d+))?(?:[^)]*?namedCurve\s*:\s*['"`](?P<curve>[\w-]+)['"`])?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "WebCrypto"
+confidence = "high"
+
+[[rule]]
+id = "js.webcrypto.algorithm-name"
+pattern = '''\bname\s*:\s*['"`](?P<alg>RSA-OAEP|RSA-PSS|RSASSA-PKCS1-v1_5|ECDSA|ECDH)['"`]'''
+algorithm = "{alg}"
+operation = "usage"
+api = "WebCrypto"
+requires = '''crypto\.subtle|subtle\.'''
+confidence = "medium"
+
+[[rule]]
+id = "js.webcrypto.sha1"
+pattern = '''\bsubtle\.digest\s*\(\s*['"`](?P<alg>SHA-1)['"`]'''
+algorithm = "{alg}"
+operation = "digest"
+api = "WebCrypto"
+confidence = "high"
+
+# --- libraries -----------------------------------------------------------------
+[[rule]]
+id = "js.forge.rsa"
+pattern = '''\bforge\.pki\.rsa\.generateKeyPair\s*\(\s*(?:\{\s*bits\s*:\s*)?(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "node-forge"
+confidence = "high"
+
+[[rule]]
+id = "js.forge.weak-hash"
+pattern = '''\bforge\.md\.(?P<alg>md5|sha1)\.create\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "node-forge"
+confidence = "high"
+
+[[rule]]
+id = "js.elliptic"
+pattern = '''\bnew\s+(?:EC|elliptic\.ec)\s*\(\s*['"`](?P<curve>secp256k1|p256|p384|p521|curve25519|ed25519)['"`]'''
+algorithm = "ecc"
+operation = "keygen"
+api = "elliptic"
+requires = '''elliptic'''
+confidence = "high"
+
+[[rule]]
+id = "js.tweetnacl.box"
+pattern = '''\bnacl\.box(?:\.keyPair|\.before)?\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "tweetnacl"
+confidence = "high"
+
+[[rule]]
+id = "js.tweetnacl.sign"
+pattern = '''\bnacl\.sign(?:\.keyPair|\.detached)?\s*\('''
+algorithm = "ed25519"
+operation = "sign"
+api = "tweetnacl"
+confidence = "high"
+
+[[rule]]
+id = "js.noble.curves"
+pattern = '''from\s+['"`]@noble/curves/(?P<alg>secp256k1|p256|p384|p521|ed25519|ed448|nist)(?:\.js)?['"`]'''
+algorithm = "{alg}"
+operation = "usage"
+api = "@noble/curves"
+confidence = "high"
+
+[[rule]]
+id = "js.jwt.algorithm"
+pattern = '''\balgorithms?\s*:\s*\[?\s*['"`](?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES256K|ES384|ES512|EdDSA)['"`]'''
+algorithm = "{alg}"
+operation = "sign"
+api = "jsonwebtoken / jose"
+confidence = "high"
+
+[[rule]]
+id = "js.jose.jwe"
+pattern = '''\balg\s*:\s*['"`](?P<alg>RSA-OAEP(?:-256|-384|-512)?|RSA1_5|ECDH-ES(?:\+A\d+KW)?)['"`]'''
+algorithm = "{alg}"
+operation = "encrypt"
+primitive = "pke"
+api = "jose (JWE)"
+confidence = "high"
+
+# --- post-quantum ----------------------------------------------------------------
+[[rule]]
+id = "js.noble.pq"
+pattern = '''from\s+['"`]@noble/post-quantum/(?P<alg>ml-kem|ml-dsa|slh-dsa|hybrid)(?:\.js)?['"`]'''
+algorithm = "{alg}"
+operation = "usage"
+api = "@noble/post-quantum"
+confidence = "high"

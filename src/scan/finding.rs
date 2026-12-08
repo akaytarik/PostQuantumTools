@@ -1,0 +1,207 @@
+//! Shared construction of findings: classification, titles, remediation, fingerprints.
+
+use crate::i18n::{self, Lang};
+use crate::kb::kb;
+use crate::model::{
+    AlgorithmRef, Category, Confidence, Finding, Location, Operation, Primitive, QuantumStatus,
+    Severity,
+};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+/// A finding before classification and scoring.
+#[derive(Debug, Clone)]
+pub struct Draft {
+    pub rule_id: String,
+    pub category: Category,
+    pub algorithm: AlgorithmRef,
+    pub primitive: Option<Primitive>,
+    pub operation: Operation,
+    /// Overrides the knowledge-base classification.
+    pub status: Option<QuantumStatus>,
+    pub confidence: Confidence,
+    pub location: Location,
+    pub context: BTreeMap<String, String>,
+    pub tags: Vec<String>,
+    /// Explicit title (already localised); otherwise built from templates.
+    pub title: Option<String>,
+    pub note: Option<String>,
+    pub asset: Option<String>,
+}
+
+impl Draft {
+    pub fn new(
+        rule_id: impl Into<String>,
+        category: Category,
+        algorithm: AlgorithmRef,
+        operation: Operation,
+    ) -> Self {
+        Draft {
+            rule_id: rule_id.into(),
+            category,
+            algorithm,
+            primitive: None,
+            operation,
+            status: None,
+            confidence: Confidence::High,
+            location: Location::default(),
+            context: BTreeMap::new(),
+            tags: Vec::new(),
+            title: None,
+            note: None,
+            asset: None,
+        }
+    }
+
+    pub fn ctx(mut self, k: &str, v: impl Into<String>) -> Self {
+        self.context.insert(k.to_string(), v.into());
+        self
+    }
+}
+
+/// Picks the primitive from the operation, the rule and the algorithm.
+pub fn infer_primitive(alg_id: &str, op: Operation, explicit: Option<Primitive>) -> Primitive {
+    if let Some(p) = explicit {
+        return p;
+    }
+    let alg = kb().get(alg_id);
+    let prims = alg.map(|a| a.primitives()).unwrap_or_default();
+    let has = |p: Primitive| prims.contains(&p);
+    match op {
+        Operation::Sign | Operation::Verify if has(Primitive::Signature) => Primitive::Signature,
+        Operation::KeyAgreement if has(Primitive::KeyAgree) => Primitive::KeyAgree,
+        Operation::KeyAgreement if has(Primitive::Kem) => Primitive::Kem,
+        Operation::Encapsulate | Operation::Decapsulate if has(Primitive::Kem) => Primitive::Kem,
+        Operation::Encrypt | Operation::Decrypt if has(Primitive::Pke) => Primitive::Pke,
+        Operation::Digest if has(Primitive::Hash) => Primitive::Hash,
+        Operation::Mac if has(Primitive::Mac) => Primitive::Mac,
+        // Key generation/loading of a multi-purpose algorithm (RSA, EC): use unknown.
+        Operation::Keygen | Operation::KeyLoad | Operation::Usage | Operation::Certificate
+            if prims
+                .iter()
+                .filter(|p| {
+                    matches!(
+                        p,
+                        Primitive::Signature
+                            | Primitive::Pke
+                            | Primitive::KeyAgree
+                            | Primitive::Kem
+                    )
+                })
+                .count()
+                > 1 =>
+        {
+            Primitive::Unknown
+        }
+        _ => alg
+            .map(|a| a.default_primitive())
+            .unwrap_or(Primitive::Unknown),
+    }
+}
+
+/// Classifies a draft and turns it into a finding (score/severity are set later by the risk engine).
+pub fn finish(d: Draft, lang: Lang) -> Finding {
+    let k = kb();
+    let class = k.classify(&d.algorithm);
+    let status = d.status.unwrap_or(class.status);
+    let primitive = infer_primitive(&d.algorithm.id, d.operation, d.primitive);
+    let hndl = status.needs_action()
+        && (primitive.is_key_establishment() || d.operation.protects_confidentiality());
+    let title = d
+        .title
+        .clone()
+        .unwrap_or_else(|| default_title(&d.rule_id, &d.algorithm, d.operation, &d.context, lang));
+    let alg = k.get(&d.algorithm.id);
+    let replacement = alg
+        .map(|a| a.replacement.clone())
+        .filter(|r| !r.is_empty() && status.needs_action());
+    let mut remediation = if status.needs_action() {
+        Some(k.remediation(&d.algorithm.id, lang)).filter(|r| !r.is_empty())
+    } else {
+        None
+    };
+    if let Some(n) = &d.note {
+        remediation = Some(match remediation {
+            Some(r) => format!("{n} {r}"),
+            None => n.clone(),
+        });
+    }
+    let mut context = d.context;
+    if let Some(b) = class.classical_bits {
+        context
+            .entry("classical_bits".into())
+            .or_insert_with(|| b.to_string());
+    }
+    if let Some(c) = class.nist_category.filter(|c| *c > 0) {
+        context
+            .entry("nist_category".into())
+            .or_insert_with(|| c.to_string());
+    }
+    Finding {
+        id: String::new(),
+        rule_id: d.rule_id,
+        category: d.category,
+        title,
+        algorithm: d.algorithm,
+        primitive,
+        operation: d.operation,
+        status,
+        severity: Severity::Info,
+        score: 0,
+        confidence: d.confidence,
+        hndl,
+        location: d.location,
+        context,
+        tags: d.tags,
+        deadline: None,
+        replacement,
+        remediation,
+        asset: d.asset,
+        suppressed: None,
+    }
+}
+
+/// Title: `rule.<id>` template, else `op.<operation>` template plus the API.
+pub fn default_title(
+    rule_id: &str,
+    alg: &AlgorithmRef,
+    op: Operation,
+    context: &BTreeMap<String, String>,
+    lang: Lang,
+) -> String {
+    let mut args: Vec<(&str, &str)> = vec![("alg", alg.name.as_str())];
+    for (k, v) in context {
+        args.push((k.as_str(), v.as_str()));
+    }
+    if let Some(t) = i18n::lookup(lang, &format!("rule.{rule_id}")) {
+        return i18n::format_template(&t, &args);
+    }
+    let base = i18n::lookup(lang, &format!("op.{}", op.as_str()))
+        .map(|t| i18n::format_template(&t, &args))
+        .unwrap_or_else(|| alg.name.clone());
+    match context.get("api") {
+        Some(api) if !api.is_empty() => format!("{base} ({api})"),
+        _ => base,
+    }
+}
+
+/// Assigns stable fingerprints: sha256(rule|location-key|snippet) + occurrence counter.
+pub fn assign_ids(findings: &mut [Finding]) {
+    let mut seen: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    for f in findings.iter_mut() {
+        let loc = f
+            .location
+            .endpoint
+            .clone()
+            .or_else(|| f.location.path.clone())
+            .unwrap_or_default();
+        let snippet = f.location.snippet.as_deref().map(str::trim).unwrap_or("");
+        let key = format!("{}|{}|{}|{}", f.rule_id, loc, snippet, f.algorithm.name);
+        let n = seen.entry(key.clone()).or_insert(0);
+        *n += 1;
+        let mut h = Sha256::new();
+        h.update(key.as_bytes());
+        h.update(n.to_string().as_bytes());
+        f.id = hex::encode(&h.finalize()[..10]);
+    }
+}

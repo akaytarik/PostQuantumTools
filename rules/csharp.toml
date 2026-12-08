@@ -1,0 +1,120 @@
+# C# / .NET: System.Security.Cryptography, BouncyCastle.NET, JWT
+languages = ["csharp"]
+
+[[rule]]
+id = "cs.rsa.create"
+pattern = '''\b(?:RSA\.Create|new\s+RSACryptoServiceProvider|new\s+RSACng|new\s+RSAOpenSsl)\s*\(\s*(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.rsa.encrypt"
+pattern = '''\.(?:Encrypt|Decrypt)\s*\([^)]*RSAEncryptionPadding\.(?:OaepSHA\d+|Pkcs1|OaepSHA3_\d+)'''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.rsa.sign"
+pattern = '''RSASignaturePadding\.(?:Pkcs1|Pss)\b'''
+algorithm = "rsa"
+operation = "sign"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.ecdsa"
+pattern = '''\b(?:ECDsa\.Create|new\s+ECDsaCng|new\s+ECDsaOpenSsl)\s*\((?:\s*ECCurve\.NamedCurves\.(?P<curve>\w+))?'''
+algorithm = "ecdsa"
+operation = "sign"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.ecdh"
+pattern = '''\b(?:ECDiffieHellman\.Create|new\s+ECDiffieHellmanCng|new\s+ECDiffieHellmanOpenSsl)\s*\((?:\s*ECCurve\.NamedCurves\.(?P<curve>\w+))?'''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.dsa"
+pattern = '''\b(?:DSA\.Create|new\s+DSACryptoServiceProvider|new\s+DSACng)\s*\('''
+algorithm = "dsa"
+operation = "sign"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.weak-hash"
+pattern = '''\b(?P<alg>MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)?\.(?:Create|HashData)\s*\(|\bnew\s+(?P<alg2>MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)\s*\(|\bHMAC(?P<alg3>MD5|SHA1)\b'''
+algorithm = "{alg}"
+operation = "digest"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.legacy-cipher"
+pattern = '''\b(?P<alg>TripleDES|DES|RC2)(?:CryptoServiceProvider|Cng)?\.Create\s*\(|\bnew\s+(?P<alg2>TripleDES|DES|RC2)CryptoServiceProvider\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.sslprotocols"
+pattern = '''\bSslProtocols\.(?P<alg>Ssl2|Ssl3|Tls11)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "System.Net.Security"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "cs.securityprotocol"
+pattern = '''\bSecurityProtocolType\.(?P<alg>Ssl3|Tls11)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "System.Net"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "cs.tls10"
+pattern = '''\b(?:SslProtocols|SecurityProtocolType)\.Tls\b'''
+algorithm = "tls"
+param = "1.0"
+operation = "configuration"
+api = "System.Net"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "cs.jwt"
+pattern = '''\bSecurityAlgorithms\.(?P<alg>RsaSha256|RsaSha384|RsaSha512|RsaSsaPssSha256|RsaSsaPssSha384|RsaSsaPssSha512|EcdsaSha256|EcdsaSha384|EcdsaSha512|RsaOAEP|RsaPKCS1)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "Microsoft.IdentityModel.Tokens"
+confidence = "high"
+
+[[rule]]
+id = "cs.bouncycastle"
+pattern = '''\bnew\s+(?P<alg>RsaKeyPairGenerator|ECKeyPairGenerator|Ed25519KeyPairGenerator|X25519KeyPairGenerator|DsaKeyPairGenerator|DHKeyPairGenerator)\s*\('''
+algorithm = "{alg}"
+operation = "keygen"
+api = "BouncyCastle.NET"
+confidence = "high"
+
+# --- post-quantum (.NET 10+) ----------------------------------------------------------
+[[rule]]
+id = "cs.mlkem"
+pattern = '''\b(?P<alg>MLKem|MLDsa|SlhDsa|CompositeMLDsa)\.(?:GenerateKey|Import\w*|IsSupported)\b(?:\s*\(\s*(?:MLKemAlgorithm|MLDsaAlgorithm|SlhDsaAlgorithm)\.(?P<param>\w+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "System.Security.Cryptography (.NET 10)"
+confidence = "high"

@@ -1,0 +1,103 @@
+# Dated regulatory, standards and threat-landscape events shown in reports
+# (`pqtools news`). Newest first. Keep entries factual and sourced.
+#
+# kind: regulation | standard | threat | industry | guidance
+
+[[event]]
+date = "2026-12-05"
+kind = "threat"
+title.en = "OpenAI and Anthropic report weaknesses in some currently deployed cryptography"
+title.tr = "OpenAI ve Anthropic, kullanımdaki bazı kriptografide zayıflıklar bildirdi"
+body.en = "Joint statement: researchers separately found weaknesses in the underlying mathematics of some cryptography protecting the internet. The findings 'do not affect NIST's post-quantum standards' and are not an immediate public threat. Both companies are pulling their own PQC migration forward to the first half of 2027. No algorithm was named publicly."
+body.tr = "Ortak açıklama: araştırmacılar internetteki bazı kriptografinin altındaki matematikte birbirinden bağımsız zayıflıklar buldu. Bulgular 'NIST'in post-kuantum standartlarını etkilemiyor' ve kamu için acil bir tehdit değil. İki şirket kendi PQC geçişini 2027'nin ilk yarısına çekiyor. Hangi algoritmanın etkilendiği açıklanmadı."
+impact.en = "Prioritise moving classical public-key cryptography to NIST PQC (ML-KEM/ML-DSA/SLH-DSA); do not wait for a quantum computer."
+impact.tr = "Klasik açık anahtar kriptografisini NIST PQC'ye (ML-KEM/ML-DSA/SLH-DSA) taşımayı önceliklendirin; kuantum bilgisayarı beklemeyin."
+source = "https://openai.com/index/joint-statement-recent-advances-cryptography/"
+
+[[event]]
+date = "2026-12-02"
+kind = "guidance"
+title.en = "NSA urges National Security Systems to accelerate PQC migration 'immediately'"
+title.tr = "NSA, ulusal güvenlik sistemlerine PQC geçişini 'hemen' hızlandırma çağrısı yaptı"
+body.en = "NSA advisory 'Immediate Actions to Push Toward Post-Quantum': make CNSA 2.0 a requirement in new purchases, inventory public-key crypto, upgrade TLS to 1.3 and enable post-quantum settings, deploy PQC-capable CAs and reissue certificates, apply vendor updates, isolate what cannot be upgraded, design for crypto-agility. A joint NSA/CISA/ONCD statement says recent advances do not present an immediate, widespread threat."
+body.tr = "NSA tavsiyesi 'Post-Kuantuma Doğru Acil Adımlar': yeni satın almalarda CNSA 2.0'ı zorunlu kıl, açık anahtar kriptografisinin envanterini çıkar, TLS'i 1.3'e yükseltip post-kuantum ayarlarını aç, PQC destekli CA'lar kurup sertifikaları yeniden çıkar, üretici güncellemelerini uygula, yükseltilemeyeni izole et, kripto-çeviklik için tasarla. NSA/CISA/ONCD ortak açıklaması son gelişmelerin acil ve yaygın bir tehdit oluşturmadığını belirtiyor."
+impact.en = "Exactly the pqtools workflow: inventory (scan), TLS 1.3 + hybrid groups (probe), certificate reissue plan (plan)."
+impact.tr = "pqtools iş akışının ta kendisi: envanter (scan), TLS 1.3 + hibrit gruplar (probe), sertifika yenileme planı (plan)."
+source = "https://thehackernews.com/2026/12/nsa-urges-immediate-post-quantum.html"
+
+[[event]]
+date = "2026-12-02"
+kind = "industry"
+title.en = "Major technology companies back the US call to accelerate PQC adoption"
+title.tr = "Büyük teknoloji şirketleri ABD'nin PQC geçişini hızlandırma çağrısını destekledi"
+body.en = "Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI, Oracle (and per OpenAI's page, Meta) jointly support moving to NIST PQC standards 'as soon as possible'. Cloudflare reports ~73% of human traffic to its network is already post-quantum encrypted."
+body.tr = "Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI, Oracle (OpenAI'nin sayfasına göre Meta da) NIST PQC standartlarına 'mümkün olan en kısa sürede' geçişi ortaklaşa destekliyor. Cloudflare, ağına gelen insan trafiğinin ~%73'ünün zaten post-kuantum şifreli olduğunu bildiriyor."
+impact.en = "Clients (browsers, OS, cloud SDKs) already speak X25519MLKEM768 — servers that do not are now the bottleneck."
+impact.tr = "İstemciler (tarayıcılar, işletim sistemleri, bulut SDK'ları) zaten X25519MLKEM768 konuşuyor — desteklemeyen sunucular artık darboğaz."
+source = "https://openai.com/index/joint-statement-post-quantum-cryptography/"
+
+[[event]]
+date = "2026-11-30"
+kind = "threat"
+title.en = "New quantum algorithm for certain module-lattice problems published"
+title.tr = "Belirli modül-kafes problemleri için yeni kuantum algoritması yayımlandı"
+body.en = "Anthropic published papers on a quantum algorithm for certain module-lattice problems (the mathematics behind ML-KEM and ML-DSA). The independent Cryptography Incident Review Group's initial assessment: practical impact on the two standards is currently small; the speed-up does not apply to the fixed parameters used by ML-KEM/ML-DSA. RSA/ECC need far fewer quantum resources to break."
+body.tr = "Anthropic, belirli modül-kafes problemleri (ML-KEM ve ML-DSA'nın temelindeki matematik) için bir kuantum algoritması üzerine makaleler yayımladı. Bağımsız Kriptografi Olay İnceleme Grubu'nun ilk değerlendirmesi: iki standart üzerindeki pratik etki şu an küçük; hızlanma ML-KEM/ML-DSA'nın sabit parametrelerine uygulanmıyor. RSA/ECC'yi kırmak çok daha az kuantum kaynağı gerektiriyor."
+impact.en = "Keep migrating — but deploy hybrids (X25519MLKEM768, composite signatures), keep hash-based SLH-DSA/LMS as a non-lattice hedge for long-lived roots, and make algorithms swappable (crypto-agility)."
+impact.tr = "Geçişe devam edin — ancak hibritleri kullanın (X25519MLKEM768, kompozit imzalar), uzun ömürlü kökler için kafes dışı bir sigorta olarak hash tabanlı SLH-DSA/LMS'i elde tutun ve algoritmaları değiştirilebilir yapın (kripto-çeviklik)."
+source = "https://thehackernews.com/2026/12/nsa-urges-immediate-post-quantum.html"
+
+[[event]]
+date = "2026-10-28"
+kind = "standard"
+title.en = "NIST IR 8547 final: quantum-vulnerable algorithms deprecated after 2030, disallowed after 2035"
+title.tr = "NIST IR 8547 nihai: kuantuma karşı savunmasız algoritmalar 2030 sonrası önerilmiyor, 2035 sonrası yasak"
+body.en = "The final transition report removes the draft's exemption for 128-bit-strength keys: RSA-3072, P-256, P-384 and Ed25519 are deprecated after 2030 like RSA-2048. Hybrid modes with an approved PQC algorithm remain acceptable."
+body.tr = "Nihai geçiş raporu taslaktaki 128 bit güçteki anahtarlar için tanınan istisnayı kaldırdı: RSA-3072, P-256, P-384 ve Ed25519 da RSA-2048 gibi 2030 sonrası önerilmiyor. Onaylı bir PQC algoritmasıyla hibrit modlar kabul edilebilir kalıyor."
+impact.en = "Larger classical keys no longer buy time — plan for PQC, not RSA-4096."
+impact.tr = "Daha büyük klasik anahtarlar artık zaman kazandırmıyor — RSA-4096 için değil, PQC için plan yapın."
+source = "https://www.helpnetsecurity.com/2026/10/28/nist-post-quantum-cryptography-migration-roadmap/"
+
+[[event]]
+date = "2026-06-22"
+kind = "regulation"
+title.en = "US Executive Order 14412: federal PQC key establishment by 2030, signatures by 2031"
+title.tr = "ABD 14412 sayılı Kararname: federal PQC anahtar kurulumu 2030'a, imzalar 2031'e kadar"
+body.en = "High-value assets and high-impact systems must use PQC for key establishment by 31 Dec 2030 and for digital signatures by 31 Dec 2031; federal contractors are directed to comply with PQC FIPS by the end of 2030."
+body.tr = "Yüksek değerli varlıklar ve yüksek etkili sistemler anahtar kurulumu için 31 Aralık 2030'a, dijital imzalar için 31 Aralık 2031'e kadar PQC kullanmalı; federal yüklenicilerin 2030 sonuna kadar PQC FIPS'e uyması isteniyor."
+impact.en = "Suppliers to the US government inherit the 2030 deadline."
+impact.tr = "ABD kamusuna tedarik yapan şirketler 2030 son tarihini devralıyor."
+source = "https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks"
+
+[[event]]
+date = "2026-01-20"
+kind = "industry"
+title.en = "OpenJDK integrates hybrid X25519MLKEM768 TLS key exchange (JEP 527, JDK 27)"
+title.tr = "OpenJDK hibrit X25519MLKEM768 TLS anahtar değişimini ekledi (JEP 527, JDK 27)"
+body.en = "X25519MLKEM768 is the most preferred default group in JDK 27; SecP256r1MLKEM768 and SecP384r1MLKEM1024 are available. Configurable via jdk.tls.namedGroups."
+body.tr = "X25519MLKEM768, JDK 27'de en çok tercih edilen varsayılan grup; SecP256r1MLKEM768 ve SecP384r1MLKEM1024 de mevcut. jdk.tls.namedGroups ile yapılandırılabilir."
+impact.en = "Java services get hybrid TLS by upgrading to JDK 27+ — unless jdk.tls.namedGroups pins classical groups."
+impact.tr = "Java servisleri JDK 27+'ya yükseltilerek hibrit TLS kazanır — jdk.tls.namedGroups klasik grupları sabitlemediği sürece."
+source = "https://openjdk.org/jeps/527"
+
+[[event]]
+date = "2025-06-23"
+kind = "regulation"
+title.en = "EU coordinated PQC roadmap: start by 2026, high-risk by 2030, all by 2035"
+title.tr = "AB koordineli PQC yol haritası: 2026'da başla, yüksek riskliler 2030, tümü 2035"
+body.en = "NIS Cooperation Group roadmap adopted by Member States; first steps (inventory, plans) by end of 2026, critical infrastructure and high-risk use cases by end of 2030, the rest by end of 2035."
+body.tr = "Üye devletlerce kabul edilen NIS İşbirliği Grubu yol haritası; ilk adımlar (envanter, planlar) 2026 sonuna, kritik altyapı ve yüksek riskli kullanım alanları 2030 sonuna, kalanlar 2035 sonuna kadar."
+impact.en = "A CBOM / crypto inventory is the first milestone — due by the end of this month."
+impact.tr = "CBOM / kripto envanteri ilk kilometre taşı — bu ayın sonuna kadar tamamlanmalı."
+source = "https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography"
+
+[[event]]
+date = "2024-08-13"
+kind = "standard"
+title.en = "NIST publishes FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA)"
+title.tr = "NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) ve FIPS 205 (SLH-DSA) standartlarını yayımladı"
+body.en = "The first three post-quantum standards. FN-DSA (FIPS 206) and HQC remain in draft."
+body.tr = "İlk üç post-kuantum standardı. FN-DSA (FIPS 206) ve HQC hâlâ taslak aşamasında."
+impact.en = "Production-ready algorithms exist today."
+impact.tr = "Üretime hazır algoritmalar bugün mevcut."
+source = "https://csrc.nist.gov/projects/post-quantum-cryptography"

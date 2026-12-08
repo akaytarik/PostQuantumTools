@@ -1,0 +1,307 @@
+# Python: pyca/cryptography, PyCryptodome, python-rsa, ecdsa, PyNaCl, PyJWT, paramiko, hashlib, liboqs
+languages = ["python"]
+
+# --- pyca/cryptography -------------------------------------------------------
+[[rule]]
+id = "py.cryptography.rsa-keygen"
+pattern = '''\brsa\.generate_private_key\s*\((?:[^)]*?key_size\s*=\s*(?P<bits>\d+))?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.rsa-padding"
+pattern = '''\bpadding\.(?P<alg>OAEP|PKCS1v15)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "pyca/cryptography"
+confidence = "medium"
+
+[[rule]]
+id = "py.cryptography.rsa-pss"
+pattern = '''\bpadding\.PSS\s*\('''
+algorithm = "rsa"
+operation = "sign"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.ec-keygen"
+pattern = '''\bec\.generate_private_key\s*\(\s*(?:curve\s*=\s*)?ec\.(?P<curve>SECP\w+|BrainpoolP\w+)'''
+algorithm = "ecc"
+operation = "keygen"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.ecdsa"
+pattern = '''\bec\.ECDSA\s*\('''
+algorithm = "ecdsa"
+operation = "sign"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.ecdh"
+pattern = '''\bec\.ECDH\s*\('''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.x25519"
+pattern = '''\bX25519PrivateKey\.(?:generate|from_private_bytes)\b'''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.x448"
+pattern = '''\bX448PrivateKey\.(?:generate|from_private_bytes)\b'''
+algorithm = "x448"
+operation = "key-agreement"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.ed25519"
+pattern = '''\bEd25519PrivateKey\.(?:generate|from_private_bytes)\b'''
+algorithm = "ed25519"
+operation = "sign"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.ed448"
+pattern = '''\bEd448PrivateKey\.(?:generate|from_private_bytes)\b'''
+algorithm = "ed448"
+operation = "sign"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.dh"
+pattern = '''\bdh\.generate_parameters\s*\((?:[^)]*?key_size\s*=\s*(?P<bits>\d+))?'''
+algorithm = "dh"
+operation = "key-agreement"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.dsa"
+pattern = '''\bdsa\.generate_private_key\s*\((?:[^)]*?key_size\s*=\s*(?P<bits>\d+))?'''
+algorithm = "dsa"
+operation = "keygen"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.weak-hash"
+pattern = '''\bhashes\.(?P<alg>MD5|SHA1)\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.legacy-cipher"
+pattern = '''\b(?:algorithms|decrepit\.ciphers\.algorithms)\.(?P<alg>TripleDES|ARC4|Blowfish|CAST5|IDEA|RC2)\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.mlkem"
+pattern = '''\bMLKEM(?P<param>768|1024)PrivateKey\b'''
+algorithm = "ml-kem"
+operation = "encapsulate"
+api = "pyca/cryptography"
+confidence = "high"
+
+[[rule]]
+id = "py.cryptography.mldsa"
+pattern = '''\bMLDSA(?P<param>44|65|87)PrivateKey\b'''
+algorithm = "ml-dsa"
+operation = "sign"
+api = "pyca/cryptography"
+confidence = "high"
+
+# --- PyCryptodome ------------------------------------------------------------
+[[rule]]
+id = "py.pycryptodome.rsa"
+pattern = '''\bRSA\.(?:generate\s*\(\s*(?:bits\s*=\s*)?(?P<bits>\d+)?|import_key|importKey|construct)'''
+algorithm = "rsa"
+operation = "keygen"
+api = "PyCryptodome"
+requires = '''from\s+Crypto(?:dome)?\.PublicKey\s+import|import\s+Crypto'''
+confidence = "high"
+
+[[rule]]
+id = "py.pycryptodome.rsa-cipher"
+pattern = '''\bPKCS1_(?:OAEP|v1_5)\.new\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "PyCryptodome"
+confidence = "high"
+
+[[rule]]
+id = "py.pycryptodome.rsa-signature"
+pattern = '''\b(?:pkcs1_15|pss)\.new\s*\('''
+algorithm = "rsa"
+operation = "sign"
+api = "PyCryptodome"
+requires = '''Crypto(?:dome)?\.Signature'''
+confidence = "high"
+
+[[rule]]
+id = "py.pycryptodome.ecc"
+pattern = '''\bECC\.(?:generate|import_key|construct)\s*\((?:[^)]*?curve\s*=\s*['"](?P<curve>[\w-]+)['"])?'''
+algorithm = "ecc"
+operation = "keygen"
+api = "PyCryptodome"
+confidence = "high"
+
+[[rule]]
+id = "py.pycryptodome.dss"
+pattern = '''\bDSS\.new\s*\('''
+algorithm = "ecdsa"
+operation = "sign"
+api = "PyCryptodome"
+confidence = "medium"
+
+[[rule]]
+id = "py.pycryptodome.dsa"
+pattern = '''\bDSA\.generate\s*\(\s*(?P<bits>\d+)?'''
+algorithm = "dsa"
+operation = "keygen"
+api = "PyCryptodome"
+confidence = "high"
+
+[[rule]]
+id = "py.pycryptodome.legacy-cipher"
+pattern = '''\b(?P<alg>DES3|DES|ARC4|Blowfish|CAST|ARC2)\.new\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "PyCryptodome"
+requires = '''Crypto(?:dome)?\.Cipher'''
+confidence = "high"
+
+[[rule]]
+id = "py.pycryptodome.weak-hash"
+pattern = '''\b(?P<alg>MD5|SHA1|MD4)\.new\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "PyCryptodome"
+requires = '''Crypto(?:dome)?\.Hash'''
+confidence = "high"
+
+# --- other libraries -----------------------------------------------------------
+[[rule]]
+id = "py.rsa.newkeys"
+pattern = '''\brsa\.newkeys\s*\(\s*(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "python-rsa"
+confidence = "high"
+
+[[rule]]
+id = "py.ecdsa.signingkey"
+pattern = '''\bSigningKey\.generate\s*\((?:[^)]*?curve\s*=\s*(?:ecdsa\.)?(?P<curve>NIST\d+p|SECP256k1|BRAINPOOLP\d+r1))?'''
+algorithm = "ecdsa"
+operation = "sign"
+api = "python-ecdsa"
+requires = '''\becdsa\b'''
+confidence = "high"
+
+[[rule]]
+id = "py.nacl.box"
+pattern = '''\bnacl\.public\.(?:PrivateKey|Box)\b|\bfrom\s+nacl\.public\s+import\b'''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "PyNaCl"
+confidence = "high"
+
+[[rule]]
+id = "py.nacl.signing"
+pattern = '''\bnacl\.signing\.SigningKey\b|\bfrom\s+nacl\.signing\s+import\b'''
+algorithm = "ed25519"
+operation = "sign"
+api = "PyNaCl"
+confidence = "high"
+
+[[rule]]
+id = "py.jwt.asymmetric"
+pattern = '''\bjwt\.(?:encode|decode)\s*\([^)]*?algorithms?\s*=\s*\[?\s*['"](?P<alg>RS\d{3}|PS\d{3}|ES\d{3}K?|EdDSA)['"]'''
+algorithm = "{alg}"
+operation = "sign"
+api = "PyJWT"
+confidence = "high"
+
+[[rule]]
+id = "py.paramiko.keys"
+pattern = '''\bparamiko\.(?P<alg>RSA|ECDSA|DSS|Ed25519)Key\b'''
+algorithm = "{alg}"
+operation = "key-load"
+api = "paramiko"
+confidence = "high"
+
+[[rule]]
+id = "py.hashlib.weak"
+pattern = '''\bhashlib\.(?P<alg>md5|sha1|md4)\s*\(|\bhashlib\.new\s*\(\s*['"](?P<alg2>md5|sha1|md4)['"]'''
+algorithm = "{alg}"
+operation = "digest"
+api = "hashlib"
+confidence = "medium"
+note.en = "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding."
+note.tr = "Hash güvenlik amacıyla kullanılmıyorsa (ör. önbellek anahtarı) usedforsecurity=False verin ve bulguyu bastırın."
+
+[[rule]]
+id = "py.ssl.legacy-protocol"
+pattern = '''\bssl\.PROTOCOL_(?P<alg>TLSv1(?:_1)?|SSLv3|SSLv2)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "ssl"
+confidence = "high"
+
+[[rule]]
+id = "py.ssl.ecdh-curve"
+pattern = '''\.set_ecdh_curve\s*\(\s*['"](?P<list>[^'"]+)['"]'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "ssl"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "medium"
+title.en = "TLS key exchange pinned to a classical curve ({list})"
+title.tr = "TLS anahtar değişimi klasik bir eğriye sabitlenmiş ({list})"
+
+# --- post-quantum ------------------------------------------------------------
+[[rule]]
+id = "py.oqs.kem"
+pattern = '''\boqs\.KeyEncapsulation\s*\(\s*['"](?P<alg>[\w-]+)['"]'''
+algorithm = "{alg}"
+operation = "encapsulate"
+api = "liboqs-python"
+confidence = "high"
+
+[[rule]]
+id = "py.oqs.sig"
+pattern = '''\boqs\.Signature\s*\(\s*['"](?P<alg>[\w-]+)['"]'''
+algorithm = "{alg}"
+operation = "sign"
+api = "liboqs-python"
+confidence = "high"
+
+[[rule]]
+id = "py.pqcrypto"
+pattern = '''\bfrom\s+pqcrypto\.(?:kem|sign)\.(?P<alg>[\w]+)\s+import'''
+algorithm = "{alg}"
+operation = "usage"
+api = "pqcrypto"
+confidence = "high"

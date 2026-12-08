@@ -1,0 +1,84 @@
+# Ruby: OpenSSL, RbNaCl, ruby-jwt, net-ssh
+languages = ["ruby"]
+
+[[rule]]
+id = "rb.openssl.rsa"
+pattern = '''\bOpenSSL::PKey::RSA\.(?:new|generate)\s*\(?\s*(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "OpenSSL (Ruby)"
+confidence = "high"
+
+[[rule]]
+id = "rb.openssl.ec"
+pattern = '''\bOpenSSL::PKey::EC\.(?:generate|new)\s*\(?\s*['"](?P<curve>[\w-]+)['"]'''
+algorithm = "ecc"
+operation = "keygen"
+api = "OpenSSL (Ruby)"
+confidence = "high"
+
+[[rule]]
+id = "rb.openssl.dh-dsa"
+pattern = '''\bOpenSSL::PKey::(?P<alg>DH|DSA)\.(?:new|generate)\b(?:\s*\(?\s*(?P<bits>\d+))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "OpenSSL (Ruby)"
+confidence = "high"
+
+[[rule]]
+id = "rb.openssl.generate-key"
+pattern = '''\bOpenSSL::PKey\.generate_key\s*\(\s*['"](?P<alg>RSA|EC|DSA|DH|ED25519|X25519|ML-KEM-\d+|ML-DSA-\d+)['"]'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "OpenSSL (Ruby)"
+confidence = "high"
+
+[[rule]]
+id = "rb.openssl.rsa-crypt"
+pattern = '''\.(?:public_encrypt|private_decrypt|private_encrypt|public_decrypt)\s*\('''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "OpenSSL (Ruby)"
+requires = '''OpenSSL::PKey'''
+confidence = "medium"
+
+[[rule]]
+id = "rb.weak-hash"
+pattern = '''\b(?:Digest::|OpenSSL::Digest::)(?P<alg>MD5|SHA1|RMD160)\b|\bOpenSSL::Digest\.new\s*\(\s*['"](?P<alg2>md5|sha1)['"]'''
+algorithm = "{alg}"
+operation = "digest"
+api = "Digest / OpenSSL"
+confidence = "high"
+
+[[rule]]
+id = "rb.legacy-cipher"
+pattern = '''\bOpenSSL::Cipher\.new\s*\(\s*['"](?P<alg>des-ede3|des3|des|rc4|rc2|bf|blowfish|cast5)[\w-]*['"]'''
+algorithm = "{alg}"
+operation = "cipher"
+api = "OpenSSL (Ruby)"
+confidence = "high"
+
+[[rule]]
+id = "rb.ssl-version"
+pattern = '''\b(?:ssl_version|min_version)\s*=\s*:?['"]?(?P<alg>SSLv3|TLSv1|TLSv1_1|TLS1|TLS1_1)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "OpenSSL::SSL"
+confidence = "high"
+
+[[rule]]
+id = "rb.rbnacl"
+pattern = '''\bRbNaCl::(?P<alg>Boxes::Curve25519XSalsa20Poly1305|Box|PrivateKey|SigningKey|GroupElements::Curve25519)\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "RbNaCl"
+confidence = "high"
+
+[[rule]]
+id = "rb.jwt"
+pattern = '''\bJWT\.(?:encode|decode)\s*\([^)]*?['"](?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA|ED25519)['"]'''
+algorithm = "{alg}"
+operation = "sign"
+api = "ruby-jwt"
+confidence = "high"

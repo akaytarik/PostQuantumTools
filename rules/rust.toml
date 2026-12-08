@@ -1,0 +1,131 @@
+# Rust: RustCrypto, ring, rustls, openssl, dalek, sodiumoxide
+languages = ["rust"]
+
+[[rule]]
+id = "rs.rsa"
+pattern = '''\bRsaPrivateKey::new\s*\(\s*&?mut\s+\w+\s*,\s*(?P<bits>\d+)?|\brsa::(?:Oaep|Pkcs1v15Encrypt)\b'''
+algorithm = "rsa"
+operation = "keygen"
+api = "RustCrypto rsa"
+confidence = "high"
+
+[[rule]]
+id = "rs.rsa.sign"
+pattern = '''\brsa::(?:pkcs1v15|pss)::(?:SigningKey|VerifyingKey)\b'''
+algorithm = "rsa"
+operation = "sign"
+api = "RustCrypto rsa"
+confidence = "high"
+
+[[rule]]
+id = "rs.ecdsa"
+pattern = '''\b(?P<curve>p256|p384|p521|k256)::ecdsa::(?:SigningKey|VerifyingKey|Signature)\b'''
+algorithm = "ecdsa"
+operation = "sign"
+api = "RustCrypto elliptic-curves"
+confidence = "high"
+
+[[rule]]
+id = "rs.ecdh"
+pattern = '''\b(?P<curve>p256|p384|p521|k256)::ecdh::(?:EphemeralSecret|SharedSecret|diffie_hellman)\b'''
+algorithm = "ecdh"
+operation = "key-agreement"
+api = "RustCrypto elliptic-curves"
+confidence = "high"
+
+[[rule]]
+id = "rs.x25519-dalek"
+pattern = '''\bx25519_dalek::(?:EphemeralSecret|StaticSecret|PublicKey|x25519)\b|\b(?:EphemeralSecret|StaticSecret)::(?:random_from_rng|new)\s*\('''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "x25519-dalek"
+requires = '''x25519_dalek'''
+confidence = "high"
+
+[[rule]]
+id = "rs.ed25519-dalek"
+pattern = '''\bed25519_dalek::(?:SigningKey|VerifyingKey|Keypair|Signature)\b'''
+algorithm = "ed25519"
+operation = "sign"
+api = "ed25519-dalek"
+confidence = "high"
+
+[[rule]]
+id = "rs.ring.signature"
+pattern = '''\bsignature::(?P<alg>RSA_PKCS1_\w+|RSA_PSS_\w+|ECDSA_P256_\w+|ECDSA_P384_\w+|ED25519)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "ring"
+requires = '''\bring\b'''
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "rs.ring.agreement"
+pattern = '''\bagreement::(?P<alg>X25519|ECDH_P256|ECDH_P384)\b'''
+algorithm = "{alg}"
+operation = "key-agreement"
+api = "ring"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "rs.weak-hash"
+pattern = '''\b(?P<alg>md5|sha1|md4)::(?:Md5|Sha1|Md4|Digest)\b|\b(?P<alg2>Md5|Sha1)::(?:new|digest)\s*\(|\bMessageDigest::(?P<alg3>md5|sha1)\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "RustCrypto / openssl"
+confidence = "high"
+
+[[rule]]
+id = "rs.legacy-cipher"
+pattern = '''\b(?P<alg>des|rc4|blowfish|cast5|idea)::(?:Des|TdesEde3|TdesEde2|Rc4|Blowfish|Cast5|Idea)\b|\bCipher::(?P<alg2>des_ede3_cbc|des_cbc|rc4|bf_cbc)\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "RustCrypto / openssl"
+confidence = "high"
+
+[[rule]]
+id = "rs.openssl.rsa"
+pattern = '''\bRsa::generate\s*\(\s*(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = "openssl crate"
+confidence = "high"
+
+[[rule]]
+id = "rs.openssl.ec"
+pattern = '''\bEcGroup::from_curve_name\s*\(\s*Nid::(?P<curve>\w+)'''
+algorithm = "ecc"
+operation = "keygen"
+api = "openssl crate"
+confidence = "high"
+
+[[rule]]
+id = "rs.rustls.kx"
+pattern = '''\bkx_group::(?P<alg>X25519MLKEM768|SECP256R1MLKEM768|MLKEM768|X25519|SECP256R1|SECP384R1)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "rustls"
+confidence = "high"
+case_sensitive = true
+
+[[rule]]
+id = "rs.rustls.kx-groups"
+pattern = '''\bkx_groups\s*:\s*vec!\s*\[(?P<list>[^\]]*)\]'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "rustls"
+absent = { group = "list", pattern = '''mlkem''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "rustls kx_groups omits X25519MLKEM768 — disables hybrid post-quantum key exchange"
+title.tr = "rustls kx_groups X25519MLKEM768 içermiyor — hibrit post-kuantum anahtar değişimini devre dışı bırakır"
+
+[[rule]]
+id = "rs.pq"
+pattern = '''\b(?P<alg>ml_kem|ml_dsa|slh_dsa|pqcrypto_mlkem|pqcrypto_kyber|pqcrypto_dilithium|pqcrypto_falcon|pqcrypto_sphincsplus)::'''
+algorithm = "{alg}"
+operation = "usage"
+api = "RustCrypto / pqcrypto / oqs"
+confidence = "high"

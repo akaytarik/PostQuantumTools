@@ -101,6 +101,11 @@ pub static PROFILES: &[Profile] = &[
                 "Geleneksel ağ ekipmanları (VPN, yönlendirici): destekle ve tercih et",
             ),
             m(
+                "2027-01-01",
+                "New NSS acquisitions must support CNSA 2.0 algorithms (NSA acquisition milestones)",
+                "Yeni ulusal güvenlik sistemi alımları CNSA 2.0 algoritmalarını desteklemeli (NSA satın alma kilometre taşları)",
+            ),
+            m(
                 "2027-12-31",
                 "Operating systems: support & prefer",
                 "İşletim sistemleri: destekle ve tercih et",
