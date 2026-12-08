@@ -1,4 +1,5 @@
-//! Static scanners: source code, configuration, infrastructure-as-code.
+//! Static scanners: source code, certificates and keys, configuration,
+//! infrastructure-as-code and dependency manifests.
 
 pub mod finding;
 pub mod lang;
@@ -6,3 +7,224 @@ pub mod lexer;
 pub mod rules;
 pub mod source;
 pub mod walker;
+
+use crate::i18n::Lang;
+use crate::model::{CertificateAsset, Finding, KeyAsset, LibraryAsset, ScanIssue, ScanReport};
+use anyhow::Result;
+use rayon::prelude::*;
+use rules::RuleSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Instant;
+use walker::WalkOptions;
+
+/// Which static scanners to run.
+#[derive(Debug, Clone, Copy)]
+pub struct Scanners {
+    pub source: bool,
+    pub keys: bool,
+    pub config: bool,
+    pub deps: bool,
+}
+
+impl Default for Scanners {
+    fn default() -> Self {
+        Scanners {
+            source: true,
+            keys: true,
+            config: true,
+            deps: true,
+        }
+    }
+}
+
+impl Scanners {
+    pub const NAMES: &'static [&'static str] = &["source", "keys", "config", "deps"];
+
+    pub fn from_names(names: &[String]) -> Result<Self> {
+        if names.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut s = Scanners {
+            source: false,
+            keys: false,
+            config: false,
+            deps: false,
+        };
+        for n in names {
+            match n.trim().to_ascii_lowercase().as_str() {
+                "source" | "code" => s.source = true,
+                "keys" | "certs" | "certificates" => s.keys = true,
+                "config" | "iac" => s.config = true,
+                "deps" | "dependencies" => s.deps = true,
+                "all" => s = Self::default(),
+                other => anyhow::bail!(
+                    "unknown scanner '{other}' (available: {})",
+                    Self::NAMES.join(", ")
+                ),
+            }
+        }
+        Ok(s)
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        for (on, n) in [
+            (self.source, "source"),
+            (self.keys, "keys"),
+            (self.config, "config"),
+            (self.deps, "deps"),
+        ] {
+            if on {
+                v.push(n.to_string());
+            }
+        }
+        v
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ScanOptions {
+    pub targets: Vec<PathBuf>,
+    pub walk: WalkOptions,
+    pub extra_rules: Vec<PathBuf>,
+    pub scanners: Scanners,
+    pub lang: Lang,
+}
+
+/// Everything one file contributed.
+#[derive(Default)]
+pub struct FileOutput {
+    pub findings: Vec<Finding>,
+    pub certificates: Vec<CertificateAsset>,
+    pub keys: Vec<KeyAsset>,
+    pub libraries: Vec<LibraryAsset>,
+    pub issues: Vec<ScanIssue>,
+}
+
+impl FileOutput {
+    fn extend(&mut self, o: FileOutput) {
+        self.findings.extend(o.findings);
+        self.certificates.extend(o.certificates);
+        self.keys.extend(o.keys);
+        self.libraries.extend(o.libraries);
+        self.issues.extend(o.issues);
+    }
+}
+
+/// Context handed to per-file scanners.
+pub struct FileCtx<'a> {
+    /// Display path (relative to the scan root).
+    pub path: &'a str,
+    pub file_name: &'a str,
+    pub bytes: &'a [u8],
+    /// UTF-8 text (lossy) unless the file is binary.
+    pub text: Option<&'a str>,
+    pub lang: Lang,
+}
+
+fn scan_file(
+    rules: &RuleSet,
+    opts: &ScanOptions,
+    ctx: &FileCtx<'_>,
+    detected: Option<lang::Language>,
+) -> FileOutput {
+    let mut out = FileOutput::default();
+    if opts.scanners.source
+        && let (Some(text), Some(l)) = (ctx.text, detected)
+    {
+        let r = source::scan_text(rules, l, ctx.path, text, ctx.lang);
+        out.findings.extend(r.findings);
+    }
+    out
+}
+
+/// Runs the static scanners over all targets.
+pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
+    let started = time::OffsetDateTime::now_utc();
+    let t0 = Instant::now();
+    let rules = RuleSet::load(&opts.extra_rules)?;
+    let mut report = ScanReport::new();
+    let skipped = AtomicUsize::new(0);
+    let scanned = AtomicUsize::new(0);
+    let bytes = AtomicU64::new(0);
+    let multi = opts.targets.len() > 1;
+    for target in &opts.targets {
+        if !target.exists() {
+            report.issues.push(ScanIssue {
+                target: target.display().to_string(),
+                message: "path does not exist".into(),
+            });
+            continue;
+        }
+        let entries = walker::walk(target, &opts.walk)?;
+        let outputs: Vec<FileOutput> = entries
+            .par_iter()
+            .map(|e| {
+                let display = if multi {
+                    format!(
+                        "{}/{}",
+                        target.display().to_string().trim_end_matches('/'),
+                        e.rel
+                    )
+                } else {
+                    e.rel.clone()
+                };
+                let data = match std::fs::read(&e.path) {
+                    Ok(d) => d,
+                    Err(err) => {
+                        skipped.fetch_add(1, Ordering::Relaxed);
+                        return FileOutput {
+                            issues: vec![ScanIssue {
+                                target: display,
+                                message: err.to_string(),
+                            }],
+                            ..Default::default()
+                        };
+                    }
+                };
+                let binary = walker::looks_binary(&data);
+                let text = (!binary).then(|| String::from_utf8_lossy(&data));
+                let detected = lang::detect(&e.path);
+                let file_name = e
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let ctx = FileCtx {
+                    path: &display,
+                    file_name: &file_name,
+                    bytes: &data,
+                    text: text.as_deref(),
+                    lang: opts.lang,
+                };
+                let out = scan_file(&rules, opts, &ctx, detected);
+                scanned.fetch_add(1, Ordering::Relaxed);
+                bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
+                out
+            })
+            .collect();
+        let mut all = FileOutput::default();
+        for o in outputs {
+            all.extend(o);
+        }
+        report.findings.extend(all.findings);
+        report.certificates.extend(all.certificates);
+        report.keys.extend(all.keys);
+        report.libraries.extend(all.libraries);
+        report.issues.extend(all.issues);
+        report.scan.targets.push(target.display().to_string());
+    }
+    finding::assign_ids(&mut report.findings);
+    let fmt = time::format_description::well_known::Rfc3339;
+    report.scan.started_at = started.format(&fmt).unwrap_or_default();
+    report.scan.finished_at = time::OffsetDateTime::now_utc()
+        .format(&fmt)
+        .unwrap_or_default();
+    report.scan.duration_ms = t0.elapsed().as_millis() as u64;
+    report.scan.files_scanned = scanned.into_inner();
+    report.scan.files_skipped = skipped.into_inner();
+    report.scan.bytes_scanned = bytes.into_inner();
+    report.scan.scanners = opts.scanners.names();
+    Ok(report)
+}

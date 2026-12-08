@@ -1,0 +1,522 @@
+//! Command-line interface.
+
+use crate::config::{self, Config};
+use crate::i18n::{Lang, t, tf};
+use crate::kb::{kb, landscape, profiles};
+use crate::model::{ScanReport, Severity};
+use crate::report::{self, Format};
+use crate::risk::{self, Engine, Mosca};
+use crate::scan::{self, Scanners, walker::WalkOptions};
+use anyhow::{Context, Result, bail};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::io::Write;
+use std::path::PathBuf;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "pqtools",
+    version,
+    about = "Post-quantum cryptography migration toolkit: inventory, risk, CBOM and migration plan",
+    long_about = None,
+    after_help = "Examples:\n  pqtools scan .\n  pqtools scan . -o report.html -o cbom.cdx.json --profile cnsa2\n  pqtools scan . --format sarif -o pqtools.sarif --fail-on high\n  pqtools news --lang tr"
+)]
+pub struct Cli {
+    /// Interface language (en, tr). Default: $PQTOOLS_LANG / $LANG.
+    #[arg(long, global = true, value_name = "LANG")]
+    pub lang: Option<String>,
+    /// Colored output.
+    #[arg(long, global = true, value_enum, default_value_t = ColorChoice::Auto)]
+    pub color: ColorChoice,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ColorChoice {
+    Auto,
+    Always,
+    Never,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Command {
+    /// Scan source code, certificates, keys, configuration, IaC and dependencies.
+    Scan(ScanArgs),
+    /// Re-render a saved JSON report in another format.
+    Report(ReportArgs),
+    /// Create a .pqtools.toml configuration file.
+    Init {
+        /// Directory to create the file in.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Show the latest post-quantum cryptography developments (December 2026 and earlier).
+    News {
+        /// Number of events to show.
+        #[arg(short = 'n', long, default_value_t = 10)]
+        limit: usize,
+    },
+    /// List compliance profiles and their deadlines.
+    Profiles {
+        /// Show one profile in detail.
+        id: Option<String>,
+    },
+    /// List known algorithms and their quantum status.
+    Algorithms {
+        /// Filter by status (broken, vulnerable, weak, hybrid, safe).
+        #[arg(long)]
+        status: Option<String>,
+    },
+    /// List detection rules.
+    Rules {
+        /// Filter by language.
+        #[arg(long)]
+        language: Option<String>,
+        /// Extra rule packs to load and validate.
+        #[arg(long, value_name = "PATH")]
+        rules: Vec<PathBuf>,
+    },
+    /// Evaluate Mosca's theorem: is data with this shelf life at risk?
+    Mosca {
+        /// Years the data must stay confidential (x).
+        #[arg(long, default_value_t = 5)]
+        shelf_life: u16,
+        /// Years needed to migrate (y).
+        #[arg(long, default_value_t = 3)]
+        migration: u16,
+        /// Year a cryptographically relevant quantum computer is assumed (z).
+        #[arg(long, default_value_t = 2033)]
+        crqc_year: u16,
+    },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct OutputArgs {
+    /// Output format for stdout and for output files without a known extension.
+    #[arg(short, long, value_name = "FORMAT")]
+    pub format: Option<String>,
+    /// Output file(s); the format is inferred from the extension (.json, .cdx.json, .sarif, .html, .md, .csv).
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Vec<PathBuf>,
+    /// Compliance profile (nist, cnsa2, eu, us-federal, uk, au, ca, tr).
+    #[arg(long)]
+    pub profile: Option<String>,
+    /// Exit with code 1 when an active finding reaches this severity (critical, high, medium, low, never).
+    #[arg(long, value_name = "SEVERITY")]
+    pub fail_on: Option<String>,
+    /// Only print the summary line.
+    #[arg(short, long)]
+    pub quiet: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ScanArgs {
+    /// Files or directories to scan.
+    #[arg(default_value = ".")]
+    pub paths: Vec<PathBuf>,
+    #[command(flatten)]
+    pub out: OutputArgs,
+    /// Configuration file (default: discover .pqtools.toml).
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+    /// Ignore .pqtools.toml.
+    #[arg(long)]
+    pub no_config: bool,
+    /// Additional rule pack file or directory.
+    #[arg(long, value_name = "PATH")]
+    pub rules: Vec<PathBuf>,
+    /// Glob pattern to exclude (repeatable).
+    #[arg(long, value_name = "GLOB")]
+    pub exclude: Vec<String>,
+    /// Also scan vendored and build directories (node_modules, vendor, target ...).
+    #[arg(long)]
+    pub include_vendored: bool,
+    /// Scanners to run (source, keys, config, deps). Default: all.
+    #[arg(long, value_delimiter = ',')]
+    pub scanners: Vec<String>,
+    /// Maximum file size in MiB.
+    #[arg(long, value_name = "MIB")]
+    pub max_file_size: Option<u64>,
+    /// Assumed CRQC year for Mosca's theorem.
+    #[arg(long)]
+    pub crqc_year: Option<u16>,
+}
+
+#[derive(Args, Debug)]
+pub struct ReportArgs {
+    /// JSON report produced by `pqtools scan -o report.json`.
+    pub input: PathBuf,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
+fn resolve_lang(cli: &Cli) -> Result<Lang> {
+    match &cli.lang {
+        Some(l) => l.parse().map_err(|e: String| anyhow::anyhow!(e)),
+        None => Ok(Lang::from_env()),
+    }
+}
+
+/// Entry point; returns the process exit code.
+pub fn run(cli: Cli) -> Result<i32> {
+    let lang = resolve_lang(&cli)?;
+    let color = report::console::color_enabled(match cli.color {
+        ColorChoice::Auto => None,
+        ColorChoice::Always => Some(true),
+        ColorChoice::Never => Some(false),
+    });
+    match cli.command {
+        Command::Scan(a) => cmd_scan(a, lang, color),
+        Command::Report(a) => cmd_report(a, lang, color),
+        Command::Init { dir, force } => {
+            let p = dir.join(config::FILE_NAME);
+            if p.exists() && !force {
+                eprintln!(
+                    "{}",
+                    tf(
+                        lang,
+                        "cli.init_exists",
+                        &[("path", &p.display().to_string())]
+                    )
+                );
+                return Ok(2);
+            }
+            std::fs::write(&p, config::TEMPLATE)?;
+            println!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.init_written",
+                    &[("path", &p.display().to_string())]
+                )
+            );
+            Ok(0)
+        }
+        Command::News { limit } => {
+            cmd_news(limit, lang, color);
+            Ok(0)
+        }
+        Command::Profiles { id } => cmd_profiles(id.as_deref(), lang),
+        Command::Algorithms { status } => cmd_algorithms(status.as_deref(), lang),
+        Command::Rules { language, rules } => cmd_rules(language.as_deref(), &rules),
+        Command::Mosca {
+            shelf_life,
+            migration,
+            crqc_year,
+        } => {
+            let m = Mosca::new(shelf_life, migration, crqc_year, risk::today());
+            let verdict = match (m.exposed(), lang) {
+                (true, Lang::Tr) => format!("RİSKTE — {} yıl açık (x + y > z)", m.margin()),
+                (true, Lang::En) => {
+                    format!("AT RISK — exposed by {} year(s) (x + y > z)", m.margin())
+                }
+                (false, Lang::Tr) => format!("Güvenli marj: {} yıl (x + y ≤ z)", -m.margin()),
+                (false, Lang::En) => {
+                    format!("Within margin by {} year(s) (x + y ≤ z)", -m.margin())
+                }
+            };
+            println!(
+                "x (shelf life) = {shelf_life}, y (migration) = {migration}, z (years to CRQC {crqc_year}) = {}",
+                m.years_to_crqc
+            );
+            println!("{verdict}");
+            Ok(if m.exposed() { 1 } else { 0 })
+        }
+    }
+}
+
+fn load_config(a: &ScanArgs, lang: Lang, quiet: bool) -> Result<Config> {
+    if a.no_config {
+        return Ok(Config::default());
+    }
+    let path = match &a.config {
+        Some(p) => Some(p.clone()),
+        None => a.paths.first().and_then(|p| Config::discover(p)),
+    };
+    match path {
+        Some(p) => {
+            if !quiet {
+                eprintln!(
+                    "{}",
+                    tf(
+                        lang,
+                        "cli.config_loaded",
+                        &[("path", &p.display().to_string())]
+                    )
+                );
+            }
+            Config::load(&p)
+        }
+        None => Ok(Config::default()),
+    }
+}
+
+fn parse_fail_on(s: Option<&str>) -> Result<Option<Severity>> {
+    match s.map(|s| s.trim().to_ascii_lowercase()) {
+        None => Ok(None),
+        Some(s) if s == "never" || s == "none" => Ok(None),
+        Some(s) => s
+            .parse::<Severity>()
+            .map(Some)
+            .map_err(|e| anyhow::anyhow!(e)),
+    }
+}
+
+fn cmd_scan(a: ScanArgs, lang: Lang, color: bool) -> Result<i32> {
+    let mut cfg = load_config(&a, lang, a.out.quiet)?;
+    if let Some(p) = &a.out.profile {
+        cfg.risk.profile = p.clone();
+    }
+    if let Some(y) = a.crqc_year {
+        cfg.risk.crqc_year = y;
+    }
+    if a.out.fail_on.is_some() {
+        cfg.policy.fail_on = a.out.fail_on.clone();
+    }
+    let engine = Engine::new(cfg.clone(), lang)?;
+    let mut walk = WalkOptions {
+        include_vendored: a.include_vendored || cfg.scan.include_vendored,
+        max_file_size: a.max_file_size.unwrap_or(cfg.scan.max_file_size_mb) * 1024 * 1024,
+        ..Default::default()
+    };
+    walk.exclude = cfg.scan.exclude.clone();
+    walk.exclude.extend(a.exclude.iter().cloned());
+    let mut extra_rules = cfg.scan.rules.clone();
+    extra_rules.extend(a.rules.iter().cloned());
+    let scanners = if a.scanners.is_empty() {
+        &cfg.scan.scanners
+    } else {
+        &a.scanners
+    };
+    let opts = scan::ScanOptions {
+        targets: a.paths.clone(),
+        walk,
+        extra_rules,
+        scanners: Scanners::from_names(scanners)?,
+        lang,
+    };
+    let mut report = scan::run(&opts)?;
+    engine.assess(&mut report);
+    finish(report, &a.out, cfg.policy.fail_on.as_deref(), lang, color)
+}
+
+fn cmd_report(a: ReportArgs, lang: Lang, color: bool) -> Result<i32> {
+    let mut report = report::load_json(&a.input)?;
+    let mut cfg = Config::default();
+    cfg.risk.profile = a
+        .out
+        .profile
+        .clone()
+        .unwrap_or_else(|| report.scan.profile.clone());
+    if cfg.risk.profile.is_empty() {
+        cfg.risk.profile = "nist".into();
+    }
+    let engine = Engine::new(cfg, lang)?;
+    engine.assess(&mut report);
+    let fail_on = a.out.fail_on.clone();
+    finish(report, &a.out, fail_on.as_deref(), lang, color)
+}
+
+/// Writes outputs and evaluates `--fail-on`.
+pub fn finish(
+    report: ScanReport,
+    out: &OutputArgs,
+    fail_on: Option<&str>,
+    lang: Lang,
+    color: bool,
+) -> Result<i32> {
+    let stdout_format = match &out.format {
+        Some(f) => Format::parse(f)?,
+        None => Format::Console,
+    };
+    for path in &out.output {
+        let fmt = Format::from_path(path).unwrap_or(stdout_format);
+        let body = report::render(&report, fmt, lang, false)?;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating {}", parent.display()))?;
+        }
+        std::fs::write(path, body).with_context(|| format!("writing {}", path.display()))?;
+        if !out.quiet {
+            eprintln!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.written",
+                    &[("path", &path.display().to_string())]
+                )
+            );
+        }
+    }
+    let print_stdout = out.output.is_empty() || out.format.is_some();
+    let mut so = std::io::stdout().lock();
+    if out.quiet {
+        let s = &report.summary;
+        writeln!(
+            so,
+            "{}: {}/100 ({}) · {}: {}",
+            t(lang, "report.readiness"),
+            s.readiness_score,
+            s.grade,
+            t(lang, "report.findings"),
+            s.total_findings - s.suppressed
+        )?;
+    } else if print_stdout {
+        let body = report::render(
+            &report,
+            stdout_format,
+            lang,
+            color && stdout_format == Format::Console,
+        )?;
+        so.write_all(body.as_bytes())?;
+    }
+    drop(so);
+    if let Some(level) = parse_fail_on(fail_on)? {
+        let n = report
+            .active_findings()
+            .filter(|f| f.status.needs_action() && f.severity >= level)
+            .count();
+        if n > 0 {
+            eprintln!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.fail",
+                    &[("n", &n.to_string()), ("level", level.as_str())]
+                )
+            );
+            return Ok(1);
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_news(limit: usize, lang: Lang, color: bool) {
+    let st = report::console::Style::new(color);
+    println!("{}\n", st.bold(&t(lang, "report.landscape")));
+    for e in landscape::events().iter().take(limit) {
+        println!("{}  {}", st.bold(&e.date), st.bold(e.title.get(lang)));
+        println!("            {}", e.body.get(lang));
+        let impact = e.impact.get(lang);
+        if !impact.is_empty() {
+            println!("            → {impact}");
+        }
+        println!("            {}\n", st.dim(&e.source));
+    }
+}
+
+fn cmd_profiles(id: Option<&str>, lang: Lang) -> Result<i32> {
+    match id {
+        None => {
+            println!(
+                "{:<12} {:<34} {:<12} {:<12} {:<12}",
+                "id", "name", "kex", "signatures", "final"
+            );
+            for p in profiles::PROFILES {
+                println!(
+                    "{:<12} {:<34} {:<12} {:<12} {:<12}",
+                    p.id, p.name, p.kex_deadline, p.signature_deadline, p.final_deadline
+                );
+            }
+        }
+        Some(id) => {
+            let Some(p) = profiles::get(id) else {
+                bail!(
+                    "unknown profile '{id}' (available: {})",
+                    profiles::ids().join(", ")
+                );
+            };
+            println!("{} ({}) — {}", p.name, p.id, p.region);
+            println!(
+                "  key exchange: {}  signatures: {}  final: {}",
+                p.kex_deadline, p.signature_deadline, p.final_deadline
+            );
+            println!(
+                "  minimums: AES-{}, SHA-{}, ML-KEM-{}, ML-DSA-{}",
+                p.min_aes_bits, p.min_hash_bits, p.min_mlkem, p.min_mldsa
+            );
+            for m in p.milestones {
+                println!(
+                    "  {}  {}",
+                    m.date,
+                    if lang == Lang::Tr { m.tr } else { m.en }
+                );
+            }
+            println!("  {}", p.note(lang));
+            for r in p.references {
+                println!("  {r}");
+            }
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_algorithms(status: Option<&str>, lang: Lang) -> Result<i32> {
+    let filter = status
+        .map(|s| s.parse::<crate::model::QuantumStatus>())
+        .transpose()
+        .map_err(|e| anyhow::anyhow!(e))?;
+    for a in &kb().algorithms {
+        if filter.is_some_and(|f| f != a.status) {
+            continue;
+        }
+        println!(
+            "{:<22} {:<11} {:<28} {}",
+            a.id,
+            a.status.as_str(),
+            a.name,
+            a.replacement
+        );
+        let _ = lang;
+    }
+    Ok(0)
+}
+
+fn cmd_rules(language: Option<&str>, extra: &[PathBuf]) -> Result<i32> {
+    let rs = scan::rules::RuleSet::load(extra)?;
+    let lang_filter = language
+        .map(|l| {
+            scan::lang::Language::from_name(l).with_context(|| format!("unknown language '{l}'"))
+        })
+        .transpose()?;
+    let mut n = 0;
+    for r in &rs.rules {
+        if lang_filter.is_some_and(|l| !r.languages.contains(&l)) {
+            continue;
+        }
+        n += 1;
+        println!(
+            "{:<44} {:<12} {:<16} {}",
+            r.id,
+            r.pack,
+            r.operation.as_str(),
+            r.algorithm
+        );
+    }
+    eprintln!("{n} rules");
+    Ok(0)
+}
+
+/// Used by tests and the binary.
+pub fn main_with_args<I, T>(args: I) -> i32
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let cli = match Cli::try_parse_from(args) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = e.print();
+            return if e.use_stderr() { 2 } else { 0 };
+        }
+    };
+    match run(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            2
+        }
+    }
+}

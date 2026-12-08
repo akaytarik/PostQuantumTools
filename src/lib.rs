@@ -4,7 +4,11 @@
 //! configuration, infrastructure-as-code, dependencies and live endpoints,
 //! assess the risk against regulatory timelines and plan the migration.
 
+pub mod cli;
+pub mod config;
 pub mod i18n;
 pub mod kb;
 pub mod model;
+pub mod report;
+pub mod risk;
 pub mod scan;

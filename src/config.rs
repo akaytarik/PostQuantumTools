@@ -1,0 +1,178 @@
+//! `.pqtools.toml` project configuration.
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const FILE_NAME: &str = ".pqtools.toml";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub scan: ScanConfig,
+    pub risk: RiskConfig,
+    pub policy: PolicyConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScanConfig {
+    /// Extra glob patterns to skip.
+    pub exclude: Vec<String>,
+    /// Scan vendored / build directories too.
+    pub include_vendored: bool,
+    /// Maximum file size in MiB.
+    pub max_file_size_mb: u64,
+    /// Additional rule pack files or directories.
+    pub rules: Vec<PathBuf>,
+    /// Scanners to run (default: all static scanners).
+    pub scanners: Vec<String>,
+}
+
+impl Default for ScanConfig {
+    fn default() -> Self {
+        ScanConfig {
+            exclude: Vec::new(),
+            include_vendored: false,
+            max_file_size_mb: 5,
+            rules: Vec::new(),
+            scanners: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RiskConfig {
+    /// Compliance profile id (`nist`, `cnsa2`, `eu`, ...).
+    pub profile: String,
+    /// Assumed year a cryptographically relevant quantum computer (CRQC) exists.
+    pub crqc_year: u16,
+    /// Expected years needed to migrate (Mosca's "y").
+    pub migration_years: u16,
+    /// Default confidentiality shelf life of data in years (Mosca's "x").
+    pub shelf_life: u16,
+    /// Per-path data classification.
+    pub assets: Vec<AssetClass>,
+}
+
+impl Default for RiskConfig {
+    fn default() -> Self {
+        RiskConfig {
+            profile: "nist".into(),
+            crqc_year: 2033,
+            migration_years: 3,
+            shelf_life: 5,
+            assets: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetClass {
+    pub name: String,
+    /// Glob matched against finding paths or endpoints.
+    pub path: String,
+    #[serde(default)]
+    pub shelf_life: Option<u16>,
+    /// `low`, `medium`, `high`, `critical`: shifts the score.
+    #[serde(default)]
+    pub criticality: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PolicyConfig {
+    /// Exit non-zero when an active finding reaches this severity.
+    pub fail_on: Option<String>,
+    pub ignore: Vec<IgnoreRule>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IgnoreRule {
+    /// Rule id or prefix (`py.hashlib` matches `py.hashlib.weak`).
+    pub rule: Option<String>,
+    /// Glob on the finding path.
+    pub path: Option<String>,
+    /// Algorithm id (`sha1`, `rsa`).
+    pub algorithm: Option<String>,
+    pub reason: Option<String>,
+    /// Expiry date (YYYY-MM-DD) after which the exception no longer applies.
+    pub until: Option<String>,
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Config> {
+        let src =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        toml::from_str(&src).with_context(|| format!("invalid {}", path.display()))
+    }
+
+    /// Finds `.pqtools.toml` in `start` or its parents.
+    pub fn discover(start: &Path) -> Option<PathBuf> {
+        let start = if start.is_file() {
+            start.parent()?
+        } else {
+            start
+        };
+        let mut dir = std::fs::canonicalize(start).ok()?;
+        loop {
+            let cand = dir.join(FILE_NAME);
+            if cand.is_file() {
+                return Some(cand);
+            }
+            if !dir.pop() {
+                return None;
+            }
+        }
+    }
+}
+
+/// Template written by `pqtools init`.
+pub const TEMPLATE: &str = r#"# pqtools configuration — https://github.com/akaytarik/PostQuantumTools
+
+[scan]
+# exclude = ["docs/**", "**/*.generated.*"]
+# include_vendored = false
+# max_file_size_mb = 5
+# rules = ["./pqtools-rules"]   # extra rule packs
+
+[risk]
+# Compliance profile: nist, cnsa2, eu, us-federal, uk, au, ca, tr
+profile = "nist"
+# Mosca's theorem: data is at risk when  shelf_life + migration_years > crqc_year - this year
+crqc_year = 2033
+migration_years = 3
+shelf_life = 5
+
+# Classify data by path to raise or lower risk
+# [[risk.assets]]
+# name = "Payments"
+# path = "services/payments/**"
+# shelf_life = 10
+# criticality = "critical"
+
+[policy]
+# Fail CI when a finding reaches this severity: critical, high, medium, low
+# fail_on = "high"
+
+# [[policy.ignore]]
+# rule = "py.hashlib.weak"
+# path = "tests/**"
+# reason = "non-security checksum in tests"
+# until = "2027-06-30"
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_parses() {
+        let c: Config = toml::from_str(TEMPLATE).unwrap();
+        assert_eq!(c.risk.profile, "nist");
+        assert_eq!(c.scan.max_file_size_mb, 5);
+    }
+}

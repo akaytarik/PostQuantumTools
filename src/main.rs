@@ -1,3 +1,3 @@
 fn main() {
-    println!("pqtools {}", env!("CARGO_PKG_VERSION"));
+    std::process::exit(pqtools::cli::main_with_args(std::env::args_os()));
 }

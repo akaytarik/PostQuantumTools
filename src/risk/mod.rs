@@ -1,0 +1,607 @@
+//! Risk engine: scores findings, applies compliance profiles, Mosca's theorem and
+//! policy, and computes the post-quantum readiness summary.
+
+use crate::config::{Config, IgnoreRule};
+use crate::i18n::Lang;
+use crate::kb::profiles::{self, Profile};
+use crate::model::{
+    Category, Confidence, Dimension, Finding, Operation, Primitive, QuantumStatus, ScanReport,
+    Severity, Summary,
+};
+use globset::{Glob, GlobMatcher};
+use std::collections::BTreeMap;
+use time::Date;
+use time::macros::format_description;
+
+/// Today's date (overridable with `PQTOOLS_TODAY=YYYY-MM-DD` for reproducible reports).
+pub fn today() -> Date {
+    std::env::var("PQTOOLS_TODAY")
+        .ok()
+        .and_then(|s| parse_date(&s))
+        .unwrap_or_else(|| time::OffsetDateTime::now_utc().date())
+}
+
+pub fn parse_date(s: &str) -> Option<Date> {
+    Date::parse(s.trim(), format_description!("[year]-[month]-[day]")).ok()
+}
+
+pub fn fmt_date(d: Date) -> String {
+    d.format(format_description!("[year]-[month]-[day]"))
+        .unwrap_or_default()
+}
+
+/// Mosca's inequality: data encrypted today is at risk if `x + y > z`
+/// (shelf life + migration time > years until a CRQC exists).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mosca {
+    pub shelf_life: u16,
+    pub migration_years: u16,
+    pub years_to_crqc: i32,
+}
+
+impl Mosca {
+    pub fn new(shelf_life: u16, migration_years: u16, crqc_year: u16, today: Date) -> Self {
+        Mosca {
+            shelf_life,
+            migration_years,
+            years_to_crqc: crqc_year as i32 - today.year(),
+        }
+    }
+
+    pub fn exposed(&self) -> bool {
+        (self.shelf_life as i32 + self.migration_years as i32) > self.years_to_crqc
+    }
+
+    /// Years of exposure (positive = at risk).
+    pub fn margin(&self) -> i32 {
+        self.shelf_life as i32 + self.migration_years as i32 - self.years_to_crqc
+    }
+}
+
+struct AssetMatcher {
+    name: String,
+    glob: GlobMatcher,
+    shelf_life: Option<u16>,
+    criticality: i32,
+}
+
+struct IgnoreMatcher {
+    rule: Option<String>,
+    path: Option<GlobMatcher>,
+    algorithm: Option<String>,
+    reason: String,
+    active: bool,
+}
+
+/// Configured risk engine.
+pub struct Engine {
+    pub profile: &'static Profile,
+    pub config: Config,
+    pub today: Date,
+    pub lang: Lang,
+    assets: Vec<AssetMatcher>,
+    ignores: Vec<IgnoreMatcher>,
+}
+
+fn criticality_shift(c: Option<&str>) -> i32 {
+    match c.map(|s| s.to_ascii_lowercase()) {
+        Some(s) if s == "critical" => 12,
+        Some(s) if s == "high" => 6,
+        Some(s) if s == "low" => -10,
+        _ => 0,
+    }
+}
+
+impl Engine {
+    pub fn new(config: Config, lang: Lang) -> anyhow::Result<Self> {
+        let profile = profiles::get(&config.risk.profile).ok_or_else(|| {
+            anyhow::anyhow!(
+                "unknown profile '{}' (available: {})",
+                config.risk.profile,
+                profiles::ids().join(", ")
+            )
+        })?;
+        let today = today();
+        let mut assets = Vec::new();
+        for a in &config.risk.assets {
+            assets.push(AssetMatcher {
+                name: a.name.clone(),
+                glob: Glob::new(&a.path)?.compile_matcher(),
+                shelf_life: a.shelf_life,
+                criticality: criticality_shift(a.criticality.as_deref()),
+            });
+        }
+        let mut ignores = Vec::new();
+        for IgnoreRule {
+            rule,
+            path,
+            algorithm,
+            reason,
+            until,
+        } in &config.policy.ignore
+        {
+            let active = match until.as_deref().map(parse_date) {
+                Some(Some(d)) => today <= d,
+                Some(None) => anyhow::bail!("invalid `until` date in policy.ignore"),
+                None => true,
+            };
+            ignores.push(IgnoreMatcher {
+                rule: rule.clone(),
+                path: path
+                    .as_deref()
+                    .map(|p| Glob::new(p).map(|g| g.compile_matcher()))
+                    .transpose()?,
+                algorithm: algorithm.clone(),
+                reason: reason.clone().unwrap_or_else(|| "policy".into()),
+                active,
+            });
+        }
+        Ok(Engine {
+            profile,
+            config,
+            today,
+            lang,
+            assets,
+            ignores,
+        })
+    }
+
+    fn asset_for(&self, f: &Finding) -> Option<&AssetMatcher> {
+        let key = f
+            .location
+            .path
+            .as_deref()
+            .or(f.location.endpoint.as_deref())?;
+        self.assets.iter().find(|a| a.glob.is_match(key))
+    }
+
+    /// Profile-specific strength requirements (e.g. CNSA 2.0 requires AES-256, ML-KEM-1024).
+    fn profile_status(&self, f: &Finding) -> Option<(QuantumStatus, String)> {
+        let p = self.profile;
+        let param_num = || {
+            f.algorithm.param.as_deref().and_then(|s| {
+                s.chars()
+                    .filter(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse::<u32>()
+                    .ok()
+            })
+        };
+        let (status, need) = match f.algorithm.id.as_str() {
+            "aes" => match f.algorithm.bits {
+                Some(b) if b < p.min_aes_bits => {
+                    (QuantumStatus::Weak, format!("AES-{}", p.min_aes_bits))
+                }
+                _ => return None,
+            },
+            "sha2" | "sha3" => match f.algorithm.bits.or_else(param_num) {
+                Some(b) if b < p.min_hash_bits && b >= 224 => {
+                    (QuantumStatus::Weak, format!("SHA-{}", p.min_hash_bits))
+                }
+                _ => return None,
+            },
+            "ml-kem" => match param_num() {
+                Some(n) if n < p.min_mlkem => {
+                    (QuantumStatus::Weak, format!("ML-KEM-{}", p.min_mlkem))
+                }
+                _ => return None,
+            },
+            "ml-dsa" => match param_num() {
+                Some(n) if n < p.min_mldsa => {
+                    (QuantumStatus::Weak, format!("ML-DSA-{}", p.min_mldsa))
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        Some((status, need))
+    }
+
+    fn deadline(&self, f: &Finding) -> Option<String> {
+        if !f.status.needs_action() {
+            return None;
+        }
+        if f.status == QuantumStatus::Broken {
+            return Some(fmt_date(self.today));
+        }
+        let p = self.profile;
+        Some(
+            if f.primitive.is_key_establishment() || f.hndl {
+                p.kex_deadline
+            } else if f.primitive == Primitive::Signature {
+                p.signature_deadline
+            } else {
+                p.final_deadline
+            }
+            .to_string(),
+        )
+    }
+
+    /// Risk score 0-100 for one finding.
+    pub fn score(&self, f: &Finding, mosca: Option<Mosca>, asset_shift: i32) -> u8 {
+        let base: i32 = match f.status {
+            QuantumStatus::Broken => match f.primitive {
+                Primitive::Hash
+                | Primitive::BlockCipher
+                | Primitive::StreamCipher
+                | Primitive::Mac => 58,
+                Primitive::Protocol => 70,
+                _ => 88,
+            },
+            QuantumStatus::Vulnerable => {
+                if f.hndl {
+                    70
+                } else if f.primitive == Primitive::Signature {
+                    50
+                } else {
+                    58
+                }
+            }
+            QuantumStatus::Weak => 25,
+            QuantumStatus::Unknown => 15,
+            QuantumStatus::Hybrid | QuantumStatus::Safe => return 0,
+        };
+        let mut s = base;
+        match f.category {
+            Category::Network => s += 12,
+            Category::Config | Category::Infrastructure => s += 6,
+            Category::Dependency => s -= 30,
+            _ => {}
+        }
+        if f.context.get("ca").is_some_and(|v| v == "true") {
+            s += 10;
+        }
+        if f.context
+            .get("expires_after_deadline")
+            .is_some_and(|v| v == "true")
+        {
+            s += 8;
+        }
+        if f.context.get("test").is_some_and(|v| v == "true") {
+            s -= 25;
+        }
+        match f.confidence {
+            Confidence::Low => s -= 15,
+            Confidence::Medium => s -= 5,
+            Confidence::High => {}
+        }
+        if f.hndl && mosca.is_some_and(|m| m.exposed()) {
+            s += 8;
+        }
+        if f.status == QuantumStatus::Vulnerable && f.operation == Operation::Dependency {
+            s -= 5;
+        }
+        s += asset_shift;
+        s.clamp(1, 100) as u8
+    }
+
+    fn ignored(&self, f: &Finding) -> Option<String> {
+        for ig in self.ignores.iter().filter(|i| i.active) {
+            if let Some(r) = &ig.rule
+                && !(f.rule_id == *r
+                    || f.rule_id.starts_with(&format!("{r}."))
+                    || f.rule_id.starts_with(&format!("{r}#")))
+            {
+                continue;
+            }
+            if let Some(g) = &ig.path {
+                let key = f
+                    .location
+                    .path
+                    .as_deref()
+                    .or(f.location.endpoint.as_deref())
+                    .unwrap_or("");
+                if !g.is_match(key) {
+                    continue;
+                }
+            }
+            if let Some(a) = &ig.algorithm
+                && !a.eq_ignore_ascii_case(&f.algorithm.id)
+            {
+                continue;
+            }
+            if ig.rule.is_none() && ig.path.is_none() && ig.algorithm.is_none() {
+                continue;
+            }
+            return Some(format!("policy: {}", ig.reason));
+        }
+        None
+    }
+
+    /// Scores, annotates and summarises a report in place.
+    pub fn assess(&self, report: &mut ScanReport) {
+        let r = &self.config.risk;
+        for f in report.findings.iter_mut() {
+            if let Some((st, need)) = self.profile_status(f) {
+                f.status = st;
+                f.context.insert("profile_requires".into(), need);
+            }
+            let asset = self.asset_for(f);
+            let shelf = asset.and_then(|a| a.shelf_life).unwrap_or(r.shelf_life);
+            let mosca = Mosca::new(shelf, r.migration_years, r.crqc_year, self.today);
+            if let Some(a) = asset {
+                f.context.insert("asset_class".into(), a.name.clone());
+            }
+            if f.hndl {
+                f.context
+                    .insert("mosca_margin_years".into(), mosca.margin().to_string());
+            }
+            f.score = self.score(f, Some(mosca), asset.map(|a| a.criticality).unwrap_or(0));
+            f.severity = if f.status.needs_action() {
+                Severity::from_score(f.score)
+            } else {
+                Severity::Info
+            };
+            f.deadline = self.deadline(f);
+            if f.suppressed.is_none() {
+                f.suppressed = self.ignored(f);
+            }
+        }
+        report.findings.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| a.location.display().cmp(&b.location.display()))
+                .then_with(|| a.rule_id.cmp(&b.rule_id))
+        });
+        report.scan.profile = self.profile.id.to_string();
+        report.scan.lang = self.lang.code().to_string();
+        report.summary = summarize(report, self);
+    }
+
+    /// Highest active severity, for `--fail-on`.
+    pub fn max_severity(report: &ScanReport) -> Option<Severity> {
+        report
+            .active_findings()
+            .filter(|f| f.status.needs_action())
+            .map(|f| f.severity)
+            .max()
+    }
+}
+
+pub const DIMENSIONS: &[(&str, u8)] = &[
+    ("key-exchange", 35),
+    ("signatures", 20),
+    ("hygiene", 20),
+    ("symmetric", 10),
+    ("network", 15),
+];
+
+fn dimension_of(f: &Finding) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if f.category == Category::Network {
+        v.push("network");
+    }
+    match f.primitive {
+        p if p.is_key_establishment() => v.push("key-exchange"),
+        Primitive::Signature => v.push("signatures"),
+        Primitive::BlockCipher
+        | Primitive::StreamCipher
+        | Primitive::Ae
+        | Primitive::Mac
+        | Primitive::Hash
+        | Primitive::Kdf => v.push("symmetric"),
+        Primitive::Unknown if f.status != QuantumStatus::Broken => v.push("key-exchange"),
+        _ => {}
+    }
+    v.push("hygiene");
+    v
+}
+
+fn is_ready(dim: &str, f: &Finding) -> bool {
+    match dim {
+        "hygiene" => f.status != QuantumStatus::Broken,
+        _ => !f.status.needs_action(),
+    }
+}
+
+fn grade(score: u8) -> &'static str {
+    match score {
+        85.. => "A",
+        70..=84 => "B",
+        55..=69 => "C",
+        40..=54 => "D",
+        25..=39 => "E",
+        _ => "F",
+    }
+}
+
+/// Computes the summary block.
+pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
+    let mut s = Summary {
+        total_findings: report.findings.len(),
+        ..Default::default()
+    };
+    s.suppressed = report.findings.iter().filter(|f| f.is_suppressed()).count();
+    let mut dims: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    let mut next_deadline: Option<String> = None;
+    for f in report.active_findings() {
+        *s.by_severity.entry(f.severity.as_str().into()).or_default() += 1;
+        *s.by_status.entry(f.status.as_str().into()).or_default() += 1;
+        *s.by_category.entry(f.category.as_str().into()).or_default() += 1;
+        if f.status.needs_action() {
+            *s.by_algorithm.entry(f.algorithm.name.clone()).or_default() += 1;
+            if let Some(d) = &f.deadline
+                && next_deadline.as_ref().is_none_or(|n| d < n)
+            {
+                next_deadline = Some(d.clone());
+            }
+        }
+        if f.hndl {
+            s.hndl_exposed += 1;
+        }
+        // Test code and low-confidence matches weigh less.
+        let mut w = 1.0;
+        if f.context.get("test").is_some_and(|v| v == "true") {
+            w *= 0.25;
+        }
+        if f.confidence == Confidence::Low {
+            w *= 0.5;
+        }
+        // Broken findings weigh more.
+        if f.status == QuantumStatus::Broken {
+            w *= 2.0;
+        }
+        for d in dimension_of(f) {
+            let e = dims.entry(d).or_default();
+            e.0 += w;
+            if is_ready(d, f) {
+                e.1 += w;
+            }
+        }
+    }
+    // Endpoints count towards the network dimension.
+    for ep in report.endpoints.iter().filter(|e| e.reachable) {
+        let e = dims.entry("network").or_default();
+        e.0 += 1.0;
+        if ep.pq_ready {
+            e.1 += 1.0;
+        }
+    }
+    let mut weighted = 0.0;
+    let mut weights = 0.0;
+    for (id, weight) in DIMENSIONS {
+        let (total, ready) = dims.get(id).copied().unwrap_or((0.0, 0.0));
+        let score = (total > 0.0).then(|| ((ready / total) * 100.0).round() as u8);
+        if let Some(sc) = score {
+            weighted += sc as f64 * *weight as f64;
+            weights += *weight as f64;
+        }
+        s.dimensions.push(Dimension {
+            id: id.to_string(),
+            score,
+            weight: *weight,
+            total: total.ceil() as usize,
+            ready: ready.floor() as usize,
+        });
+    }
+    s.readiness_score = if weights > 0.0 {
+        (weighted / weights).round() as u8
+    } else {
+        100
+    };
+    s.grade = grade(s.readiness_score).to_string();
+    s.next_deadline = next_deadline.or_else(|| {
+        let p = engine.profile;
+        (s.by_status.get("vulnerable").copied().unwrap_or(0) > 0)
+            .then(|| p.kex_deadline.to_string())
+    });
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kb::kb;
+    use crate::model::Location;
+    use crate::scan::finding::{Draft, finish};
+
+    fn finding(
+        alg: &str,
+        param: Option<&str>,
+        bits: Option<u32>,
+        op: Operation,
+        cat: Category,
+    ) -> Finding {
+        let a = kb().algorithm_ref(alg, param, bits);
+        let mut d = Draft::new("t", cat, a, op);
+        d.location = Location {
+            path: Some("src/a.py".into()),
+            line: Some(1),
+            ..Default::default()
+        };
+        finish(d, Lang::En)
+    }
+
+    fn engine(profile: &str) -> Engine {
+        let mut c = Config::default();
+        c.risk.profile = profile.into();
+        Engine::new(c, Lang::En).unwrap()
+    }
+
+    #[test]
+    fn mosca() {
+        let d = parse_date("2026-12-08").unwrap();
+        let m = Mosca::new(5, 3, 2033, d);
+        assert_eq!(m.years_to_crqc, 7);
+        assert!(m.exposed());
+        assert!(!Mosca::new(2, 3, 2033, d).exposed());
+    }
+
+    #[test]
+    fn scores_and_profiles() {
+        let e = engine("nist");
+        let mut r = ScanReport::new();
+        r.findings.push(finding(
+            "rsa",
+            None,
+            Some(1024),
+            Operation::Keygen,
+            Category::Code,
+        ));
+        r.findings.push(finding(
+            "ecdh",
+            Some("P-256"),
+            None,
+            Operation::KeyAgreement,
+            Category::Config,
+        ));
+        r.findings.push(finding(
+            "ml-kem",
+            Some("768"),
+            None,
+            Operation::Encapsulate,
+            Category::Code,
+        ));
+        r.findings.push(finding(
+            "aes",
+            Some("128"),
+            None,
+            Operation::Cipher,
+            Category::Code,
+        ));
+        e.assess(&mut r);
+        let by = |id: &str| r.findings.iter().find(|f| f.algorithm.id == id).unwrap();
+        assert_eq!(by("rsa").severity, Severity::Critical);
+        assert!(by("ecdh").hndl);
+        assert!(by("ecdh").severity >= Severity::High);
+        assert_eq!(by("ml-kem").severity, Severity::Info);
+        assert_eq!(by("aes").status, QuantumStatus::Safe);
+        assert!(r.summary.readiness_score < 70);
+
+        let e = engine("cnsa2");
+        e.assess(&mut r);
+        let by = |id: &str| r.findings.iter().find(|f| f.algorithm.id == id).unwrap();
+        assert_eq!(by("ml-kem").status, QuantumStatus::Weak);
+        assert_eq!(by("aes").status, QuantumStatus::Weak);
+    }
+
+    #[test]
+    fn policy_ignore() {
+        let mut c = Config::default();
+        c.policy.ignore.push(IgnoreRule {
+            rule: Some("t".into()),
+            path: Some("src/**".into()),
+            ..Default::default()
+        });
+        let e = Engine::new(c, Lang::En).unwrap();
+        let mut r = ScanReport::new();
+        r.findings.push(finding(
+            "sha1",
+            None,
+            None,
+            Operation::Digest,
+            Category::Code,
+        ));
+        e.assess(&mut r);
+        assert!(r.findings[0].suppressed.is_some());
+        assert_eq!(Engine::max_severity(&r), None);
+    }
+
+    #[test]
+    fn empty_report_is_ready() {
+        let mut r = ScanReport::new();
+        engine("eu").assess(&mut r);
+        assert_eq!(r.summary.readiness_score, 100);
+        assert_eq!(r.summary.grade, "A");
+    }
+}
