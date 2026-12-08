@@ -6,7 +6,10 @@ use pqtools::scan::{lang, rules::RuleSet, source};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-fn scan_fixtures() -> (Vec<pqtools::model::Finding>, Vec<(String, String)>) {
+fn scan_fixtures() -> (
+    Vec<pqtools::model::Finding>,
+    Vec<pqtools::model::UnresolvedToken>,
+) {
     let rules = RuleSet::load(&[] as &[&str]).unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rules");
     let mut findings = Vec::new();
@@ -198,5 +201,194 @@ fn dependency_fixtures() {
         r.libraries
             .iter()
             .any(|l| l.purl.as_deref() == Some("pkg:npm/node-forge@1.3.1"))
+    );
+}
+
+/// Representative texts for the open parts of a capture group (`\w+`, `\d*`).
+const FILLS: &[&str] = &[
+    "256",
+    "768",
+    "1024",
+    "65",
+    "3",
+    "2048",
+    "256r1",
+    "l1",
+    "348864",
+    "640_aes",
+    "sha2_128f_simple",
+    "SHA256",
+    "MD5",
+    "SHA",
+    "RC4-MD5",
+    "AES_128_GCM_SHA256",
+    "3DES_EDE_CBC_SHA",
+    "P256_SHA256",
+    "ML_DSA_65",
+    "OAEP_2048_SHA256",
+    "OAEPSHA256",
+    "MessageX962SHA256",
+    "CofactorX963SHA256AESGCM",
+    "A256KW",
+];
+
+/// Every literal an `{alg}` (or `hash`) group can capture must resolve; for open
+/// groups at least one representative filling must match the group and resolve.
+#[test]
+fn every_rule_capture_resolves() {
+    use pqtools::kb::kb;
+    use pqtools::scan::samples::group_samples;
+    let rules = RuleSet::load(&[] as &[&str]).unwrap();
+    let mut bad = Vec::new();
+    let mut checked = 0usize;
+    for r in &rules.rules {
+        if r.algorithm != "{alg}" {
+            assert!(
+                kb().get(&r.algorithm).is_some(),
+                "{}: unknown algorithm '{}'",
+                r.id,
+                r.algorithm
+            );
+        }
+        for prefix in ["alg", "hash"] {
+            if prefix == "alg" && r.algorithm != "{alg}" {
+                continue;
+            }
+            let resolves = |t: &str| {
+                if prefix == "alg" {
+                    source::resolve_capture(t).is_some()
+                } else {
+                    kb().resolve(t).is_some()
+                }
+            };
+            let groups = group_samples(r.regex.as_str(), prefix).unwrap();
+            if prefix == "alg" {
+                assert!(!groups.is_empty(), "{}: no alg capture group", r.id);
+            }
+            for g in groups {
+                let re = regex::RegexBuilder::new(&format!("^(?:{})$", g.regex))
+                    .case_insensitive(true)
+                    .build()
+                    .unwrap();
+                assert!(!g.samples.is_empty(), "{} [{}]: no samples", r.id, g.name);
+                for s in &g.samples {
+                    checked += 1;
+                    if s.exact {
+                        if !resolves(&s.text) {
+                            bad.push(format!("{} [{}] {}", r.id, g.name, s.text));
+                        }
+                    } else if !FILLS
+                        .iter()
+                        .map(|f| s.fill(f))
+                        .any(|c| re.is_match(&c) && resolves(&c))
+                    {
+                        bad.push(format!(
+                            "{} [{}] {} (no filling resolves)",
+                            r.id,
+                            g.name,
+                            s.fill("…")
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 500, "only {checked} samples checked");
+    assert!(
+        bad.is_empty(),
+        "captures that do not resolve:\n{}",
+        bad.join("\n")
+    );
+}
+
+#[test]
+fn tls_suite_tokens_decompose() {
+    let r = source::resolve_capture("TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA").unwrap();
+    assert_eq!(r.id, "ecdh");
+    assert_eq!(r.extras.len(), 1);
+    assert_eq!(r.extras[0].id, "3des");
+    let r = source::resolve_capture("TLS_RSA_WITH_RC4_128_MD5").unwrap();
+    assert_eq!(r.id, "rsa");
+    let ids: Vec<_> = r.extras.iter().map(|e| e.id).collect();
+    assert_eq!(ids, vec!["rc4", "md5"]);
+    let r = source::resolve_capture("TLS_DH_anon_WITH_AES_128_CBC_SHA").unwrap();
+    assert_eq!(r.status, Some(pqtools::model::QuantumStatus::Broken));
+    assert!(
+        source::resolve_capture("TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384")
+            .unwrap()
+            .extras
+            .is_empty()
+    );
+    assert!(source::resolve_capture("definitely_not_crypto").is_none());
+}
+
+/// Every rule of every built-in pack fires on at least one positive fixture.
+#[test]
+fn every_rule_has_a_positive_fixture() {
+    use pqtools::scan::{ScanOptions, run};
+    let rules = RuleSet::load(&[] as &[&str]).unwrap();
+    let (mut findings, unresolved) = scan_fixtures();
+    assert!(unresolved.is_empty(), "{unresolved:?}");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/config");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(r.unresolved.is_empty(), "{:?}", r.unresolved);
+    findings.extend(r.findings);
+    let fired: BTreeSet<&str> = findings
+        .iter()
+        .map(|f| f.rule_id.split('#').next().unwrap_or(""))
+        .collect();
+    let packs: BTreeSet<&str> = rules.rules.iter().map(|r| r.pack.as_str()).collect();
+    assert_eq!(packs.len(), 15, "{packs:?}");
+    let missing: Vec<String> = rules
+        .rules
+        .iter()
+        .filter(|r| !fired.contains(r.id.as_str()))
+        .map(|r| format!("{} ({})", r.id, r.pack))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "{} of {} rules have no positive fixture:\n{}",
+        missing.len(),
+        rules.rules.len(),
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn decomposed_and_split_rules_report_the_right_algorithm() {
+    let (findings, _) = scan_fixtures();
+    let has = |rule: &str, alg: &str| {
+        findings
+            .iter()
+            .any(|f| f.rule_id == rule && f.algorithm.id == alg)
+    };
+    assert!(has("generic.tls-suite", "ecdh"), "suite key exchange");
+    assert!(has("generic.tls-suite#cipher", "3des"), "suite bulk cipher");
+    assert!(has("ex.crypto.generate-key", "x448"), ":eddh with :x448");
+    assert!(has("ex.public-key.generate-ec", "ecc"));
+    assert!(has("rb.rbnacl", "x25519"));
+    assert!(has("rb.rbnacl.signing", "ed25519"));
+    assert!(has("go.circl.hybrid", "x25519mlkem768"));
+    assert!(has("js.noble.curves-nist", "ecc"));
+    assert!(has("js.noble.pq-hybrid", "x25519mlkem768"));
+    assert!(has("sh.gpg", "composite-ml-kem"));
+    assert!(has("sh.gpg", "elgamal"));
+    assert!(has("tf.gcp.kms-algorithm", "x-wing"));
+    assert!(has("ps.new-selfsignedcertificate", "ecdsa"));
+    let suite = findings
+        .iter()
+        .find(|f| f.rule_id == "generic.tls-suite")
+        .unwrap();
+    assert_eq!(
+        suite.context.get("suite").map(String::as_str),
+        Some("TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA")
+    );
+    assert!(
+        suite.hndl,
+        "ECDHE key exchange is harvest-now-decrypt-later"
     );
 }

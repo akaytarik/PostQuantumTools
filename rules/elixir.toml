@@ -44,8 +44,16 @@ confidence = "high"
 
 [[rule]]
 id = "ex.public-key.generate"
-pattern = ''':public_key\.generate_key\s*\(\s*\{\s*:(?P<alg>rsa|namedCurve)\s*,\s*(?P<bits>\d+)?'''
-algorithm = "{alg}"
+pattern = ''':public_key\.generate_key\s*\(\s*\{\s*:rsa\s*,\s*(?P<bits>\d+)?'''
+algorithm = "rsa"
+operation = "keygen"
+api = ":public_key"
+confidence = "high"
+
+[[rule]]
+id = "ex.public-key.generate-ec"
+pattern = ''':public_key\.generate_key\s*\(\s*\{\s*:namedCurve\s*,\s*(?::(?P<curve>\w+))?'''
+algorithm = "ecc"
 operation = "keygen"
 api = ":public_key"
 confidence = "high"

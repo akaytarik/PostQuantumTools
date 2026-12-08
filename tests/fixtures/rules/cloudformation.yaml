@@ -1,0 +1,13 @@
+# One positive example per CloudFormation rule (see tests/rule_fixtures.rs).
+Resources:
+  SigningKey:
+    Type: AWS::KMS::Key
+    Properties:
+      KeySpec: ECC_NIST_P384
+      KeyUsage: SIGN_VERIFY
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+  Tls:
+    CipherSuites: "TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA"

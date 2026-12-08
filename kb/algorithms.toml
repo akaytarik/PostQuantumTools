@@ -56,6 +56,7 @@ aliases = [
   "ecdsap256@P-256", "ecdsap384@P-384", "ecdsap521@P-521", "ecdsa_p256@P-256", "ecdsa_p384@P-384",
   "ecdsa_secp256r1_sha256@P-256", "ecdsa_secp384r1_sha384@P-384", "ecdsa_secp521r1_sha512@P-521",
   "ecdsacng", "ecdsaopenssl", "kecalgorithmecdsa", "ecdsa256@P-256", "ecdsa384@P-384", "ecdsa512@P-521",
+  "ecdsasha256@P-256", "ecdsasha384@P-384", "ecdsasha512@P-521", "ecdsa-sk@P-256", "skecdsa256@P-256",
 ]
 replacement = "ML-DSA-65 (FIPS 204)"
 summary.en = "ECDSA relies on the elliptic-curve discrete logarithm problem, which Shor's algorithm breaks. Forged signatures become possible once a CRQC exists (\"trust now, forge later\")."
@@ -74,6 +75,7 @@ aliases = [
   "ecdh-sha2-nistp256@P-256", "ecdh-sha2-nistp384@P-384", "ecdh-sha2-nistp521@P-521",
   "ecdiffiehellman", "ecdiffiehellmancng", "ecdhp256@P-256", "ecdhp384@P-384", "ecies",
   "kecalgorithmecdh",
+  "p256_sha256_aes_gcm_256@P-256", "p384_sha384_aes_gcm_256@P-384", "p521_sha512_aes_gcm_256@P-521",
 ]
 replacement = "X25519MLKEM768 / ML-KEM-768"
 summary.en = "Elliptic-curve Diffie-Hellman is broken by Shor's algorithm. Traffic recorded today can be decrypted once a CRQC exists (harvest now, decrypt later)."
@@ -94,6 +96,7 @@ aliases = [
   "nistp256@P-256", "nistp384@P-384", "nistp521@P-521", "p-256@P-256", "p-384@P-384", "p-521@P-521",
   "brainpoolp256r1@brainpoolP256r1", "brainpoolp384r1@brainpoolP384r1", "brainpoolp512r1@brainpoolP512r1",
   "ec_prime256v1@P-256", "ec_secp384r1@P-384", "ec_secp521r1@P-521",
+  "ecsecprimerandom",
 ]
 replacement.en = "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)"
 replacement.tr = "ML-DSA-65 (imzalar) · ML-KEM-768 (anahtar kurulumu)"
@@ -108,7 +111,7 @@ name = "Ed25519"
 family = "ECC"
 primitives = ["signature"]
 status = "vulnerable"
-aliases = ["ed25519", "ssh-ed25519", "pureeddsa", "sk-ssh-ed25519@openssh.com", "curve25519.signing", "ed25519-dalek"]
+aliases = ["ed25519", "ssh-ed25519", "pureeddsa", "sk-ssh-ed25519@openssh.com", "curve25519.signing", "ed25519-dalek", "ed25519-sk", "sked25519"]
 replacement = "ML-DSA-65 (FIPS 204)"
 summary.en = "Ed25519 (EdDSA over Curve25519) is a modern, classically secure signature scheme, but it is broken by Shor's algorithm like every elliptic-curve scheme."
 summary.tr = "Ed25519 (Curve25519 üzerinde EdDSA) klasik açıdan güvenli, modern bir imza şemasıdır; ancak tüm eliptik eğri şemaları gibi Shor algoritmasıyla kırılır."
@@ -134,7 +137,7 @@ name = "EdDSA"
 family = "ECC"
 primitives = ["signature"]
 status = "vulnerable"
-aliases = ["eddsa", "edwards"]
+aliases = ["eddsa", "edwards", "okp"]
 replacement = "ML-DSA-65 (FIPS 204)"
 summary.en = "EdDSA signatures (curve not determined) are broken by Shor's algorithm."
 summary.tr = "EdDSA imzaları (eğri belirlenemedi) Shor algoritmasıyla kırılır."
@@ -147,7 +150,7 @@ name = "X25519"
 family = "ECC"
 primitives = ["key-agree"]
 status = "vulnerable"
-aliases = ["x25519", "curve25519", "curve25519-sha256", "curve25519-sha256@libssh.org", "xdh", "x25519kex", "crypto_box", "crypto_kx", "curve25519.keyagreement", "nacl.box"]
+aliases = ["x25519", "curve25519", "curve25519-sha256", "curve25519-sha256@libssh.org", "xdh", "x25519kex", "crypto_box", "crypto_kx", "curve25519.keyagreement", "nacl.box", "cv25519", "eddh", "curve25519_sha256_chachapoly"]
 replacement = "X25519MLKEM768"
 summary.en = "X25519 key agreement is classically strong but broken by Shor's algorithm; recorded sessions are exposed to harvest-now-decrypt-later."
 summary.tr = "X25519 anahtar anlaşması klasik açıdan güçlüdür ancak Shor algoritmasıyla kırılır; kaydedilen oturumlar şimdi-topla-sonra-çöz saldırısına açıktır."
@@ -181,6 +184,7 @@ aliases = [
   "diffie-hellman-group16-sha512@4096", "diffie-hellman-group18-sha512@8192",
   "diffie-hellman-group-exchange-sha1", "diffie-hellman-group-exchange-sha256",
   "openssl_keytype_dh", "evp_pkey_dh", "edh",
+  "dhx",
 ]
 replacement.en = "ML-KEM-768 / hybrid key exchange"
 replacement.tr = "ML-KEM-768 / hibrit anahtar değişimi"
@@ -208,12 +212,26 @@ name = "ElGamal"
 family = "FFC"
 primitives = ["pke", "signature"]
 status = "vulnerable"
-aliases = ["elgamal"]
+aliases = ["elgamal", "elg"]
 replacement = "ML-KEM-768"
 summary.en = "ElGamal is based on the discrete logarithm problem and is broken by Shor's algorithm."
 summary.tr = "ElGamal ayrık logaritma problemine dayanır ve Shor algoritmasıyla kırılır."
 remediation.en = "Replace with ML-KEM based encryption (e.g. HPKE / OpenPGP PQC)."
 remediation.tr = "ML-KEM tabanlı şifrelemeyle değiştirin (ör. HPKE / OpenPGP PQC)."
+
+[[algorithm]]
+id = "srp"
+name = "SRP"
+family = "PAKE"
+primitives = ["key-agree"]
+status = "vulnerable"
+aliases = ["srp", "srp-6a", "srp6a", "tls-srp"]
+replacement.en = "A post-quantum PAKE (e.g. CPace/OPAQUE over a hybrid ML-KEM channel) or ML-KEM-based TLS 1.3"
+replacement.tr = "Post-kuantum bir PAKE (ör. hibrit ML-KEM kanalı üzerinde CPace/OPAQUE) veya ML-KEM tabanlı TLS 1.3"
+summary.en = "SRP (Secure Remote Password) is a password-authenticated key exchange over a finite-field Diffie-Hellman group; Shor's algorithm solves the underlying discrete logarithm problem."
+summary.tr = "SRP (Secure Remote Password), sonlu cisim Diffie-Hellman grubu üzerinde parola doğrulamalı bir anahtar değişimidir; Shor algoritması altta yatan ayrık logaritma problemini çözer."
+remediation.en = "Run password authentication inside a TLS 1.3 channel that uses a hybrid ML-KEM group (X25519MLKEM768), and plan the move to a post-quantum or quantum-annoying PAKE once standardised."
+remediation.tr = "Parola doğrulamasını hibrit ML-KEM grubu (X25519MLKEM768) kullanan bir TLS 1.3 kanalı içinde çalıştırın ve standartlaştığında post-kuantum ya da kuantuma dirençli bir PAKE'ye geçişi planlayın."
 
 [[algorithm]]
 id = "sm2"
@@ -534,7 +552,7 @@ name = "X-Wing"
 family = "Hybrid KEM"
 primitives = ["kem"]
 status = "hybrid"
-aliases = ["x-wing", "xwing", "xwingmlkem768x25519"]
+aliases = ["x-wing", "xwing", "xwingmlkem768x25519", "kem_xwing"]
 replacement = ""
 summary.en = "X-Wing hybrid KEM (ML-KEM-768 + X25519) for HPKE and general-purpose use."
 summary.tr = "HPKE ve genel kullanım için X-Wing hibrit KEM (ML-KEM-768 + X25519)."
@@ -554,6 +572,19 @@ summary.tr = "Kompozit ML-DSA imzaları ML-DSA'yı klasik bir algoritmayla birle
 remediation.en = "Hybrid post-quantum signature — keep."
 remediation.tr = "Hibrit post-kuantum imza — koruyun."
 
+[[algorithm]]
+id = "composite-ml-kem"
+name = "Composite ML-KEM"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["composite-ml-kem", "compositemlkem", "ky768_cv25519@768", "ky1024_cv448@1024"]
+replacement = ""
+summary.en = "Composite ML-KEM combines ML-KEM with a classical ECDH key (e.g. ML-KEM-768 + X25519 in OpenPGP / GnuPG 2.5, IETF LAMPS composite KEM draft)."
+summary.tr = "Kompozit ML-KEM, ML-KEM'i klasik bir ECDH anahtarıyla birleştirir (ör. OpenPGP / GnuPG 2.5'te ML-KEM-768 + X25519, IETF LAMPS kompozit KEM taslağı)."
+remediation.en = "Hybrid post-quantum KEM — keep. For CNSA 2.0 use the ML-KEM-1024 variant."
+remediation.tr = "Hibrit post-kuantum KEM — koruyun. CNSA 2.0 için ML-KEM-1024 varyantını kullanın."
+
 # ---------------------------------------------------------------------------
 # Symmetric ciphers
 # ---------------------------------------------------------------------------
@@ -571,6 +602,7 @@ aliases = [
   "aes_128_gcm@128", "aes_256_gcm@256", "aes128gcm@128", "aes256gcm@256", "kccalgorithmaes", "kccalgorithmaes128",
   "aes128-gcm@openssh.com@128", "aes256-gcm@openssh.com@256", "aes128-ctr@128", "aes192-ctr@192", "aes256-ctr@256",
   "aes128-cbc@128", "aes192-cbc@192", "aes256-cbc@256", "symmetric_default@256", "aesmanaged", "aescryptoserviceprovider",
+  "google_symmetric_encryption@256", "external_symmetric_encryption@256", "symmetric_default@256",
 ]
 replacement = "AES-256"
 summary.en = "AES remains secure against quantum attackers (Grover's algorithm at most halves the effective key length). NIST accepts AES-128/192/256; CNSA 2.0 requires AES-256."
@@ -636,12 +668,25 @@ name = "RC2"
 family = "RC2"
 primitives = ["block-cipher"]
 status = "broken"
-aliases = ["rc2", "rc2-cbc", "rc2-40-cbc", "kccalgorithmrc2", "rc2cryptoserviceprovider"]
+aliases = ["rc2", "rc2-cbc", "rc2-40-cbc", "kccalgorithmrc2", "rc2cryptoserviceprovider", "arc2"]
 replacement = "AES-256-GCM"
 summary.en = "RC2 is obsolete and weak."
 summary.tr = "RC2 eskimiş ve zayıftır."
 remediation.en = "Replace with AES-256-GCM."
 remediation.tr = "AES-256-GCM ile değiştirin."
+
+[[algorithm]]
+id = "null-cipher"
+name = "NULL cipher"
+family = "NULL"
+primitives = ["other"]
+status = "broken"
+aliases = ["null-cipher", "enull", "null-sha", "null-md5", "null-sha256", "null_sha", "null_md5", "null_sha256"]
+replacement = "AES-256-GCM / ChaCha20-Poly1305"
+summary.en = "NULL cipher suites authenticate traffic but do not encrypt it at all."
+summary.tr = "NULL şifre takımları trafiğin kimliğini doğrular ancak trafiği hiç şifrelemez."
+remediation.en = "Remove every NULL / eNULL suite from the cipher list; allow only AEAD suites (AES-GCM, ChaCha20-Poly1305) and prefer TLS 1.3."
+remediation.tr = "Şifre listesinden tüm NULL / eNULL takımlarını kaldırın; yalnızca AEAD takımlarına (AES-GCM, ChaCha20-Poly1305) izin verin ve TLS 1.3'ü tercih edin."
 
 [[algorithm]]
 id = "blowfish"

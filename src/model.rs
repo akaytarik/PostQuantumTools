@@ -694,6 +694,19 @@ pub struct ScanReport {
     pub endpoints: Vec<EndpointAsset>,
     #[serde(default)]
     pub issues: Vec<ScanIssue>,
+    /// `{alg}` captures the knowledge base could not resolve (diagnostics only,
+    /// shown with `scan --debug-unresolved`; not part of the JSON format).
+    #[serde(skip)]
+    pub unresolved: Vec<UnresolvedToken>,
+}
+
+/// A rule capture that did not resolve to a known algorithm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnresolvedToken {
+    pub rule_id: String,
+    pub token: String,
+    pub path: String,
+    pub line: usize,
 }
 
 pub const SCHEMA_VERSION: &str = "1";

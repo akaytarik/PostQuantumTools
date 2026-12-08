@@ -157,11 +157,21 @@ confidence = "high"
 
 [[rule]]
 id = "js.noble.curves"
-pattern = '''from\s+['"`]@noble/curves/(?P<alg>secp256k1|p256|p384|p521|ed25519|ed448|nist)(?:\.js)?['"`]'''
+pattern = '''from\s+['"`]@noble/curves/(?P<alg>secp256k1|p256|p384|p521|ed25519|ed448)(?:\.js)?['"`]'''
 algorithm = "{alg}"
 operation = "usage"
 api = "@noble/curves"
 confidence = "high"
+
+[[rule]]
+id = "js.noble.curves-nist"
+pattern = '''from\s+['"`]@noble/curves/nist(?:\.js)?['"`]'''
+algorithm = "ecc"
+operation = "usage"
+api = "@noble/curves"
+confidence = "high"
+title.en = "NIST elliptic curves (P-256/P-384/P-521) via @noble/curves/nist"
+title.tr = "@noble/curves/nist üzerinden NIST eliptik eğrileri (P-256/P-384/P-521)"
 
 [[rule]]
 id = "js.jwt.algorithm"
@@ -183,8 +193,18 @@ confidence = "high"
 # --- post-quantum ----------------------------------------------------------------
 [[rule]]
 id = "js.noble.pq"
-pattern = '''from\s+['"`]@noble/post-quantum/(?P<alg>ml-kem|ml-dsa|slh-dsa|hybrid)(?:\.js)?['"`]'''
+pattern = '''from\s+['"`]@noble/post-quantum/(?P<alg>ml-kem|ml-dsa|slh-dsa)(?:\.js)?['"`]'''
 algorithm = "{alg}"
 operation = "usage"
 api = "@noble/post-quantum"
 confidence = "high"
+
+[[rule]]
+id = "js.noble.pq-hybrid"
+pattern = '''from\s+['"`]@noble/post-quantum/hybrid(?:\.js)?['"`]'''
+algorithm = "x25519mlkem768"
+operation = "usage"
+api = "@noble/post-quantum"
+confidence = "medium"
+title.en = "Hybrid post-quantum KEM (@noble/post-quantum/hybrid)"
+title.tr = "Hibrit post-kuantum KEM (@noble/post-quantum/hybrid)"

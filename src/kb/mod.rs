@@ -115,16 +115,22 @@ struct PatternResolver {
     re: Regex,
     id: &'static str,
     param_group: Option<usize>,
+    /// Format for the captured parameter (`{}` is replaced), e.g. `P-{}` for curves.
+    param_fmt: &'static str,
 }
 
 /// Fallback patterns for parameterised names that are impractical to list as aliases
 /// (cipher strings such as `aes-256-gcm`, `id-aes128-wrap`, hash names ...).
 static PATTERNS: LazyLock<Vec<PatternResolver>> = LazyLock::new(|| {
-    let p = |re: &str, id: &'static str, param_group: Option<usize>| PatternResolver {
-        re: Regex::new(re).expect("valid resolver regex"),
-        id,
-        param_group,
+    let pf = |re: &str, id: &'static str, param_group: Option<usize>, param_fmt: &'static str| {
+        PatternResolver {
+            re: Regex::new(re).expect("valid resolver regex"),
+            id,
+            param_group,
+            param_fmt,
+        }
     };
+    let p = |re: &str, id: &'static str, param_group: Option<usize>| pf(re, id, param_group, "{}");
     vec![
         p(r"^(?:id)?aes(128|192|256)", "aes", Some(1)),
         p(r"^camellia(128|192|256)", "camellia", Some(1)),
@@ -135,7 +141,13 @@ static PATTERNS: LazyLock<Vec<PatternResolver>> = LazyLock::new(|| {
             "3des",
             None,
         ),
-        p(r"^des(?:cbc|ecb|cfb|ofb)?$", "des", None),
+        // OpenSSL cipher names: DES-CBC3-SHA, DES-CBC-SHA, EXP-RC4-MD5, NULL-SHA ...
+        p(r"^descbc3", "3des", None),
+        p(r"^des(?:cbc|ecb|cfb|ofb)?(?:sha|md5)?$", "des", None),
+        p(r"^null", "null-cipher", None),
+        p(r"^exp(?:1024)?[a-z]*?rc4", "rc4", None),
+        p(r"^exp(?:1024)?[a-z]*?rc2", "rc2", None),
+        p(r"^exp(?:1024)?[a-z]*?des", "des", None),
         p(r"^(?:rc4|arcfour)", "rc4", None),
         p(r"^rc2", "rc2", None),
         p(r"^(?:bf|blowfish)(?:cbc|ecb|cfb|ofb)?$", "blowfish", None),
@@ -144,16 +156,45 @@ static PATTERNS: LazyLock<Vec<PatternResolver>> = LazyLock::new(|| {
         p(r"^sha512(224|256)$", "sha2", Some(1)),
         p(r"^sha2?(224|256|384|512)$", "sha2", Some(1)),
         p(r"^hmacsha(224|256|384|512)", "sha2", Some(1)),
+        p(r"^hmac(224|256|384|512)$", "sha2", Some(1)),
         p(r"^hmacsha1", "sha1", None),
         p(r"^hmacmd5", "md5", None),
         p(r"^shake(128|256)", "sha3", Some(1)),
         p(r"^mlkem(512|768|1024)", "ml-kem", Some(1)),
         p(r"^mldsa(44|65|87)", "ml-dsa", Some(1)),
         p(r"^slhdsa", "slh-dsa", None),
+        // Cloud KMS: PQ_SIGN_ML_DSA_65, PQ_SIGN_HASH_SLH_DSA_SHA2_128S_SHA256
+        p(r"^pqsignmldsa(44|65|87)", "ml-dsa", Some(1)),
+        p(r"^pqsign(?:hash)?slhdsa", "slh-dsa", None),
         p(r"^kyber(512|768|1024)", "kyber", Some(1)),
         p(r"^dilithium([235])", "dilithium", Some(1)),
         p(r"^falcon(512|1024)", "falcon", Some(1)),
-        p(r"^rsa(1024|2048|3072|4096|8192)", "rsa", Some(1)),
+        // liboqs / PQClean identifiers: sphincs_sha2_128f_simple, classic_mceliece_348864 ...
+        p(r"^sphincs", "sphincs", None),
+        p(r"^classicmceliece", "classic-mceliece", None),
+        p(r"^frodokem", "frodokem", None),
+        p(r"^bike", "bike", None),
+        p(r"^hqc(128|192|256)", "hqc", Some(1)),
+        p(r"^xwing", "x-wing", None),
+        // ECDSA_nistP256, ecdsa-sha2-nistp256, sk-ecdsa-sha2-nistp256@openssh.com
+        pf(
+            r"^(?:sk)?ecdsa(?:sha2)?nistp(256|384|521)",
+            "ecdsa",
+            Some(1),
+            "P-{}",
+        ),
+        pf(r"^ecdh(?:sha2)?nistp(256|384|521)", "ecdh", Some(1), "P-{}"),
+        // ring: ECDSA_P256_SHA256_ASN1; Cloud KMS: EC_SIGN_P384_SHA384
+        pf(r"^ecdsap(256|384|521)", "ecdsa", Some(1), "P-{}"),
+        pf(r"^ecsignp(256|384|521)", "ecdsa", Some(1), "P-{}"),
+        p(r"^ecsign(secp256k1)", "ecdsa", Some(1)),
+        p(r"^ecsigned25519", "ed25519", None),
+        // Security.framework SecKeyAlgorithm names: ecdsaSignatureMessageX962SHA256 ...
+        p(r"^ecdsa", "ecdsa", None),
+        p(r"^ecies", "ecdh", None),
+        p(r"^ecdh", "ecdh", None),
+        // RSA_DECRYPT_OAEP_3072_SHA256, RSA_SIGN_PKCS1_2048_SHA256, RSA_PKCS1_2048_8192_SHA256
+        p(r"^rsa[a-z0-9]*?(1024|2048|3072|4096|8192)", "rsa", Some(1)),
         p(r"^rsa", "rsa", None),
     ]
 });
@@ -199,7 +240,7 @@ impl KnowledgeBase {
                 let param = pr
                     .param_group
                     .and_then(|g| c.get(g))
-                    .map(|m| m.as_str().to_string());
+                    .map(|m| pr.param_fmt.replace("{}", m.as_str()));
                 return Some(Resolved {
                     id: pr.id.to_string(),
                     param,
@@ -248,7 +289,8 @@ impl KnowledgeBase {
 fn canonical_param(id: &str, p: &str) -> String {
     match id {
         "ecdsa" | "ecdh" | "ecc" => curves::canonical(p).unwrap_or(p).to_string(),
-        "ml-kem" | "ml-dsa" | "kyber" | "fn-dsa" | "hqc" | "falcon" | "dilithium" => {
+        "ml-kem" | "ml-dsa" | "kyber" | "fn-dsa" | "hqc" | "falcon" | "dilithium"
+        | "composite-ml-kem" => {
             let digits: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
             if digits.is_empty() {
                 p.to_string()
@@ -286,7 +328,9 @@ fn display_name(id: &str, base: &str, param: Option<&str>, bits: Option<u32>) ->
         ("rsa" | "dh" | "dsa", _, Some(b)) => format!("{base}-{b}"),
         ("aes" | "camellia", _, Some(b)) => format!("{base}-{b}"),
         ("ecdsa" | "ecdh" | "ecc", Some(p), _) => format!("{base} {p}"),
-        ("ml-kem" | "ml-dsa" | "fn-dsa" | "hqc", Some(p), _) => format!("{base}-{p}"),
+        ("ml-kem" | "ml-dsa" | "fn-dsa" | "hqc" | "composite-ml-kem", Some(p), _) => {
+            format!("{base}-{p}")
+        }
         ("slh-dsa", Some(p), _) => format!("{base}-{p}"),
         ("kyber", Some(p), _) => format!("Kyber{p} (pre-standard)"),
         ("dilithium", Some(p), _) => format!("Dilithium{p} (pre-standard)"),
@@ -438,6 +482,11 @@ fn classify(alg: Option<&Algorithm>, r: &AlgorithmRef) -> Classification {
                 nist_category: Some(3),
             }
         }
+        "composite-ml-kem" => Classification {
+            status: QuantumStatus::Hybrid,
+            classical_bits: Some(if param == "1024" { 224 } else { 128 }),
+            nist_category: Some(if param == "1024" { 5 } else { 3 }),
+        },
         "secp384r1mlkem1024" => Classification {
             status: QuantumStatus::Hybrid,
             classical_bits: Some(192),

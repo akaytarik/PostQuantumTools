@@ -134,6 +134,8 @@ profile_final = "Everything"
 profile_minimums = "Minimums"
 mosca_inputs = "x (data shelf life) = {x}, y (migration time) = {y}, z (years until a CRQC in {year}) = {z}"
 baseline = "{n} finding(s) already in baseline {path} suppressed"
+unresolved = "{path}:{line}: rule {rule} captured '{token}', which is not a known algorithm (finding dropped)"
+unresolved_total = "{n} unresolved algorithm capture(s)"
 
 # Titles for built-in non-source rules. Context keys are available as {name}.
 [plan.wave]

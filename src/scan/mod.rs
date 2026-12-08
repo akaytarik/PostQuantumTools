@@ -9,11 +9,14 @@ pub mod keys;
 pub mod lang;
 pub mod lexer;
 pub mod rules;
+pub mod samples;
 pub mod source;
 pub mod walker;
 
 use crate::i18n::Lang;
-use crate::model::{CertificateAsset, Finding, KeyAsset, LibraryAsset, ScanIssue, ScanReport};
+use crate::model::{
+    CertificateAsset, Finding, KeyAsset, LibraryAsset, ScanIssue, ScanReport, UnresolvedToken,
+};
 use anyhow::Result;
 use rayon::prelude::*;
 use rules::RuleSet;
@@ -104,6 +107,7 @@ pub struct FileOutput {
     pub keys: Vec<KeyAsset>,
     pub libraries: Vec<LibraryAsset>,
     pub issues: Vec<ScanIssue>,
+    pub unresolved: Vec<UnresolvedToken>,
 }
 
 impl FileOutput {
@@ -113,6 +117,7 @@ impl FileOutput {
         self.keys.extend(o.keys);
         self.libraries.extend(o.libraries);
         self.issues.extend(o.issues);
+        self.unresolved.extend(o.unresolved);
     }
 }
 
@@ -145,6 +150,7 @@ fn scan_file(
     if rules_apply && let (Some(text), Some(l)) = (ctx.text, detected) {
         let r = source::scan_text(rules, l, ctx.path, text, ctx.lang);
         out.findings.extend(r.findings);
+        out.unresolved.extend(r.unresolved);
     }
     if opts.scanners.config && ctx.text.is_some() {
         out.extend(config::scan_file(ctx));
@@ -237,9 +243,13 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
         report.keys.extend(all.keys);
         report.libraries.extend(all.libraries);
         report.issues.extend(all.issues);
+        report.unresolved.extend(all.unresolved);
         report.scan.targets.push(target.display().to_string());
     }
     finding::assign_ids(&mut report.findings);
+    report.unresolved.sort_by(|a, b| {
+        (&a.path, a.line, &a.rule_id, &a.token).cmp(&(&b.path, b.line, &b.rule_id, &b.token))
+    });
     let fmt = time::format_description::well_known::Rfc3339;
     report.scan.started_at = started.format(&fmt).unwrap_or_default();
     report.scan.finished_at = time::OffsetDateTime::now_utc()

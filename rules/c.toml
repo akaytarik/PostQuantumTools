@@ -232,7 +232,7 @@ confidence = "high"
 
 [[rule]]
 id = "c.cryptopp"
-pattern = '''\bCryptoPP::(?P<alg>RSA|RSAES_OAEP_SHA|RSASS|ECDSA|ECDH|DH|DSA|ElGamal|MD5|SHA1|DES_EDE3|DES|ARC4)\b'''
+pattern = '''\bCryptoPP::(?P<alg>RSA|RSAES_OAEP_SHA|RSASS|ECDSA|ECDH|DH|DSA|ElGamal|MD5|SHA1|DES_EDE3|DES|ARC4)(?:_\w+)?\b'''
 algorithm = "{alg}"
 operation = "usage"
 api = "Crypto++"

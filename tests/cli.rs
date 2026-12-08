@@ -143,3 +143,49 @@ fn turkish_console_and_errors() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(2));
 }
+
+#[test]
+fn debug_unresolved_reports_dropped_captures() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("rules.toml"),
+        r#"
+[[rule]]
+id = "custom.cipher"
+languages = ["python"]
+pattern = '''use_cipher\("(?P<alg>\w+)"\)'''
+algorithm = "{alg}"
+operation = "encrypt"
+"#,
+    )
+    .unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::write(
+        src.join("app.py"),
+        "use_cipher(\"AES256\")\nuse_cipher(\"Frobnicate9\")\n",
+    )
+    .unwrap();
+    let run = |flag: Option<&str>| {
+        let mut c = bin();
+        c.arg("scan")
+            .arg(&src)
+            .args(["--no-config", "-q", "--fail-on", "never", "--rules"])
+            .arg(dir.path().join("rules.toml"));
+        if let Some(f) = flag {
+            c.arg(f);
+        }
+        c.output().unwrap()
+    };
+    let quiet = run(None);
+    assert!(!String::from_utf8_lossy(&quiet.stderr).contains("Frobnicate9"));
+    for flag in ["--debug-unresolved", "-v"] {
+        let o = run(Some(flag));
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            err.contains("app.py:2: rule custom.cipher captured 'Frobnicate9'"),
+            "{err}"
+        );
+        assert!(err.contains("1 unresolved algorithm capture(s)"), "{err}");
+    }
+}

@@ -6,7 +6,10 @@ use super::lexer::strip_comments;
 use super::rules::{Rule, RuleSet};
 use crate::i18n::{self, Lang};
 use crate::kb::kb;
-use crate::model::{AlgorithmRef, Category, Finding, Location, Operation, QuantumStatus};
+use crate::kb::tls::{self, Kex};
+use crate::model::{
+    AlgorithmRef, Category, Finding, Location, Operation, Primitive, QuantumStatus, UnresolvedToken,
+};
 use regex::Captures;
 use std::collections::HashSet;
 
@@ -108,8 +111,8 @@ fn default_category(lang: Language) -> Category {
 #[derive(Default)]
 pub struct FileResult {
     pub findings: Vec<Finding>,
-    /// `{alg}` captures that the knowledge base could not resolve (rule id, token).
-    pub unresolved: Vec<(String, String)>,
+    /// `{alg}` captures that the knowledge base could not resolve.
+    pub unresolved: Vec<UnresolvedToken>,
 }
 
 /// Scans one text file with the rule set.
@@ -143,20 +146,28 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                 }
             }
             // --- algorithm ---
-            let (alg_id, mut param) = if rule.algorithm == "{alg}" {
+            let mut resolved = if rule.algorithm == "{alg}" {
                 let Some(tok) = first_group(&caps, rule, "alg") else {
                     continue;
                 };
-                match k.resolve(tok) {
-                    Some(r) => (r.id, r.param),
+                match resolve_capture(tok) {
+                    Some(r) => r,
                     None => {
-                        out.unresolved.push((rule.id.clone(), tok.to_string()));
+                        let lead = m.as_str().len() - m.as_str().trim_start().len();
+                        out.unresolved.push(UnresolvedToken {
+                            rule_id: rule.id.clone(),
+                            token: tok.to_string(),
+                            path: path.to_string(),
+                            line: idx.position(m.start() + lead).0,
+                        });
                         continue;
                     }
                 }
             } else {
-                (rule.algorithm.clone(), None)
+                CaptureRef::plain(rule.algorithm.clone(), None)
             };
+            let extras = std::mem::take(&mut resolved.extras);
+            let (alg_id, mut param) = (resolved.id, resolved.param);
             if let Some(p) = rule
                 .param
                 .clone()
@@ -166,18 +177,31 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
             }
             let curve = first_group(&caps, rule, "curve");
             let mut alg_id = alg_id;
-            if let Some(c) = curve
-                && matches!(alg_id.as_str(), "ecc" | "ecdsa" | "ecdh")
-            {
+            if let Some(c) = curve {
+                let signing = matches!(rule.operation, Operation::Sign | Operation::Verify);
                 let n = crate::kb::normalize(c);
-                if n == "curve25519" || n == "ed25519" || n == "x25519" {
-                    // e.g. CryptoKit `Curve25519.Signing` → Ed25519
-                    alg_id = match rule.operation {
-                        Operation::Sign | Operation::Verify => "ed25519".into(),
-                        _ => "x25519".into(),
+                let edwards = match n.as_str() {
+                    "curve25519" | "ed25519" | "x25519" => Some(("ed25519", "x25519")),
+                    "curve448" | "ed448" | "x448" => Some(("ed448", "x448")),
+                    _ => None,
+                };
+                let ec_family = matches!(alg_id.as_str(), "ecc" | "ecdsa" | "ecdh");
+                let edwards_family = matches!(
+                    alg_id.as_str(),
+                    "eddsa" | "ed25519" | "ed448" | "x25519" | "x448"
+                );
+                if let Some((sig, kex)) = edwards
+                    && (ec_family || edwards_family)
+                {
+                    // e.g. CryptoKit `Curve25519.Signing` → Ed25519, Erlang `:eddh, :x448` → X448
+                    let sign_id = alg_id == "eddsa" || alg_id.starts_with("ed");
+                    alg_id = if signing || (edwards_family && sign_id) {
+                        sig.into()
+                    } else {
+                        kex.into()
                     };
                     param = None;
-                } else {
+                } else if ec_family {
                     param = Some(c.to_string());
                 }
             }
@@ -214,8 +238,8 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                 algorithm,
                 rule.operation,
             );
-            d.primitive = rule.primitive;
-            d.status = rule.status;
+            d.primitive = rule.primitive.or(resolved.primitive);
+            d.status = rule.status.or(resolved.status);
             d.confidence = rule.confidence;
             d.location = Location {
                 path: Some(path.to_string()),
@@ -236,6 +260,9 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                     d.context
                         .insert(name.to_string(), v.as_str().trim().to_string());
                 }
+            }
+            if let Some(suite) = &resolved.suite {
+                d.context.insert("suite".into(), suite.clone());
             }
             if is_test {
                 d.context.insert("test".into(), "true".into());
@@ -274,12 +301,28 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                 })
             });
 
+            // Broken components of a cipher suite (3DES, RC4, NULL, MD5 ...).
+            let extra_drafts: Vec<Draft> = extras
+                .iter()
+                .map(|e| {
+                    let mut xd = d.clone();
+                    xd.rule_id = format!("{}#{}", rule.id, e.suffix);
+                    xd.algorithm = k.algorithm_ref(e.id, None, e.bits);
+                    xd.operation = e.operation;
+                    xd.primitive = None;
+                    xd.status = None;
+                    xd.title = None;
+                    xd.note = None;
+                    xd
+                })
+                .collect();
+
             let mut f = finish(d, ui);
             f.suppressed = suppressed.clone();
             out.findings.push(f);
-            if let Some(hd) = hash_draft {
-                let mut f = finish(hd, ui);
-                f.suppressed = suppressed;
+            for xd in hash_draft.into_iter().chain(extra_drafts) {
+                let mut f = finish(xd, ui);
+                f.suppressed = suppressed.clone();
                 out.findings.push(f);
             }
         }
@@ -292,4 +335,103 @@ pub fn resolve_ref(token: &str) -> Option<AlgorithmRef> {
     let k = kb();
     let r = k.resolve(token)?;
     Some(k.algorithm_ref(&r.id, r.param.as_deref(), None))
+}
+
+/// A broken component of a captured cipher suite, reported as its own finding
+/// (`<rule>#cipher`, `<rule>#hash`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureExtra {
+    pub suffix: &'static str,
+    pub id: &'static str,
+    pub bits: Option<u32>,
+    pub operation: Operation,
+}
+
+/// What an `{alg}` capture stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureRef {
+    pub id: String,
+    pub param: Option<String>,
+    /// Primitive implied by the token (the key exchange of a cipher suite).
+    pub primitive: Option<Primitive>,
+    /// Status implied by the token (anonymous key exchange is broken).
+    pub status: Option<QuantumStatus>,
+    /// The cipher-suite name, when the token was decomposed as one.
+    pub suite: Option<String>,
+    pub extras: Vec<CaptureExtra>,
+}
+
+impl CaptureRef {
+    fn plain(id: String, param: Option<String>) -> Self {
+        CaptureRef {
+            id,
+            param,
+            primitive: None,
+            status: None,
+            suite: None,
+            extras: Vec::new(),
+        }
+    }
+}
+
+/// Resolves an `{alg}` capture: a knowledge-base token, or an IANA cipher-suite
+/// name (`TLS_ECDHE_RSA_WITH_3DES_EDE_CBC_SHA`) decomposed into its key exchange
+/// plus its broken bulk cipher / MAC. `None` means the token is unknown.
+pub fn resolve_capture(token: &str) -> Option<CaptureRef> {
+    if let Some(r) = kb().resolve(token) {
+        return Some(CaptureRef::plain(r.id, r.param));
+    }
+    resolve_suite(token)
+}
+
+fn resolve_suite(token: &str) -> Option<CaptureRef> {
+    let upper = token.trim().to_ascii_uppercase();
+    let body = upper
+        .strip_prefix("TLS_")
+        .or_else(|| upper.strip_prefix("SSL_"))?;
+    let (kex_part, _) = body.split_once("_WITH_")?;
+    let info = tls::parse_suite(token);
+    let ec = kex_part.contains("ECDH");
+    let (id, primitive) = match info.kex {
+        Kex::Rsa => ("rsa", Primitive::Pke),
+        Kex::Ecdhe => ("ecdh", Primitive::KeyAgree),
+        Kex::Dhe => ("dh", Primitive::KeyAgree),
+        Kex::StaticDh | Kex::Anon if ec => ("ecdh", Primitive::KeyAgree),
+        Kex::StaticDh | Kex::Anon => ("dh", Primitive::KeyAgree),
+        Kex::Psk | Kex::Tls13 | Kex::Unknown => return None,
+    };
+    let mut extras = Vec::new();
+    if info.null_cipher {
+        extras.push(CaptureExtra {
+            suffix: "cipher",
+            id: "null-cipher",
+            bits: None,
+            operation: Operation::Configuration,
+        });
+    } else if let Some((c, _)) = info.cipher
+        && matches!(c, "3des" | "des" | "rc4" | "rc2" | "idea")
+    {
+        extras.push(CaptureExtra {
+            suffix: "cipher",
+            id: c,
+            bits: None,
+            operation: Operation::Configuration,
+        });
+    }
+    if info.md5_mac {
+        extras.push(CaptureExtra {
+            suffix: "hash",
+            id: "md5",
+            bits: None,
+            operation: Operation::Digest,
+        });
+    }
+    Some(CaptureRef {
+        id: id.to_string(),
+        param: None,
+        primitive: Some(primitive),
+        status: (info.kex == Kex::Anon).then_some(QuantumStatus::Broken),
+        suite: Some(token.trim().to_string()),
+        extras,
+    })
 }

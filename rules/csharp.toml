@@ -104,7 +104,7 @@ confidence = "high"
 
 [[rule]]
 id = "cs.bouncycastle"
-pattern = '''\bnew\s+(?P<alg>RsaKeyPairGenerator|ECKeyPairGenerator|Ed25519KeyPairGenerator|X25519KeyPairGenerator|DsaKeyPairGenerator|DHKeyPairGenerator)\s*\('''
+pattern = '''\bnew\s+(?P<alg>Rsa|EC|Ed25519|Ed448|X25519|X448|Dsa|DH|ElGamal)KeyPairGenerator\s*\('''
 algorithm = "{alg}"
 operation = "keygen"
 api = "BouncyCastle.NET"

@@ -124,7 +124,7 @@ title.tr = "rustls kx_groups X25519MLKEM768 içermiyor — hibrit post-kuantum a
 
 [[rule]]
 id = "rs.pq"
-pattern = '''\b(?P<alg>ml_kem|ml_dsa|slh_dsa|pqcrypto_mlkem|pqcrypto_kyber|pqcrypto_dilithium|pqcrypto_falcon|pqcrypto_sphincsplus)::'''
+pattern = '''\b(?:(?P<alg>ml_kem|ml_dsa|slh_dsa)|pqcrypto_(?P<alg2>mlkem|kyber|dilithium|falcon|sphincsplus|mldsa|hqc))::'''
 algorithm = "{alg}"
 operation = "usage"
 api = "RustCrypto / pqcrypto / oqs"

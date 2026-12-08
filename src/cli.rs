@@ -151,6 +151,12 @@ pub struct ScanArgs {
     /// Assumed CRQC year for Mosca's theorem.
     #[arg(long)]
     pub crqc_year: Option<u16>,
+    /// List rule captures that did not resolve to a known algorithm on stderr.
+    #[arg(long)]
+    pub debug_unresolved: bool,
+    /// Verbose diagnostics on stderr (includes --debug-unresolved).
+    #[arg(short, long)]
+    pub verbose: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -404,7 +410,37 @@ fn apply_baseline(report: &mut ScanReport, out: &OutputArgs, lang: Lang) -> Resu
 
 fn cmd_scan(a: ScanArgs, lang: Lang, color: bool) -> Result<i32> {
     let (report, cfg) = scan_report(&a, lang)?;
+    if a.debug_unresolved || a.verbose {
+        report_unresolved(&report, lang);
+    }
     finish(report, &a.out, cfg.policy.fail_on.as_deref(), lang, color)
+}
+
+/// Prints rule captures that the knowledge base could not resolve (stderr).
+fn report_unresolved(report: &ScanReport, lang: Lang) {
+    for u in &report.unresolved {
+        eprintln!(
+            "{}",
+            tf(
+                lang,
+                "cli.unresolved",
+                &[
+                    ("path", &u.path),
+                    ("line", &u.line.to_string()),
+                    ("rule", &u.rule_id),
+                    ("token", &u.token),
+                ]
+            )
+        );
+    }
+    eprintln!(
+        "{}",
+        tf(
+            lang,
+            "cli.unresolved_total",
+            &[("n", &report.unresolved.len().to_string())]
+        )
+    );
 }
 
 fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {

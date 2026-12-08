@@ -69,9 +69,17 @@ confidence = "high"
 
 [[rule]]
 id = "rb.rbnacl"
-pattern = '''\bRbNaCl::(?P<alg>Boxes::Curve25519XSalsa20Poly1305|Box|PrivateKey|SigningKey|GroupElements::Curve25519)\b'''
-algorithm = "{alg}"
-operation = "usage"
+pattern = '''\bRbNaCl::(?:Boxes::Curve25519XSalsa20Poly1305|Box|PrivateKey|PublicKey|GroupElements::Curve25519)\b'''
+algorithm = "x25519"
+operation = "key-agreement"
+api = "RbNaCl"
+confidence = "high"
+
+[[rule]]
+id = "rb.rbnacl.signing"
+pattern = '''\bRbNaCl::(?:SigningKey|VerifyKey|Signatures::Ed25519::\w+)\b'''
+algorithm = "ed25519"
+operation = "sign"
 api = "RbNaCl"
 confidence = "high"
 

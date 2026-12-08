@@ -143,7 +143,7 @@ title.tr = "GODEBUG, Go'nun hibrit post-kuantum TLS anahtar değişimini kapatı
 
 [[rule]]
 id = "go.ssh.keytypes"
-pattern = '''ssh\.(?P<alg>KeyAlgoRSA|KeyAlgoDSA|KeyAlgoECDSA256|KeyAlgoED25519|InsecureCertAlgoDSAv01)\b'''
+pattern = '''ssh\.(?:KeyAlgo|InsecureKeyAlgo|CertAlgo|InsecureCertAlgo)(?P<alg>RSA|DSA|ECDSA256|ECDSA384|ECDSA521|ED25519|SKECDSA256|SKED25519)(?:v01)?\b'''
 algorithm = "{alg}"
 operation = "key-load"
 api = "x/crypto/ssh"
@@ -176,8 +176,20 @@ confidence = "high"
 
 [[rule]]
 id = "go.circl"
-pattern = '''"github\.com/cloudflare/circl/(?:kem|sign)/(?P<alg>mlkem|mldsa|kyber|dilithium|xwing|hybrid|slhdsa)[^"]*"'''
+pattern = '''"github\.com/cloudflare/circl/(?:kem|sign)/(?P<alg>mlkem|mldsa|kyber|dilithium|xwing|slhdsa)[^"]*"'''
 algorithm = "{alg}"
 operation = "usage"
 api = "Cloudflare CIRCL"
 confidence = "high"
+
+[[rule]]
+id = "go.circl.hybrid"
+pattern = '''"github\.com/cloudflare/circl/kem/hybrid[^"]*"'''
+algorithm = "x25519mlkem768"
+operation = "usage"
+api = "Cloudflare CIRCL"
+confidence = "medium"
+title.en = "Hybrid post-quantum KEM (CIRCL kem/hybrid)"
+title.tr = "Hibrit post-kuantum KEM (CIRCL kem/hybrid)"
+note.en = "The kem/hybrid package also offers pre-standard Kyber hybrids; make sure X25519MLKEM768 (not Kyber768X25519) is the scheme in use."
+note.tr = "kem/hybrid paketi standart öncesi Kyber hibritlerini de sunar; kullanılan şemanın Kyber768X25519 değil X25519MLKEM768 olduğundan emin olun."

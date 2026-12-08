@@ -19,6 +19,8 @@ operation = "negotiation"
 category = "config"
 confidence = "medium"
 case_sensitive = true
+title.en = "Cipher suite {suite}: {alg} key exchange"
+title.tr = "{suite} şifre takımı: {alg} anahtar değişimi"
 
 [[rule]]
 id = "generic.jwk-kty"

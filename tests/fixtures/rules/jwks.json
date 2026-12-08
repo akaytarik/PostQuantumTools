@@ -1,0 +1,6 @@
+{
+  "keys": [
+    { "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo" },
+    { "kty": "RSA", "alg": "RSA-OAEP-256", "n": "0vx7", "e": "AQAB" }
+  ]
+}
