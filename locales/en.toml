@@ -167,6 +167,14 @@ new = "New"
 fixed = "Fixed"
 unchanged = "Unchanged"
 
+[sarif]
+replace_with = "Replace with: {rep}"
+deadline = "deadline {date}"
+rule_single = "{alg} usage that needs post-quantum migration"
+rule_generic = "Cryptography that needs post-quantum migration ({rule})"
+rule_generic_full = "Rule {rule} matched these algorithms: {algs}. Each result names the algorithm found, its replacement and the migration deadline."
+rule_generic_help = "Follow the replacement and deadline given in each result. Inline suppression: add `pqtools:ignore[{rule}]` on the line."
+
 [rule.cert]
 public-key = "Certificate {subject} has a {alg} public key (valid until {not_after})"
 signature = "Certificate {subject} is signed with {alg} by {issuer}"

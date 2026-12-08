@@ -10,7 +10,7 @@ use crate::scan::{self, Scanners, walker::WalkOptions};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -98,7 +98,7 @@ pub enum Command {
     },
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct OutputArgs {
     /// Output format for stdout and for output files without a known extension.
     #[arg(short, long, value_name = "FORMAT")]
@@ -120,19 +120,25 @@ pub struct OutputArgs {
     pub baseline: Option<PathBuf>,
 }
 
-#[derive(Args, Debug)]
+#[derive(Args, Debug, Clone, Default)]
+pub struct ConfigArgs {
+    /// Configuration file (default: discover .pqtools.toml).
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+    /// Ignore .pqtools.toml.
+    #[arg(long, conflicts_with = "config")]
+    pub no_config: bool,
+}
+
+#[derive(Args, Debug, Default)]
 pub struct ScanArgs {
     /// Files or directories to scan.
     #[arg(default_value = ".")]
     pub paths: Vec<PathBuf>,
     #[command(flatten)]
     pub out: OutputArgs,
-    /// Configuration file (default: discover .pqtools.toml).
-    #[arg(long, value_name = "FILE")]
-    pub config: Option<PathBuf>,
-    /// Ignore .pqtools.toml.
-    #[arg(long)]
-    pub no_config: bool,
+    #[command(flatten)]
+    pub cfg: ConfigArgs,
     /// Additional rule pack file or directory.
     #[arg(long, value_name = "PATH")]
     pub rules: Vec<PathBuf>,
@@ -183,6 +189,8 @@ pub struct ProbeArgs {
     pub sni: Option<String>,
     #[command(flatten)]
     pub out: OutputArgs,
+    #[command(flatten)]
+    pub cfg: ConfigArgs,
 }
 
 #[derive(Args, Debug)]
@@ -191,6 +199,10 @@ pub struct ReportArgs {
     pub input: PathBuf,
     #[command(flatten)]
     pub out: OutputArgs,
+    /// Re-assess with this configuration (risk settings, asset classes and policy).
+    /// Without --config, --profile or --baseline the report's own scores are kept.
+    #[arg(long, value_name = "FILE")]
+    pub config: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -204,9 +216,23 @@ pub struct PlanArgs {
     /// Write the plan to a file instead of stdout (format inferred from .md / .json).
     #[arg(short, long, value_name = "FILE")]
     pub output: Option<PathBuf>,
-    /// Compliance profile used when scanning.
+    /// Compliance profile used when scanning or re-assessing.
     #[arg(long)]
     pub profile: Option<String>,
+    #[command(flatten)]
+    pub cfg: ConfigArgs,
+    /// Previous JSON report: findings already in it are left out of the plan.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+    /// Additional rule pack file or directory (when scanning).
+    #[arg(long, value_name = "PATH")]
+    pub rules: Vec<PathBuf>,
+    /// Glob pattern to exclude (repeatable, when scanning).
+    #[arg(long, value_name = "GLOB")]
+    pub exclude: Vec<String>,
+    /// Scanners to run (source, keys, config, deps). Default: all.
+    #[arg(long, value_delimiter = ',')]
+    pub scanners: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -313,13 +339,19 @@ pub fn run(cli: Cli) -> Result<i32> {
     }
 }
 
-fn load_config(a: &ScanArgs, lang: Lang, quiet: bool) -> Result<Config> {
+/// Loads `--config`, or discovers `.pqtools.toml` from `discover_from` upwards.
+fn load_config(
+    a: &ConfigArgs,
+    discover_from: Option<&Path>,
+    lang: Lang,
+    quiet: bool,
+) -> Result<Config> {
     if a.no_config {
         return Ok(Config::default());
     }
     let path = match &a.config {
         Some(p) => Some(p.clone()),
-        None => a.paths.first().and_then(|p| Config::discover(p)),
+        None => discover_from.and_then(Config::discover),
     };
     match path {
         Some(p) => {
@@ -352,7 +384,12 @@ fn parse_fail_on(s: Option<&str>) -> Result<Option<Severity>> {
 
 /// Runs a scan and assesses it; returns the report and the effective configuration.
 fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
-    let mut cfg = load_config(a, lang, a.out.quiet)?;
+    let mut cfg = load_config(
+        &a.cfg,
+        a.paths.first().map(PathBuf::as_path),
+        lang,
+        a.out.quiet,
+    )?;
     if let Some(p) = &a.out.profile {
         cfg.risk.profile = p.clone();
     }
@@ -475,31 +512,77 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
         sni: a.sni.clone(),
         lang,
     };
-    let mut report = crate::probe::run(&opts);
-    apply_baseline(&mut report, &a.out, lang)?;
-    let mut cfg = Config::default();
+    let mut cfg = load_config(&a.cfg, Some(Path::new(".")), lang, a.out.quiet)?;
     if let Some(p) = &a.out.profile {
         cfg.risk.profile = p.clone();
     }
-    Engine::new(cfg, lang)?.assess(&mut report);
-    finish(report, &a.out, a.out.fail_on.as_deref(), lang, color)
+    if a.out.fail_on.is_some() {
+        cfg.policy.fail_on = a.out.fail_on.clone();
+    }
+    let engine = Engine::new(cfg, lang)?;
+    let mut report = crate::probe::run(&opts);
+    apply_baseline(&mut report, &a.out, lang)?;
+    engine.assess(&mut report);
+    finish(
+        report,
+        &a.out,
+        engine.config.policy.fail_on.as_deref(),
+        lang,
+        color,
+    )
+}
+
+/// Re-assesses a loaded JSON report when the caller asked for it (`--profile`,
+/// `--baseline` or `--config`); otherwise the report's own scores, findings
+/// and suppressions are kept as they are. Without `--config` the risk settings
+/// recorded in the report (profile, CRQC year, migration time, shelf life) and
+/// its policy suppressions are reused. Returns the configured `fail_on`, if any.
+fn reassess_loaded(
+    report: &mut ScanReport,
+    out: &OutputArgs,
+    config: Option<&Path>,
+    lang: Lang,
+) -> Result<Option<String>> {
+    if out.profile.is_none() && out.baseline.is_none() && config.is_none() {
+        return Ok(None);
+    }
+    let mut cfg = match config {
+        Some(p) => load_config(
+            &ConfigArgs {
+                config: Some(p.to_path_buf()),
+                no_config: false,
+            },
+            None,
+            lang,
+            out.quiet,
+        )?,
+        None => {
+            let mut cfg = Config::default();
+            if let Some(r) = &report.scan.risk {
+                cfg.risk.profile = r.profile.clone();
+                cfg.risk.crqc_year = r.crqc_year;
+                cfg.risk.migration_years = r.migration_years;
+                cfg.risk.shelf_life = r.shelf_life;
+            } else if !report.scan.profile.is_empty() {
+                cfg.risk.profile = report.scan.profile.clone();
+            }
+            cfg
+        }
+    };
+    if let Some(p) = &out.profile {
+        cfg.risk.profile = p.clone();
+    }
+    let mut engine = Engine::new(cfg, lang)?;
+    engine.keep_policy = config.is_none();
+    apply_baseline(report, out, lang)?;
+    engine.assess(report);
+    Ok(engine.config.policy.fail_on.clone())
 }
 
 fn cmd_report(a: ReportArgs, lang: Lang, color: bool) -> Result<i32> {
     let mut report = report::load_json(&a.input)?;
-    apply_baseline(&mut report, &a.out, lang)?;
-    let mut cfg = Config::default();
-    cfg.risk.profile = a
-        .out
-        .profile
-        .clone()
-        .unwrap_or_else(|| report.scan.profile.clone());
-    if cfg.risk.profile.is_empty() {
-        cfg.risk.profile = "nist".into();
-    }
-    let engine = Engine::new(cfg, lang)?;
-    engine.assess(&mut report);
-    let fail_on = a.out.fail_on.clone();
+    let configured = reassess_loaded(&mut report, &a.out, a.config.as_deref(), lang)?;
+    let fail_on = a.out.fail_on.clone().or(configured);
     finish(report, &a.out, fail_on.as_deref(), lang, color)
 }
 
@@ -614,25 +697,25 @@ fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
         && a.input[0]
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let out = OutputArgs {
+        profile: a.profile.clone(),
+        baseline: a.baseline.clone(),
+        quiet: true,
+        ..Default::default()
+    };
     let report = if is_json {
         let mut r = report::load_json(&a.input[0])?;
-        let mut cfg = Config::default();
-        cfg.risk.profile = a.profile.clone().unwrap_or_else(|| r.scan.profile.clone());
-        if cfg.risk.profile.is_empty() {
-            cfg.risk.profile = "nist".into();
-        }
-        Engine::new(cfg, lang)?.assess(&mut r);
+        reassess_loaded(&mut r, &out, a.cfg.config.as_deref(), lang)?;
         r
     } else {
-        let mut argv: Vec<std::ffi::OsString> = vec!["pqtools".into(), "scan".into(), "-q".into()];
-        if let Some(p) = &a.profile {
-            argv.push("--profile".into());
-            argv.push(p.into());
-        }
-        argv.extend(a.input.iter().map(|p| p.clone().into_os_string()));
-        let cli = Cli::try_parse_from(argv)?;
-        let Command::Scan(sa) = cli.command else {
-            unreachable!()
+        let sa = ScanArgs {
+            paths: a.input.clone(),
+            out,
+            cfg: a.cfg.clone(),
+            rules: a.rules.clone(),
+            exclude: a.exclude.clone(),
+            scanners: a.scanners.clone(),
+            ..Default::default()
         };
         scan_report(&sa, lang)?.0
     };

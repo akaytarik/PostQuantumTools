@@ -1,28 +1,98 @@
 //! SARIF 2.1.0 output (GitHub code scanning, Azure DevOps, GitLab).
 
-use crate::i18n::Lang;
+use crate::i18n::{Lang, tf};
 use crate::kb::kb;
-use crate::model::{Finding, ScanReport};
+use crate::model::{Confidence, Finding, ScanReport};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const INFO_URI: &str = "https://github.com/akaytarik/PostQuantumTools";
 
-fn rule_entry(f: &Finding, lang: Lang) -> Value {
-    let summary = kb().summary(&f.algorithm.id, lang);
-    let help = f.remediation.clone().unwrap_or_else(|| summary.clone());
+/// One SARIF rule describes every result of a pqtools rule, so its text is
+/// derived from all of them: the algorithm family when the rule only ever
+/// matched one, generic wording otherwise, and the highest severity seen.
+fn rule_entry(rule_id: &str, findings: &[&Finding], lang: Lang) -> Value {
+    let worst = findings
+        .iter()
+        .max_by_key(|f| (f.severity, std::cmp::Reverse(f.status)))
+        .expect("a rule entry has at least one finding");
+    let families: BTreeSet<&str> = findings.iter().map(|f| f.algorithm.id.as_str()).collect();
+    let family_name = |id: &str| {
+        kb().get(id).map(|a| a.name.clone()).unwrap_or_else(|| {
+            findings
+                .iter()
+                .find(|f| f.algorithm.id == id)
+                .map(|f| f.algorithm.name.clone())
+                .unwrap_or_else(|| id.to_string())
+        })
+    };
+    let (short, full, help) = if families.len() == 1 {
+        let id = *families.iter().next().expect("one family");
+        let name = family_name(id);
+        let summary = kb().summary(id, lang);
+        let remediation = kb().remediation(id, lang);
+        let fallback = || {
+            worst
+                .remediation
+                .clone()
+                .unwrap_or_else(|| worst.title.clone())
+        };
+        (
+            tf(lang, "sarif.rule_single", &[("alg", &name)]),
+            if summary.is_empty() {
+                fallback()
+            } else {
+                summary
+            },
+            if remediation.is_empty() {
+                fallback()
+            } else {
+                remediation
+            },
+        )
+    } else {
+        let algs = families
+            .iter()
+            .map(|id| family_name(id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        (
+            tf(lang, "sarif.rule_generic", &[("rule", rule_id)]),
+            tf(
+                lang,
+                "sarif.rule_generic_full",
+                &[("rule", rule_id), ("algs", &algs)],
+            ),
+            tf(lang, "sarif.rule_generic_help", &[("rule", rule_id)]),
+        )
+    };
+    let mut tags: Vec<&str> = vec!["security", "cryptography", "post-quantum"];
+    let statuses: BTreeSet<&str> = findings.iter().map(|f| f.status.as_str()).collect();
+    let primitives: BTreeSet<&str> = findings.iter().map(|f| f.primitive.as_str()).collect();
+    tags.extend(statuses);
+    tags.extend(primitives);
+    let precision = match findings
+        .iter()
+        .map(|f| f.confidence)
+        .max()
+        .unwrap_or_default()
+    {
+        Confidence::High => "high",
+        Confidence::Medium => "medium",
+        Confidence::Low => "low",
+    };
     json!({
-        "id": f.rule_id,
-        "name": f.rule_id.replace(['.', '#', '-'], "_"),
-        "shortDescription": { "text": format!("{} ({})", f.algorithm.name, f.status.as_str()) },
-        "fullDescription": { "text": if summary.is_empty() { f.title.clone() } else { summary } },
+        "id": rule_id,
+        "name": rule_id.replace(['.', '#', '-'], "_"),
+        "shortDescription": { "text": short },
+        "fullDescription": { "text": full },
         "help": { "text": help.clone(), "markdown": help },
-        "helpUri": format!("{INFO_URI}/blob/main/docs/rules.md"),
-        "defaultConfiguration": { "level": f.severity.sarif_level() },
+        "helpUri": format!("{INFO_URI}/blob/main/docs/writing-rules.md"),
+        "defaultConfiguration": { "level": worst.severity.sarif_level() },
         "properties": {
-            "tags": ["security", "cryptography", "post-quantum", f.status.as_str(), f.primitive.as_str()],
-            "security-severity": f.severity.security_severity(),
-            "precision": match f.confidence { crate::model::Confidence::High => "high", crate::model::Confidence::Medium => "medium", crate::model::Confidence::Low => "low" },
+            "tags": tags,
+            "security-severity": worst.severity.security_severity(),
+            "precision": precision,
         }
     })
 }
@@ -53,18 +123,31 @@ fn location(f: &Finding) -> Value {
 }
 
 pub fn build(r: &ScanReport, lang: Lang) -> Value {
-    let mut rules: BTreeMap<String, Value> = BTreeMap::new();
+    let reported: Vec<&Finding> = r
+        .findings
+        .iter()
+        .filter(|f| f.status.needs_action())
+        .collect();
+    let mut by_rule: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
+    for f in &reported {
+        by_rule.entry(f.rule_id.as_str()).or_default().push(f);
+    }
+    let rules: BTreeMap<&str, Value> = by_rule
+        .iter()
+        .map(|(id, fs)| (*id, rule_entry(id, fs, lang)))
+        .collect();
     let mut results = Vec::new();
-    for f in r.findings.iter().filter(|f| f.status.needs_action()) {
-        rules
-            .entry(f.rule_id.clone())
-            .or_insert_with(|| rule_entry(f, lang));
+    for f in reported {
         let mut text = f.title.clone();
         if let Some(rep) = &f.replacement {
-            text.push_str(&format!(". Replace with: {rep}"));
+            text.push_str(". ");
+            text.push_str(&tf(lang, "sarif.replace_with", &[("rep", rep)]));
         }
         if let Some(d) = &f.deadline {
-            text.push_str(&format!(" (deadline {d})"));
+            text.push_str(&format!(
+                " ({})",
+                tf(lang, "sarif.deadline", &[("date", d)])
+            ));
         }
         let mut res = json!({
             "ruleId": f.rule_id,
@@ -81,7 +164,11 @@ pub fn build(r: &ScanReport, lang: Lang) -> Value {
             }
         });
         if let Some(reason) = &f.suppressed {
-            res["suppressions"] = json!([{ "kind": if reason == "inline" { "inSource" } else { "external" }, "justification": reason }]);
+            res["suppressions"] = json!([{
+                "kind": if reason == "inline" { "inSource" } else { "external" },
+                "status": "accepted",
+                "justification": reason,
+            }]);
         }
         results.push(res);
     }
@@ -106,4 +193,69 @@ pub fn build(r: &ScanReport, lang: Lang) -> Value {
             }
         }]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn finding(id: &str, rule: &str, alg: &str, name: &str, severity: &str) -> Finding {
+        serde_json::from_value(json!({
+            "id": id, "rule_id": rule, "category": "code", "title": format!("{name} found"),
+            "algorithm": {"id": alg, "name": name}, "primitive": "signature",
+            "operation": "sign", "status": "vulnerable", "severity": severity, "score": 70,
+            "confidence": "high", "location": {"path": "a.py", "line": 1},
+            "replacement": "ML-DSA-65", "deadline": "2030-12-31"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn rules_are_generic_and_results_localised() {
+        let mut r = ScanReport::new();
+        r.findings = vec![
+            finding("1", "multi", "ecdsa", "ECDSA P-256", "medium"),
+            finding("2", "multi", "rsa", "RSA-2048", "high"),
+            finding("3", "single", "rsa", "RSA-1024", "critical"),
+            finding("4", "single", "rsa", "RSA-2048", "high"),
+        ];
+        r.findings[3].suppressed = Some("inline".into());
+        let v = build(&r, Lang::Tr);
+        let run = &v["runs"][0];
+        let rules = run["tool"]["driver"]["rules"].as_array().unwrap();
+        let rule = |id: &str| rules.iter().find(|r| r["id"] == id).unwrap();
+        let multi = rule("multi");
+        let text = multi["shortDescription"]["text"].as_str().unwrap();
+        assert!(
+            text.contains("multi") && !text.contains("ECDSA P-256"),
+            "{text}"
+        );
+        assert_eq!(multi["defaultConfiguration"]["level"], "error");
+        let single = rule("single");
+        let text = single["shortDescription"]["text"].as_str().unwrap();
+        assert!(text.contains("RSA") && !text.contains("1024"), "{text}");
+        assert!(
+            single["helpUri"]
+                .as_str()
+                .unwrap()
+                .ends_with("/blob/main/docs/writing-rules.md")
+        );
+
+        let results = run["results"].as_array().unwrap();
+        let msg = results[0]["message"]["text"].as_str().unwrap();
+        assert!(msg.contains("Şununla değiştirin: ML-DSA-65"), "{msg}");
+        assert!(msg.contains("son tarih 2030-12-31"), "{msg}");
+        let sup = results
+            .iter()
+            .find(|r| r["partialFingerprints"]["pqtools/v1"] == "4")
+            .unwrap();
+        assert_eq!(sup["suppressions"][0]["status"], "accepted");
+        assert_eq!(sup["suppressions"][0]["kind"], "inSource");
+
+        let en = build(&r, Lang::En);
+        let msg = en["runs"][0]["results"][0]["message"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(msg.contains("Replace with: ML-DSA-65") && msg.contains("deadline 2030-12-31"));
+    }
 }

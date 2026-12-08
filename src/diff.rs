@@ -46,12 +46,14 @@ pub fn compare(base: &ScanReport, head: &ScanReport) -> Diff {
 }
 
 /// Marks findings already present in `baseline` as suppressed, so only new
-/// findings count towards `--fail-on`. Returns how many were suppressed.
+/// findings count towards `--fail-on`. Only findings that need action are
+/// suppressed: safe and hybrid findings stay visible in the inventory.
+/// Returns how many were suppressed.
 pub fn apply_baseline(report: &mut ScanReport, baseline: &ScanReport) -> usize {
     let ids: HashSet<&str> = baseline.findings.iter().map(|f| f.id.as_str()).collect();
     let mut n = 0;
     for f in report.findings.iter_mut() {
-        if f.suppressed.is_none() && ids.contains(f.id.as_str()) {
+        if f.suppressed.is_none() && f.status.needs_action() && ids.contains(f.id.as_str()) {
             f.suppressed = Some("baseline".into());
             n += 1;
         }
@@ -158,6 +160,7 @@ pub fn render_markdown(d: &Diff, lang: Lang) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::QuantumStatus;
 
     #[test]
     fn diff_by_id() {
@@ -183,5 +186,14 @@ mod tests {
         assert_eq!(d.unchanged, 1);
         assert_eq!(apply_baseline(&mut b, &a), 1);
         assert!(b.findings[0].is_suppressed());
+
+        // Safe findings present in the baseline stay unsuppressed.
+        let mut safe = mk("4");
+        safe.status = QuantumStatus::Safe;
+        a.findings.push(safe.clone());
+        let mut c = ScanReport::new();
+        c.findings = vec![safe];
+        assert_eq!(apply_baseline(&mut c, &a), 0);
+        assert!(!c.findings[0].is_suppressed());
     }
 }

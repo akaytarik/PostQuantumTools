@@ -189,3 +189,193 @@ operation = "encrypt"
         assert!(err.contains("1 unresolved algorithm capture(s)"), "{err}");
     }
 }
+
+fn categories(plan: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    plan["waves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|w| w["items"].as_array().unwrap().iter())
+        .map(|i| i["category"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn report_keeps_scores_unless_reassessed() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("pq.toml");
+    std::fs::write(
+        &cfg,
+        "[risk]\ncrqc_year = 2030\nmigration_years = 4\n\n[[policy.ignore]]\nrule = \"py.hashlib\"\nreason = \"cache keys\"\n",
+    )
+    .unwrap();
+    let report = dir.path().join("r.json");
+    let st = bin()
+        .arg("scan")
+        .arg(example())
+        .args(["-q", "--fail-on", "never", "--config"])
+        .arg(&cfg)
+        .arg("-o")
+        .arg(&report)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let original = json(&report);
+    assert_eq!(original["scan"]["risk"]["crqc_year"], 2030);
+    let policy = |r: &serde_json::Value| {
+        r["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| {
+                f["suppressed"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with("policy:"))
+            })
+            .count()
+    };
+    assert!(policy(&original) > 0);
+
+    // Plain re-rendering keeps findings, scores and suppressions untouched.
+    let out = dir.path().join("same.json");
+    bin()
+        .arg("report")
+        .arg(&report)
+        .args(["-q", "-o"])
+        .arg(&out)
+        .status()
+        .unwrap();
+    let same = json(&out);
+    assert_eq!(same["findings"], original["findings"]);
+    assert_eq!(same["summary"], original["summary"]);
+
+    // --profile re-assesses but keeps the recorded risk settings and policy.
+    let out = dir.path().join("cnsa2.json");
+    bin()
+        .arg("report")
+        .arg(&report)
+        .args(["-q", "--profile", "cnsa2", "-o"])
+        .arg(&out)
+        .status()
+        .unwrap();
+    let re = json(&out);
+    assert_eq!(re["scan"]["profile"], "cnsa2");
+    assert_eq!(re["scan"]["risk"]["crqc_year"], 2030);
+    assert_eq!(re["scan"]["risk"]["migration_years"], 4);
+    assert_eq!(policy(&re), policy(&original));
+
+    // --config re-assesses with that file's settings and policy.
+    let other = dir.path().join("other.toml");
+    std::fs::write(&other, "[risk]\ncrqc_year = 2035\n").unwrap();
+    let out = dir.path().join("other.json");
+    bin()
+        .arg("report")
+        .arg(&report)
+        .args(["-q", "--config"])
+        .arg(&other)
+        .arg("-o")
+        .arg(&out)
+        .status()
+        .unwrap();
+    let re = json(&out);
+    assert_eq!(re["scan"]["risk"]["crqc_year"], 2035);
+    assert_eq!(policy(&re), 0);
+}
+
+#[test]
+fn probe_loads_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("pq.toml");
+    std::fs::write(&cfg, "[risk]\ncrqc_year = 2031\nprofile = \"cnsa2\"\n").unwrap();
+    let run = |extra: &[&str]| {
+        bin()
+            .args([
+                "probe",
+                "tls",
+                "127.0.0.1:1",
+                "--timeout",
+                "1",
+                "-f",
+                "json",
+            ])
+            .args(extra)
+            .current_dir(dir.path())
+            .output()
+            .unwrap()
+    };
+    let o = run(&["--config", cfg.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("authorised to test"));
+    let r: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(r["scan"]["risk"]["crqc_year"], 2031);
+    assert_eq!(r["scan"]["profile"], "cnsa2");
+
+    // Discovered from the working directory, and ignored with --no-config.
+    std::fs::copy(&cfg, dir.path().join(".pqtools.toml")).unwrap();
+    let r: serde_json::Value = serde_json::from_slice(&run(&[]).stdout).unwrap();
+    assert_eq!(r["scan"]["risk"]["crqc_year"], 2031);
+    let r: serde_json::Value = serde_json::from_slice(&run(&["--no-config"]).stdout).unwrap();
+    assert_eq!(r["scan"]["profile"], "nist");
+
+    let both = run(&["--no-config", "--config", cfg.to_str().unwrap()]);
+    assert_eq!(both.status.code(), Some(2));
+}
+
+#[test]
+fn plan_accepts_scan_options() {
+    let plan = |extra: &[&str]| -> serde_json::Value {
+        let o = bin()
+            .args(["plan", "-f", "json"])
+            .arg(example())
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+    let all = plan(&[]);
+    assert!(categories(&all).len() > 1);
+    let deps = plan(&["--scanners", "deps"]);
+    assert_eq!(
+        categories(&deps).into_iter().collect::<Vec<_>>(),
+        vec!["dependency".to_string()]
+    );
+    let no_py = plan(&["--exclude", "**/*.py", "--no-config"]);
+    let locs: Vec<String> = no_py["waves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|w| w["items"].as_array().unwrap().iter())
+        .flat_map(|i| i["locations"].as_array().unwrap().iter())
+        .map(|l| l.as_str().unwrap().to_string())
+        .collect();
+    assert!(!locs.is_empty());
+    assert!(locs.iter().all(|l| !l.contains(".py:")), "{locs:?}");
+    let cnsa = plan(&["--profile", "cnsa2"]);
+    assert_eq!(cnsa["profile"], "cnsa2");
+
+    // A baseline equal to the current state leaves nothing to plan.
+    let dir = tempfile::tempdir().unwrap();
+    let report = dir.path().join("r.json");
+    bin()
+        .arg("scan")
+        .arg(example())
+        .args(["-q", "--fail-on", "never", "-o"])
+        .arg(&report)
+        .status()
+        .unwrap();
+    let base = plan(&["--baseline", report.to_str().unwrap()]);
+    let actionable: usize = base["waves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["items"].as_array().unwrap().len())
+        .sum();
+    let before: usize = all["waves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["items"].as_array().unwrap().len())
+        .sum();
+    assert!(actionable < before, "{actionable} vs {before}");
+}

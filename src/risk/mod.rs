@@ -5,8 +5,8 @@ use crate::config::{Config, IgnoreRule};
 use crate::i18n::Lang;
 use crate::kb::profiles::{self, Profile};
 use crate::model::{
-    Category, Confidence, Dimension, Finding, Primitive, QuantumStatus, ScanReport, Severity,
-    Summary,
+    Category, Confidence, Dimension, Finding, Primitive, QuantumStatus, RiskSettings, ScanReport,
+    Severity, Summary,
 };
 use globset::{Glob, GlobMatcher};
 use std::collections::BTreeMap;
@@ -79,6 +79,9 @@ pub struct Engine {
     pub config: Config,
     pub today: Date,
     pub lang: Lang,
+    /// Keep `policy:` suppressions already present in a loaded report instead
+    /// of re-deriving them from this engine's (possibly default) policy.
+    pub keep_policy: bool,
     assets: Vec<AssetMatcher>,
     ignores: Vec<IgnoreMatcher>,
 }
@@ -141,6 +144,7 @@ impl Engine {
             config,
             today,
             lang,
+            keep_policy: false,
             assets,
             ignores,
         })
@@ -158,15 +162,7 @@ impl Engine {
     /// Profile-specific strength requirements (e.g. CNSA 2.0 requires AES-256, ML-KEM-1024).
     fn profile_status(&self, f: &Finding) -> Option<(QuantumStatus, String)> {
         let p = self.profile;
-        let param_num = || {
-            f.algorithm.param.as_deref().and_then(|s| {
-                s.chars()
-                    .filter(|c| c.is_ascii_digit())
-                    .collect::<String>()
-                    .parse::<u32>()
-                    .ok()
-            })
-        };
+        let param_num = || f.algorithm.param.as_deref().and_then(last_number);
         let (status, need) = match f.algorithm.id.as_str() {
             "aes" => match f.algorithm.bits {
                 Some(b) if b < p.min_aes_bits => {
@@ -186,6 +182,16 @@ impl Engine {
                 }
                 _ => return None,
             },
+            // Hybrid KEMs carry the strength of their ML-KEM component.
+            id if hybrid_mlkem_level(id, f.algorithm.param.as_deref()).is_some() => {
+                match hybrid_mlkem_level(id, f.algorithm.param.as_deref()) {
+                    Some(n) if n < p.min_mlkem => (
+                        QuantumStatus::Weak,
+                        format!("ML-KEM-{} (SecP384r1MLKEM1024)", p.min_mlkem),
+                    ),
+                    _ => return None,
+                }
+            }
             "ml-dsa" => match param_num() {
                 Some(n) if n < p.min_mldsa => {
                     (QuantumStatus::Weak, format!("ML-DSA-{}", p.min_mldsa))
@@ -309,7 +315,23 @@ impl Engine {
     pub fn assess(&self, report: &mut ScanReport) {
         let r = &self.config.risk;
         for f in report.findings.iter_mut() {
+            // Re-assessment: undo what an earlier profile and policy changed.
+            if let Some(orig) = f.context.remove(STATUS_BEFORE_PROFILE)
+                && let Ok(st) = orig.parse()
+            {
+                f.status = st;
+            }
+            f.context.remove("profile_requires");
+            if !self.keep_policy
+                && f.suppressed
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("policy:"))
+            {
+                f.suppressed = None;
+            }
             if let Some((st, need)) = self.profile_status(f) {
+                f.context
+                    .insert(STATUS_BEFORE_PROFILE.into(), f.status.as_str().into());
                 f.status = st;
                 f.context.insert("profile_requires".into(), need);
             }
@@ -353,6 +375,12 @@ impl Engine {
         });
         report.scan.profile = self.profile.id.to_string();
         report.scan.lang = self.lang.code().to_string();
+        report.scan.risk = Some(RiskSettings {
+            profile: self.profile.id.to_string(),
+            crqc_year: r.crqc_year,
+            migration_years: r.migration_years,
+            shelf_life: r.shelf_life,
+        });
         report.summary = summarize(report, self);
     }
 
@@ -366,6 +394,32 @@ impl Engine {
     }
 }
 
+/// Context key holding a finding's status before a profile raised it to weak.
+const STATUS_BEFORE_PROFILE: &str = "status_before_profile";
+
+/// The last run of digits in a parameter (`SHA3-256` → 256, `ML-KEM-768` → 768).
+fn last_number(s: &str) -> Option<u32> {
+    let end = s.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let start = s[..end]
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + 1);
+    s[start..end].parse().ok()
+}
+
+/// ML-KEM parameter set inside a hybrid KEM.
+fn hybrid_mlkem_level(id: &str, param: Option<&str>) -> Option<u32> {
+    match id {
+        "x25519mlkem768"
+        | "secp256r1mlkem768"
+        | "mlkem768x25519-sha256"
+        | "x-wing"
+        | "x25519kyber768" => Some(768),
+        "secp384r1mlkem1024" => Some(1024),
+        "composite-ml-kem" => param.and_then(last_number).or(Some(768)),
+        _ => None,
+    }
+}
+
 pub const DIMENSIONS: &[(&str, u8)] = &[
     ("key-exchange", 35),
     ("signatures", 20),
@@ -374,11 +428,23 @@ pub const DIMENSIONS: &[(&str, u8)] = &[
     ("network", 15),
 ];
 
-fn dimension_of(f: &Finding) -> Vec<&'static str> {
+/// Readiness dimensions a finding counts in.
+///
+/// Network rule: when the report has probed endpoints, each reachable endpoint
+/// counts once in the network dimension and the findings that describe those
+/// endpoints count only in their primitive's dimension (no double counting).
+/// Without endpoints, network findings count in the network dimension.
+fn dimension_of(f: &Finding, has_endpoints: bool) -> Vec<&'static str> {
     let mut v = Vec::new();
-    if f.category == Category::Network {
+    if f.category == Category::Network && !has_endpoints {
         v.push("network");
     }
+    // Key generation / loading of RSA, DH, EC keys establishes keys as often as
+    // it signs: it counts as key exchange even when classically broken.
+    let asymmetric_key = matches!(
+        f.algorithm.id.as_str(),
+        "rsa" | "dh" | "ecdh" | "ecc" | "elgamal" | "sm2" | "x25519" | "x448"
+    );
     match f.primitive {
         p if p.is_key_establishment() => v.push("key-exchange"),
         Primitive::Signature => v.push("signatures"),
@@ -388,7 +454,9 @@ fn dimension_of(f: &Finding) -> Vec<&'static str> {
         | Primitive::Mac
         | Primitive::Hash
         | Primitive::Kdf => v.push("symmetric"),
-        Primitive::Unknown if f.status != QuantumStatus::Broken => v.push("key-exchange"),
+        Primitive::Unknown if asymmetric_key || f.status != QuantumStatus::Broken => {
+            v.push("key-exchange")
+        }
         _ => {}
     }
     v.push("hygiene");
@@ -422,6 +490,7 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
     s.suppressed = report.findings.iter().filter(|f| f.is_suppressed()).count();
     let mut dims: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
     let mut next_deadline: Option<String> = None;
+    let has_endpoints = report.endpoints.iter().any(|e| e.reachable);
     for f in &report.findings {
         // Baseline-suppressed findings are still real debt: they count towards
         // readiness but not towards the active totals or --fail-on.
@@ -432,50 +501,50 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
         if !baseline {
             count_active(&mut s, f, &mut next_deadline);
         }
-        readiness_weight(&mut dims, f);
+        readiness_weight(&mut dims, f, has_endpoints);
     }
     finish_summary(s, dims, next_deadline, report, engine)
 }
 
 fn count_active(s: &mut Summary, f: &Finding, next_deadline: &mut Option<String>) {
-    {
-        *s.by_severity.entry(f.severity.as_str().into()).or_default() += 1;
-        *s.by_status.entry(f.status.as_str().into()).or_default() += 1;
-        *s.by_category.entry(f.category.as_str().into()).or_default() += 1;
-        if f.status.needs_action() {
-            *s.by_algorithm.entry(f.algorithm.name.clone()).or_default() += 1;
-            if let Some(d) = &f.deadline
-                && next_deadline.as_ref().is_none_or(|n| d < n)
-            {
-                *next_deadline = Some(d.clone());
-            }
+    *s.by_severity.entry(f.severity.as_str().into()).or_default() += 1;
+    *s.by_status.entry(f.status.as_str().into()).or_default() += 1;
+    *s.by_category.entry(f.category.as_str().into()).or_default() += 1;
+    if f.status.needs_action() {
+        *s.by_algorithm.entry(f.algorithm.name.clone()).or_default() += 1;
+        if let Some(d) = &f.deadline
+            && next_deadline.as_ref().is_none_or(|n| d < n)
+        {
+            *next_deadline = Some(d.clone());
         }
-        if f.hndl {
-            s.hndl_exposed += 1;
-        }
+    }
+    if f.hndl {
+        s.hndl_exposed += 1;
     }
 }
 
-fn readiness_weight(dims: &mut BTreeMap<&'static str, (f64, f64)>, f: &Finding) {
-    {
-        // Test code and low-confidence matches weigh less.
-        let mut w = 1.0;
-        if f.context.get("test").is_some_and(|v| v == "true") {
-            w *= 0.25;
-        }
-        if f.confidence == Confidence::Low {
-            w *= 0.5;
-        }
-        // Broken findings weigh more.
-        if f.status == QuantumStatus::Broken {
-            w *= 2.0;
-        }
-        for d in dimension_of(f) {
-            let e = dims.entry(d).or_default();
-            e.0 += w;
-            if is_ready(d, f) {
-                e.1 += w;
-            }
+fn readiness_weight(
+    dims: &mut BTreeMap<&'static str, (f64, f64)>,
+    f: &Finding,
+    has_endpoints: bool,
+) {
+    // Test code and low-confidence matches weigh less.
+    let mut w = 1.0;
+    if f.context.get("test").is_some_and(|v| v == "true") {
+        w *= 0.25;
+    }
+    if f.confidence == Confidence::Low {
+        w *= 0.5;
+    }
+    // Broken findings weigh more.
+    if f.status == QuantumStatus::Broken {
+        w *= 2.0;
+    }
+    for d in dimension_of(f, has_endpoints) {
+        let e = dims.entry(d).or_default();
+        e.0 += w;
+        if is_ready(d, f) {
+            e.1 += w;
         }
     }
 }
@@ -611,6 +680,86 @@ mod tests {
         let by = |id: &str| r.findings.iter().find(|f| f.algorithm.id == id).unwrap();
         assert_eq!(by("ml-kem").status, QuantumStatus::Weak);
         assert_eq!(by("aes").status, QuantumStatus::Weak);
+    }
+
+    #[test]
+    fn hybrid_groups_follow_the_profile_mlkem_minimum() {
+        let mut r = ScanReport::new();
+        for id in ["x25519mlkem768", "secp384r1mlkem1024", "x-wing"] {
+            r.findings.push(finding(
+                id,
+                None,
+                None,
+                Operation::Negotiation,
+                Category::Config,
+            ));
+        }
+        engine("nist").assess(&mut r);
+        assert!(r.findings.iter().all(|f| f.status == QuantumStatus::Hybrid));
+        engine("cnsa2").assess(&mut r);
+        fn st(r: &ScanReport, id: &str) -> QuantumStatus {
+            r.findings
+                .iter()
+                .find(|f| f.algorithm.id == id)
+                .unwrap()
+                .status
+        }
+        assert_eq!(st(&r, "x25519mlkem768"), QuantumStatus::Weak);
+        assert_eq!(st(&r, "x-wing"), QuantumStatus::Weak);
+        assert_eq!(st(&r, "secp384r1mlkem1024"), QuantumStatus::Hybrid);
+        // Re-assessing with a laxer profile restores the original status.
+        engine("nist").assess(&mut r);
+        assert_eq!(st(&r, "x25519mlkem768"), QuantumStatus::Hybrid);
+        assert!(
+            r.findings
+                .iter()
+                .all(|f| !f.context.contains_key("profile_requires"))
+        );
+        let risk = r.scan.risk.as_ref().unwrap();
+        assert_eq!(risk.profile, "nist");
+        assert_eq!(risk.crqc_year, Config::default().risk.crqc_year);
+    }
+
+    #[test]
+    fn parameter_numbers_and_sha3() {
+        assert_eq!(last_number("SHA3-256"), Some(256));
+        assert_eq!(last_number("ML-KEM-768"), Some(768));
+        assert_eq!(last_number("shake"), None);
+        let mut r = ScanReport::new();
+        r.findings.push(finding(
+            "sha3",
+            Some("SHA3-256"),
+            None,
+            Operation::Digest,
+            Category::Code,
+        ));
+        engine("cnsa2").assess(&mut r);
+        assert_eq!(r.findings[0].status, QuantumStatus::Weak);
+        assert_eq!(
+            r.findings[0]
+                .context
+                .get("profile_requires")
+                .map(String::as_str),
+            Some("SHA-384")
+        );
+    }
+
+    #[test]
+    fn dimensions_of_keygen_and_network_findings() {
+        let rsa = finding("rsa", None, Some(1024), Operation::Keygen, Category::Code);
+        assert_eq!(rsa.status, QuantumStatus::Broken);
+        assert!(dimension_of(&rsa, false).contains(&"key-exchange"));
+        let net = finding(
+            "ecdh",
+            Some("P-256"),
+            None,
+            Operation::Negotiation,
+            Category::Network,
+        );
+        assert!(dimension_of(&net, false).contains(&"network"));
+        assert!(!dimension_of(&net, true).contains(&"network"));
+        let md5 = finding("md5", None, None, Operation::Digest, Category::Code);
+        assert!(!dimension_of(&md5, false).contains(&"key-exchange"));
     }
 
     #[test]

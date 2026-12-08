@@ -165,6 +165,14 @@ new = "Yeni"
 fixed = "Düzeltilen"
 unchanged = "Değişmeyen"
 
+[sarif]
+replace_with = "Şununla değiştirin: {rep}"
+deadline = "son tarih {date}"
+rule_single = "Post-kuantum geçiş gerektiren {alg} kullanımı"
+rule_generic = "Post-kuantum geçiş gerektiren kriptografi ({rule})"
+rule_generic_full = "{rule} kuralı şu algoritmaları buldu: {algs}. Her sonuç bulunan algoritmayı, yerine geçecek algoritmayı ve geçiş son tarihini belirtir."
+rule_generic_help = "Her sonuçta verilen yerine geçecek algoritmayı ve son tarihi izleyin. Satır içi bastırma: satıra `pqtools:ignore[{rule}]` ekleyin."
+
 [rule.cert]
 public-key = "{subject} sertifikası {alg} açık anahtarı kullanıyor ({not_after} tarihine kadar geçerli)"
 signature = "{subject} sertifikası {issuer} tarafından {alg} ile imzalanmış"

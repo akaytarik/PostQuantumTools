@@ -20,7 +20,16 @@ Every algorithm in [`kb/algorithms.toml`](../kb/algorithms.toml) has a
 Key sizes, curves and hash names captured by a rule refine the status (an RSA
 key of 1024 bits is `broken`, 2048 bits `vulnerable`). The compliance profile
 then applies its minimums (`min_aes_bits`, `min_hash_bits`, `min_mlkem`,
-`min_mldsa`).
+`min_mldsa`). Hybrid key exchanges are checked against `min_mlkem` through
+their ML-KEM component: under `cnsa2` (ML-KEM-1024) X25519MLKEM768, X-Wing and
+mlkem768x25519-sha256 become `weak`, SecP384r1MLKEM1024 stays `hybrid`.
+
+The profile is applied on top of the scanner's classification, never on top of
+an earlier profile: re-assessing a JSON report with another `--profile`
+(`pqtools report r.json --profile eu`) restores the original status first. The
+risk settings used (profile, CRQC year, migration time, shelf life) are stored
+in the report under `scan.risk`; `pqtools report` and `pqtools plan` reuse
+them, and only re-assess when `--profile`, `--baseline` or `--config` is given.
 
 ## 2. Harvest now, decrypt later (HNDL)
 
@@ -108,6 +117,17 @@ weighted average of the areas that have items.
 | Symmetric and hashes | 10 | meets the profile's AES/SHA minimums |
 
 Test code weighs ×0.25, low-confidence matches ×0.5, broken findings ×2.
+
+Each finding counts once per area it belongs to. Network findings (probed TLS
+and SSH settings) land in *Network endpoints* only when the report has no
+reachable probed endpoints; when it does, each endpoint is counted once
+there and the per-setting findings only feed key exchange, signatures and
+hygiene, so a single server is never counted twice. A finding with no specific
+primitive (key generation, a library or runtime) counts towards key exchange,
+unless it is a broken symmetric or hash component, which only counts in
+hygiene; asymmetric keys (RSA, DH, ECDH, ECC, ElGamal, SM2, X25519, X448)
+always count towards key exchange.
+
 Grades: A ≥ 85, B ≥ 70, C ≥ 55, D ≥ 40, E ≥ 25, F below. Findings suppressed
 by a `--baseline` still count towards readiness; findings ignored by policy do
 not.

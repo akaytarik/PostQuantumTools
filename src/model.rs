@@ -642,6 +642,18 @@ pub struct ScanMeta {
     pub bytes_scanned: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scanners: Vec<String>,
+    /// Risk settings the report was assessed with (kept when it is re-rendered).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<RiskSettings>,
+}
+
+/// The Mosca / profile inputs of an assessment.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RiskSettings {
+    pub profile: String,
+    pub crqc_year: u16,
+    pub migration_years: u16,
+    pub shelf_life: u16,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

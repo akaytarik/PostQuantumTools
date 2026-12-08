@@ -39,7 +39,9 @@ Outputs: `readiness`, `grade`, `findings`, `report-dir` (holds `report.json`,
 Existing debt should not block every pull request. Two options:
 
 **Baseline file.** Commit a report once and pass it on every run. Findings in the
-baseline are suppressed (they still count towards the readiness score):
+baseline that need action (broken, vulnerable, weak) are suppressed; safe and
+hybrid findings stay visible in the inventory. Suppressed findings still count
+towards the readiness score:
 
 ```bash
 pqtools scan . -o .pqtools-baseline.json
@@ -48,6 +50,12 @@ pqtools scan . -o .pqtools-baseline.json
 ```bash
 pqtools scan . --baseline .pqtools-baseline.json --fail-on high
 ```
+
+`pqtools report report.json -o report.sarif` re-renders a saved report as is.
+It only re-scores when `--profile`, `--baseline` or `--config` is given, and
+then reuses the risk settings stored in the report. `pqtools plan` and
+`pqtools probe` read `.pqtools.toml` like `scan` does (`--config`,
+`--no-config`).
 
 **Diff against the target branch.** Scan both checkouts from the same
 relative root and compare. Exit code 1 when a new finding reaches the level:
