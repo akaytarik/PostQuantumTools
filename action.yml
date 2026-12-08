@@ -1,0 +1,113 @@
+name: "pqtools — post-quantum readiness scan"
+description: "Inventory quantum-vulnerable cryptography (code, certificates, keys, configs, dependencies), upload SARIF and gate pull requests."
+author: "PostQuantumTools"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Files or directories to scan (space separated)."
+    default: "."
+  profile:
+    description: "Compliance profile: nist, cnsa2, eu, us-federal, uk, au, ca, tr."
+    default: "nist"
+  fail-on:
+    description: "Fail when an active finding reaches this severity (critical, high, medium, low, never)."
+    default: "never"
+  baseline:
+    description: "Optional JSON report; findings already in it do not fail the build."
+    default: ""
+  sarif:
+    description: "Upload SARIF to GitHub code scanning (needs security-events: write)."
+    default: "true"
+  lang:
+    description: "Report language: en or tr."
+    default: "en"
+  args:
+    description: "Extra arguments passed to `pqtools scan`."
+    default: ""
+  version:
+    description: "pqtools version to install (a release tag such as v0.1.0), or 'source' to build this action's checkout."
+    default: "source"
+
+outputs:
+  readiness:
+    description: "PQC readiness score (0-100)."
+    value: ${{ steps.scan.outputs.readiness }}
+  grade:
+    description: "Readiness grade (A-F)."
+    value: ${{ steps.scan.outputs.grade }}
+  findings:
+    description: "Number of active findings."
+    value: ${{ steps.scan.outputs.findings }}
+  report-dir:
+    description: "Directory holding report.json, report.sarif, report.html, report.cdx.json and report.md."
+    value: ${{ steps.scan.outputs.dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install pqtools
+      shell: bash
+      env:
+        PQ_VERSION: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [ "$PQ_VERSION" = "source" ]; then
+          cargo install --locked --quiet --root "$RUNNER_TEMP/pqtools" --path "$ACTION_PATH"
+        else
+          cargo install --locked --quiet --root "$RUNNER_TEMP/pqtools" \
+            --git https://github.com/akaytarik/PostQuantumTools --tag "$PQ_VERSION" pqtools
+        fi
+        echo "$RUNNER_TEMP/pqtools/bin" >> "$GITHUB_PATH"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        PQ_PATH: ${{ inputs.path }}
+        PQ_PROFILE: ${{ inputs.profile }}
+        PQ_FAIL_ON: ${{ inputs.fail-on }}
+        PQ_BASELINE: ${{ inputs.baseline }}
+        PQ_LANG: ${{ inputs.lang }}
+        PQ_ARGS: ${{ inputs.args }}
+      run: |
+        set -uo pipefail
+        out="$RUNNER_TEMP/pqtools-report"
+        mkdir -p "$out"
+        extra=()
+        if [ -n "$PQ_BASELINE" ]; then extra+=(--baseline "$PQ_BASELINE"); fi
+        # shellcheck disable=SC2086
+        pqtools --lang "$PQ_LANG" --color never scan $PQ_PATH $PQ_ARGS "${extra[@]}" \
+          --profile "$PQ_PROFILE" --fail-on "$PQ_FAIL_ON" -q \
+          -o "$out/report.json" -o "$out/report.sarif" -o "$out/report.html" \
+          -o "$out/report.cdx.json" -o "$out/report.md"
+        code=$?
+        if [ -f "$out/report.json" ]; then
+          python3 - "$out/report.json" >> "$GITHUB_OUTPUT" <<'PY'
+        import json, sys
+        s = json.load(open(sys.argv[1]))["summary"]
+        print(f"readiness={s['readiness_score']}")
+        print(f"grade={s['grade']}")
+        print(f"findings={s['total_findings'] - s['suppressed']}")
+        PY
+          cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        echo "dir=$out" >> "$GITHUB_OUTPUT"
+        echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Upload SARIF
+      if: ${{ inputs.sarif == 'true' && always() && steps.scan.outputs.dir != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      continue-on-error: true
+      with:
+        sarif_file: ${{ steps.scan.outputs.dir }}/report.sarif
+        category: pqtools
+
+    - name: Enforce fail-on
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit_code }}
+      run: exit "${CODE:-0}"

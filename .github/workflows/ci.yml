@@ -30,3 +30,21 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: test
         run: cargo test --all-targets
+
+  dogfood:
+    name: scan fixtures with pqtools
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Scan the example project
+        run: |
+          cargo run --quiet -- scan examples/vulnerable-app --color never \
+            -o out/report.html -o out/report.sarif -o out/report.cdx.json -o out/report.json
+          cargo run --quiet -- plan out/report.json -f markdown >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqtools-example-report
+          path: out/

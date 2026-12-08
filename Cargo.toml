@@ -2,7 +2,7 @@
 name = "pqtools"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Post-quantum cryptography migration toolkit: discover, assess and plan the move to PQC"
 repository = "https://github.com/akaytarik/PostQuantumTools"
 readme = "README.md"

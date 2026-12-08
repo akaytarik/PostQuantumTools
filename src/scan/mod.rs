@@ -180,12 +180,17 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
         let outputs: Vec<FileOutput> = entries
             .par_iter()
             .map(|e| {
-                let display = if multi {
-                    format!(
-                        "{}/{}",
-                        target.display().to_string().trim_end_matches('/'),
-                        e.rel
-                    )
+                let tdisp = target.display().to_string();
+                let tdisp = tdisp.trim_end_matches('/');
+                let display = if target.is_file() {
+                    // A single file target: show the path as given.
+                    if multi {
+                        tdisp.to_string()
+                    } else {
+                        e.rel.clone()
+                    }
+                } else if multi {
+                    format!("{tdisp}/{}", e.rel)
                 } else {
                     e.rel.clone()
                 };

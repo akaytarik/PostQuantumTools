@@ -1,0 +1,14 @@
+# pre-commit (https://pre-commit.com) hooks. Usage in .pre-commit-config.yaml:
+#
+#   - repo: https://github.com/akaytarik/PostQuantumTools
+#     rev: v0.1.0
+#     hooks:
+#       - id: pqtools
+- id: pqtools
+  name: pqtools (post-quantum cryptography scan)
+  description: Blocks commits that add broken or quantum-vulnerable cryptography at or above the chosen severity.
+  entry: pqtools scan --quiet --color never --fail-on high
+  language: rust
+  pass_filenames: true
+  require_serial: true
+  types: [file]
