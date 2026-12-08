@@ -632,6 +632,21 @@ pub struct EndpointAsset {
     pub certificates: Vec<String>,
     /// Hybrid / pure post-quantum key exchange negotiated with a PQ-capable client.
     pub pq_ready: bool,
+    /// ALPN protocol the server selected (`h2`, `http/1.1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpn: Option<String>,
+    /// Signature scheme of the server's TLS 1.3 CertificateVerify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature_scheme: Option<String>,
+    /// STARTTLS protocol used to reach TLS (`smtp`, `imap`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starttls: Option<String>,
+    /// SSH: the server enforces strict key exchange (Terrapin, CVE-2023-48795).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_kex: Option<bool>,
+    /// SSH: host key type and size read from the server's key exchange reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_key: Option<AlgorithmRef>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

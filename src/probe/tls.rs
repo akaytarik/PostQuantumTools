@@ -1,32 +1,49 @@
-//! TLS probe. Detects hybrid post-quantum key exchange without implementing ML-KEM:
-//! a TLS 1.3 ClientHello that offers groups but sends *no* key share forces the
-//! server to answer with a HelloRetryRequest naming the group it wants (RFC 8446 §4.1.4).
+//! TLS probe. Detects hybrid and pure post-quantum key exchange without
+//! implementing ML-KEM: a TLS 1.3 ClientHello that offers groups but sends *no*
+//! key share forces the server to answer with a HelloRetryRequest naming the
+//! group (and cipher suite) it wants (RFC 8446 §4.1.4). The certificate chain of
+//! a TLS 1.3 server is read with a minimal X25519/P-256 handshake (see
+//! [`super::tls13`]); TLS 1.2 and older are probed with plain hellos.
 
-use super::{ProbeOptions, Target, net_finding};
+use super::{ProbeOptions, Target, net_finding, tls13};
+use crate::i18n::t as tr;
 use crate::kb::tls::{self as ktls, Kex};
 use crate::model::{EndpointAsset, Operation, Primitive, QuantumStatus, ScanIssue, ScanReport};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const X25519MLKEM768: u16 = 0x11ec;
 pub const SECP256R1MLKEM768: u16 = 0x11eb;
 pub const SECP384R1MLKEM1024: u16 = 0x11ed;
+pub const MLKEM512: u16 = 0x0200;
+pub const MLKEM768: u16 = 0x0201;
+pub const MLKEM1024: u16 = 0x0202;
 pub const X25519KYBER768_DRAFT: u16 = 0x6399;
-const PQ_GROUPS: &[u16] = &[
+pub const SECP256R1KYBER768_DRAFT: u16 = 0x639a;
+/// Standardised ML-KEM groups: hybrids (draft-ietf-tls-ecdhe-mlkem) and pure
+/// ML-KEM (draft-ietf-tls-mlkem), in the order offered.
+pub const STANDARD_PQ_GROUPS: &[u16] = &[
     X25519MLKEM768,
     SECP256R1MLKEM768,
     SECP384R1MLKEM1024,
-    X25519KYBER768_DRAFT,
+    MLKEM768,
+    MLKEM1024,
+    MLKEM512,
 ];
+/// Pre-standard Kyber drafts: deprecated, not interoperable with ML-KEM.
+pub const DRAFT_PQ_GROUPS: &[u16] = &[X25519KYBER768_DRAFT, SECP256R1KYBER768_DRAFT];
 const CLASSICAL_GROUPS: &[u16] = &[0x001d, 0x0017, 0x0018, 0x0019, 0x001e, 0x0100, 0x0101];
+const X25519: u16 = 0x001d;
 
-const HRR_RANDOM: [u8; 32] = [
+pub const HRR_RANDOM: [u8; 32] = [
     0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
     0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
 ];
 
-const TLS13_SUITES: &[u16] = &[0x1301, 0x1302, 0x1303];
+pub const TLS13_SUITES: &[u16] = &[0x1301, 0x1302, 0x1303];
+const AES_256_GCM_SHA384: u16 = 0x1302;
 const TLS12_SUITES: &[u16] = &[
     0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc009, 0xc013, 0xc00a, 0xc014, 0x009e, 0x009f,
     0x0033, 0x0039, 0x009c, 0x009d, 0x002f, 0x0035, 0xc012, 0x000a,
@@ -36,21 +53,28 @@ const SIG_ALGS: &[u16] = &[
     0x0403, 0x0503, 0x0603, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0807, 0x0808, 0x0904,
     0x0905, 0x0906, 0x0203, 0x0201,
 ];
+const ALPN: &[&str] = &["h2", "http/1.1"];
 
-fn pseudo_random(len: usize) -> Vec<u8> {
+/// Unpredictable-enough bytes for hello randoms and the probe's throwaway key
+/// shares: SHA-256 over time, process id and a global counter, so concurrent
+/// callers within the same clock tick never repeat.
+pub fn pseudo_random(len: usize) -> Vec<u8> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
+    let call = COUNTER.fetch_add(1, Ordering::Relaxed);
     let mut out = Vec::with_capacity(len);
-    let mut ctr = 0u32;
+    let mut block = 0u32;
     while out.len() < len {
         let mut h = Sha256::new();
         h.update(seed.to_le_bytes());
-        h.update(ctr.to_le_bytes());
+        h.update(call.to_le_bytes());
+        h.update(block.to_le_bytes());
         h.update(std::process::id().to_le_bytes());
         out.extend_from_slice(&h.finalize());
-        ctr += 1;
+        block += 1;
     }
     out.truncate(len);
     out
@@ -67,7 +91,7 @@ fn ext(out: &mut Vec<u8>, typ: u16, body: &[u8]) {
 }
 
 /// What a ClientHello offers.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Hello<'a> {
     /// `legacy_version` (0x0303 for TLS 1.2/1.3 hellos).
     pub version: u16,
@@ -75,9 +99,13 @@ pub struct Hello<'a> {
     pub versions: &'a [u16],
     pub suites: &'a [u16],
     pub groups: &'a [u16],
-    /// Groups to send key shares for (only X25519 supported; others are skipped).
-    pub key_shares: &'a [u16],
+    /// Key shares (group, public key); empty forces a HelloRetryRequest.
+    pub shares: &'a [(u16, Vec<u8>)],
     pub sni: Option<&'a str>,
+    /// ALPN protocols offered.
+    pub alpn: &'a [&'a str],
+    /// Cookie echoed from a HelloRetryRequest.
+    pub cookie: Option<&'a [u8]>,
 }
 
 /// Serialises a ClientHello record.
@@ -120,6 +148,16 @@ pub fn client_hello(h: &Hello<'_>) -> Vec<u8> {
         s.extend(u16b(*x));
     }
     ext(&mut exts, 0x000d, &s);
+    if !h.alpn.is_empty() {
+        let mut list = Vec::new();
+        for p in h.alpn {
+            list.push(p.len() as u8);
+            list.extend_from_slice(p.as_bytes());
+        }
+        let mut a = u16b(list.len() as u16).to_vec();
+        a.extend(list);
+        ext(&mut exts, 0x0010, &a);
+    }
     ext(&mut exts, 0x0017, &[]); // extended_master_secret
     ext(&mut exts, 0xff01, &[0]); // renegotiation_info
     if !h.versions.is_empty() {
@@ -129,13 +167,16 @@ pub fn client_hello(h: &Hello<'_>) -> Vec<u8> {
         }
         ext(&mut exts, 0x002b, &v);
         ext(&mut exts, 0x002d, &[1, 1]); // psk_key_exchange_modes: psk_dhe_ke
+        if let Some(c) = h.cookie {
+            let mut b = u16b(c.len() as u16).to_vec();
+            b.extend_from_slice(c);
+            ext(&mut exts, 0x002c, &b);
+        }
         let mut shares = Vec::new();
-        for &grp in h.key_shares {
-            if grp == 0x001d {
-                shares.extend(u16b(grp));
-                shares.extend(u16b(32));
-                shares.extend(pseudo_random(32));
-            }
+        for (grp, key) in h.shares {
+            shares.extend(u16b(*grp));
+            shares.extend(u16b(key.len() as u16));
+            shares.extend_from_slice(key);
         }
         let mut ks = Vec::new();
         ks.extend(u16b(shares.len() as u16));
@@ -168,6 +209,8 @@ pub struct ServerResponse {
     pub cipher: u16,
     /// Group from key_share (ServerHello / HelloRetryRequest) or ServerKeyExchange.
     pub group: Option<u16>,
+    /// ALPN protocol selected in a TLS ≤ 1.2 ServerHello.
+    pub alpn: Option<String>,
     pub certificates: Vec<Vec<u8>>,
 }
 
@@ -250,23 +293,29 @@ fn parse_server_hello(m: &[u8], r: &mut ServerResponse) {
         match et {
             0x002b if b.len() >= 2 => r.version = u16::from_be_bytes([b[0], b[1]]),
             0x0033 if b.len() >= 2 => r.group = Some(u16::from_be_bytes([b[0], b[1]])),
+            0x0010 if b.len() >= 3 => {
+                let n = b[2] as usize;
+                r.alpn = b
+                    .get(3..3 + n)
+                    .and_then(|x| String::from_utf8(x.to_vec()).ok());
+            }
             _ => {}
         }
         p += 4 + len;
     }
 }
 
-/// Sends one ClientHello and parses the reply.
+/// Sends one ClientHello on a fresh connection and parses the reply.
 pub fn exchange(
     t: &Target,
-    timeout: Duration,
+    opts: &ProbeOptions,
     hello: &Hello<'_>,
 ) -> std::io::Result<ServerResponse> {
-    let mut s = t.connect(timeout)?;
+    let mut s = opts.open(t)?;
     s.write_all(&client_hello(hello))?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16384];
-    let deadline = std::time::Instant::now() + timeout;
+    let deadline = std::time::Instant::now() + opts.timeout;
     loop {
         match s.read(&mut chunk) {
             Ok(0) => break,
@@ -330,36 +379,87 @@ fn group_alg(code: u16) -> (&'static str, Option<&'static str>) {
         .unwrap_or(("ecdh", None))
 }
 
+fn suite_name(code: u16) -> String {
+    ktls::suite_name(code)
+        .map(String::from)
+        .unwrap_or_else(|| format!("0x{code:04x}"))
+}
+
+fn scheme_name(code: u16) -> String {
+    ktls::SIG_SCHEMES
+        .iter()
+        .find(|s| s.code == code)
+        .map(|s| s.name.to_string())
+        .unwrap_or_else(|| format!("0x{code:04x}"))
+}
+
+/// Does the server accept `group` for TLS 1.3 (HelloRetryRequest naming it)?
+fn accepts_group(t: &Target, opts: &ProbeOptions, sni: Option<&str>, group: u16) -> bool {
+    exchange(
+        t,
+        opts,
+        &Hello {
+            version: 0x0303,
+            versions: &[0x0304],
+            suites: TLS13_SUITES,
+            groups: &[group],
+            sni,
+            ..Default::default()
+        },
+    )
+    .is_ok_and(|r| r.retry && r.group == Some(group))
+}
+
+/// Does the server accept the TLS 1.3 cipher `suite` (named in its HelloRetryRequest)?
+fn accepts_suite(t: &Target, opts: &ProbeOptions, sni: Option<&str>, suite: u16) -> bool {
+    exchange(
+        t,
+        opts,
+        &Hello {
+            version: 0x0303,
+            versions: &[0x0304],
+            suites: &[suite],
+            groups: &[X25519, 0x0017, 0x0018],
+            sni,
+            ..Default::default()
+        },
+    )
+    .is_ok_and(|r| r.hello && r.cipher == suite)
+}
+
 /// Probes one TLS endpoint.
 pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     let mut report = ScanReport::new();
     let endpoint = t.display();
-    report.scan.targets.push(format!("tls://{endpoint}"));
+    let scheme = opts.starttls.map(|s| s.name()).unwrap_or("tls");
+    report.scan.targets.push(format!("{scheme}://{endpoint}"));
     let lang = opts.lang;
     let sni = opts.sni.as_deref().or(Some(t.host.as_str()));
-    let timeout = opts.timeout;
     let mut ep = EndpointAsset {
         id: format!("tls:{endpoint}"),
         host: t.host.clone(),
         port: t.port,
         protocol: "tls".into(),
+        starttls: opts.starttls.map(|s| s.name().to_string()),
         ..Default::default()
     };
-    let mut all_groups: Vec<u16> = PQ_GROUPS.to_vec();
+    let mut all_groups: Vec<u16> = STANDARD_PQ_GROUPS.to_vec();
+    all_groups.extend_from_slice(DRAFT_PQ_GROUPS);
     all_groups.extend_from_slice(CLASSICAL_GROUPS);
     let suites13: Vec<u16> = TLS13_SUITES.iter().chain(TLS12_SUITES).copied().collect();
 
     // 1. Which group does the server pick when everything is offered?
     let first = exchange(
         t,
-        timeout,
+        opts,
         &Hello {
             version: 0x0303,
             versions: &[0x0304, 0x0303],
             suites: &suites13,
             groups: &all_groups,
-            key_shares: &[],
             sni,
+            alpn: ALPN,
+            ..Default::default()
         },
     );
     let first = match first {
@@ -368,7 +468,7 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             ep.error = Some(e.to_string());
             report.issues.push(ScanIssue {
                 target: endpoint.clone(),
-                message: format!("connection failed: {e}"),
+                message: format!("{}: {e}", tr(lang, "probe.connection-failed")),
             });
             report.endpoints.push(ep);
             return report;
@@ -379,16 +479,18 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     let mut preferred = first.group.filter(|_| first.retry || tls13);
     if !first.hello && first.alert.is_some() {
         // Some servers reject an empty key_share; retry with an X25519 share.
+        let fake = [(X25519, pseudo_random(32))];
         if let Ok(r) = exchange(
             t,
-            timeout,
+            opts,
             &Hello {
                 version: 0x0303,
                 versions: &[0x0304, 0x0303],
                 suites: &suites13,
                 groups: &all_groups,
-                key_shares: &[0x001d],
+                shares: &fake,
                 sni,
+                ..Default::default()
             },
         ) {
             tls13 = r.version == 0x0304;
@@ -400,57 +502,72 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     } else if first.hello {
         ep.negotiated_cipher = ktls::suite_name(first.cipher).map(String::from);
     }
-    // 2. Does it accept a hybrid group at all?
-    let mut pq_supported: Vec<u16> = Vec::new();
+    // 2. Which post-quantum groups (standard and draft) does it accept?
+    let mut pq_standard: Vec<u16> = Vec::new();
+    let mut pq_draft: Vec<u16> = Vec::new();
     if tls13 {
-        if let Some(g) = preferred.filter(|g| PQ_GROUPS.contains(g)) {
-            pq_supported.push(g);
-        }
-        for &g in &[X25519MLKEM768, SECP256R1MLKEM768, SECP384R1MLKEM1024] {
-            if pq_supported.contains(&g) {
-                continue;
-            }
-            if let Ok(r) = exchange(
-                t,
-                timeout,
-                &Hello {
-                    version: 0x0303,
-                    versions: &[0x0304],
-                    suites: TLS13_SUITES,
-                    groups: &[g],
-                    key_shares: &[],
-                    sni,
-                },
-            ) && r.retry
-                && r.group == Some(g)
-            {
-                pq_supported.push(g);
+        for &g in STANDARD_PQ_GROUPS.iter().chain(DRAFT_PQ_GROUPS) {
+            if preferred == Some(g) || accepts_group(t, opts, sni, g) {
+                if DRAFT_PQ_GROUPS.contains(&g) {
+                    pq_draft.push(g);
+                } else {
+                    pq_standard.push(g);
+                }
             }
         }
     }
-    // 3. TLS 1.2 (certificates, ECDHE group), 1.1, 1.0, static RSA.
+    // 3. TLS 1.3 cipher suites, then the encrypted part of a real handshake:
+    //    certificate chain, ALPN and the CertificateVerify signature scheme.
+    let mut suites_ok: Vec<u16> = Vec::new();
+    let mut certs: Vec<Vec<u8>> = Vec::new();
+    let mut tls13_error = None;
+    if tls13 {
+        suites_ok = TLS13_SUITES
+            .iter()
+            .copied()
+            .filter(|&s| accepts_suite(t, opts, sni, s))
+            .collect();
+        let hs = opts
+            .open(t)
+            .and_then(|mut s| tls13::handshake(&mut s, sni, TLS13_SUITES, ALPN));
+        match hs {
+            Ok(info) => {
+                certs = info.certificates;
+                ep.alpn = info.alpn;
+                ep.signature_scheme = info.signature_scheme.map(scheme_name);
+                ep.negotiated_cipher = Some(suite_name(info.cipher));
+            }
+            Err(e) => tls13_error = Some(e.to_string()),
+        }
+    }
+    ep.cipher_suites = suites_ok.iter().map(|&s| suite_name(s)).collect();
+    // 4. TLS 1.2 (certificates, ECDHE group, ALPN), 1.1, 1.0, static RSA.
     let mut versions = Vec::new();
     if tls13 {
         versions.push("TLS 1.3".to_string());
     }
-    let mut certs: Vec<Vec<u8>> = Vec::new();
-    let classical: &[u16] = &[0x001d, 0x0017, 0x0018, 0x0019];
+    let classical: &[u16] = &[X25519, 0x0017, 0x0018, 0x0019];
     if let Ok(r) = exchange(
         t,
-        timeout,
+        opts,
         &Hello {
             version: 0x0303,
-            versions: &[],
             suites: TLS12_SUITES,
             groups: classical,
-            key_shares: &[],
             sni,
+            alpn: ALPN,
+            ..Default::default()
         },
     ) && r.hello
         && r.version == 0x0303
     {
         versions.push("TLS 1.2".into());
-        certs = r.certificates.clone();
+        if certs.is_empty() {
+            certs = r.certificates.clone();
+        }
+        if ep.alpn.is_none() {
+            ep.alpn = r.alpn.clone();
+        }
         if !tls13 {
             preferred = r.group;
             ep.negotiated_cipher = ktls::suite_name(r.cipher).map(String::from);
@@ -459,14 +576,13 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     for (v, name) in [(0x0302u16, "TLS 1.1"), (0x0301u16, "TLS 1.0")] {
         if let Ok(r) = exchange(
             t,
-            timeout,
+            opts,
             &Hello {
                 version: v,
-                versions: &[],
                 suites: TLS12_SUITES,
                 groups: classical,
-                key_shares: &[],
                 sni,
+                ..Default::default()
             },
         ) && r.hello
             && r.version == v
@@ -479,14 +595,13 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     }
     let static_rsa = exchange(
         t,
-        timeout,
+        opts,
         &Hello {
             version: 0x0303,
-            versions: &[],
             suites: STATIC_RSA_SUITES,
             groups: classical,
-            key_shares: &[],
             sni,
+            ..Default::default()
         },
     )
     .ok()
@@ -497,44 +612,72 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     ep.versions = versions.clone();
     ep.negotiated_version = versions.first().cloned();
     ep.negotiated_group = preferred.map(group_name);
-    ep.pq_groups = pq_supported.iter().map(|g| group_name(*g)).collect();
+    let pq_all: Vec<u16> = pq_standard.iter().chain(&pq_draft).copied().collect();
+    ep.pq_groups = pq_all.iter().map(|g| group_name(*g)).collect();
     ep.groups = preferred
         .into_iter()
-        .chain(pq_supported.iter().copied())
+        .chain(pq_all.iter().copied())
         .map(group_name)
         .collect();
     ep.groups.dedup();
-    ep.pq_ready = !pq_supported.is_empty();
+    // Only standardised ML-KEM counts: the Kyber drafts are being withdrawn.
+    ep.pq_ready = !pq_standard.is_empty();
 
     // --- findings ---
     let f = &mut report.findings;
-    if let Some(&g) = pq_supported.first() {
+    let pref_pq = preferred.is_some_and(|x| STANDARD_PQ_GROUPS.contains(&x));
+    if let Some(&g) = preferred
+        .filter(|_| pref_pq)
+        .as_ref()
+        .or(pq_standard.first())
+    {
         let (a, p) = group_alg(g);
-        let pref_pq = preferred.is_some_and(|x| PQ_GROUPS.contains(&x));
+        let hybrid = ktls::group_by_code(g).is_some_and(|x| x.algorithm != "ml-kem");
         f.push(net_finding(
             "tls.pq-kex",
             &endpoint,
             a,
             p,
             Operation::Negotiation,
-            Some(QuantumStatus::Hybrid),
+            hybrid.then_some(QuantumStatus::Hybrid),
             Some(Primitive::Kem),
             &[
                 ("group", group_name(g)),
                 ("pq_groups", ep.pq_groups.join(", ")),
                 (
                     "detail",
-                    if pref_pq {
-                        "preferred".into()
-                    } else {
-                        "supported, not preferred".into()
-                    },
+                    tr(
+                        lang,
+                        if pref_pq {
+                            "probe.pq-preferred"
+                        } else {
+                            "probe.pq-not-preferred"
+                        },
+                    ),
                 ),
             ],
             lang,
         ));
+        if !pref_pq {
+            // Clients that send a classical key share first get classical key exchange.
+            let c = preferred.unwrap_or(X25519);
+            let (a, p) = group_alg(c);
+            f.push(net_finding(
+                "tls.pq-not-preferred",
+                &endpoint,
+                a,
+                p,
+                Operation::Negotiation,
+                Some(QuantumStatus::Weak),
+                Some(Primitive::KeyAgree),
+                &[("group", group_name(c)), ("pq_group", group_name(g))],
+                lang,
+            ));
+        }
     } else {
-        let g = preferred.unwrap_or(0x001d);
+        let g = preferred
+            .filter(|g| !DRAFT_PQ_GROUPS.contains(g))
+            .unwrap_or(X25519);
         let (a, p) = group_alg(g);
         let rule = if tls13 {
             "tls.no-pq-kex"
@@ -552,6 +695,37 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             &[("group", group_name(g)), ("versions", versions.join(", "))],
             lang,
         ));
+    }
+    for &g in &pq_draft {
+        let (a, p) = group_alg(g);
+        f.push(net_finding(
+            "tls.pq-kex-draft",
+            &endpoint,
+            a,
+            p,
+            Operation::Negotiation,
+            Some(QuantumStatus::Weak),
+            Some(Primitive::Kem),
+            &[("group", group_name(g))],
+            lang,
+        ));
+    }
+    if tls13 && !suites_ok.is_empty() && !suites_ok.contains(&AES_256_GCM_SHA384) {
+        // Fine for NIST (AES-128 keeps 64-bit post-quantum security) but CNSA 2.0
+        // requires AES-256: the compliance profile decides the status.
+        let mut fd = net_finding(
+            "tls.no-aes256-suite",
+            &endpoint,
+            "aes",
+            None,
+            Operation::Negotiation,
+            None,
+            Some(Primitive::Ae),
+            &[("suites", ep.cipher_suites.join(", "))],
+            lang,
+        );
+        fd.algorithm = crate::kb::kb().algorithm_ref("aes", None, Some(128));
+        f.push(fd);
     }
     for v in versions
         .iter()
@@ -594,6 +768,11 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             finding
                 .context
                 .insert("chain_position".into(), i.to_string());
+            if i == 0
+                && let Some(s) = &ep.signature_scheme
+            {
+                finding.context.insert("signature_scheme".into(), s.clone());
+            }
             report.findings.push(finding);
         }
         for c in out.certificates {
@@ -602,10 +781,13 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         }
     }
     if tls13 && certs.is_empty() {
+        let mut message = tr(lang, "probe.tls13-chain-unread");
+        if let Some(e) = tls13_error {
+            message.push_str(&format!(" ({e})"));
+        }
         report.issues.push(ScanIssue {
             target: endpoint.clone(),
-            message: "TLS 1.3-only endpoint: certificate chain is encrypted and was not inspected"
-                .into(),
+            message,
         });
     }
     report.endpoints.push(ep);
@@ -623,8 +805,9 @@ mod tests {
             versions: &[0x0304],
             suites: TLS13_SUITES,
             groups: &[X25519MLKEM768],
-            key_shares: &[],
             sni: Some("example.com"),
+            alpn: ALPN,
+            ..Default::default()
         });
         assert_eq!(h[0], 0x16);
         assert_eq!(u16::from_be_bytes([h[3], h[4]]) as usize, h.len() - 5);
@@ -658,6 +841,223 @@ mod tests {
         assert_eq!(r.group, Some(X25519MLKEM768));
         assert_eq!(r.cipher, 0x1301);
         assert!(flight_complete(&rec));
+    }
+
+    // ---- offline integration tests against the localhost mock server ----
+
+    use crate::i18n::Lang;
+    use crate::probe::mock::{TlsPersona, serve_tls};
+    use crate::probe::{Protocol, StartTls};
+    use base64::Engine as _;
+    use std::time::Duration;
+
+    fn leaf() -> Vec<u8> {
+        let pem = include_str!("../../tests/fixtures/keystores/rsa-pss-sha256.crt");
+        let b64: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .unwrap()
+    }
+
+    fn modern() -> TlsPersona {
+        TlsPersona {
+            tls13: true,
+            groups: vec![X25519MLKEM768, X25519],
+            suites13: vec![0x1302, 0x1301, 0x1303],
+            tls12: true,
+            cert: leaf(),
+            alpn: Some("h2"),
+            ..Default::default()
+        }
+    }
+
+    fn run_mock(p: TlsPersona, starttls: Option<StartTls>) -> ScanReport {
+        let addr = serve_tls(p);
+        let t = Target {
+            host: "127.0.0.1".into(),
+            port: addr.port(),
+        };
+        let mut opts = ProbeOptions::new(Protocol::Tls, vec![t.clone()], Lang::En);
+        opts.timeout = Duration::from_secs(5);
+        opts.starttls = starttls;
+        probe(&t, &opts)
+    }
+
+    fn rules(r: &ScanReport) -> Vec<&str> {
+        r.findings.iter().map(|f| f.rule_id.as_str()).collect()
+    }
+
+    #[test]
+    fn mock_tls13_hybrid_with_certificate_chain() {
+        let r = run_mock(modern(), None);
+        let ep = &r.endpoints[0];
+        assert!(ep.reachable && ep.pq_ready, "{ep:?}");
+        assert_eq!(ep.negotiated_group.as_deref(), Some("X25519MLKEM768"));
+        assert_eq!(ep.versions, ["TLS 1.3", "TLS 1.2"]);
+        assert_eq!(ep.alpn.as_deref(), Some("h2"));
+        assert_eq!(
+            ep.signature_scheme.as_deref(),
+            Some("ecdsa_secp256r1_sha256")
+        );
+        assert_eq!(ep.cipher_suites.len(), 3);
+        assert_eq!(r.certificates.len(), 1, "{:?}", r.issues);
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        let ids = rules(&r);
+        assert!(ids.contains(&"tls.pq-kex"), "{ids:?}");
+        for absent in [
+            "tls.pq-not-preferred",
+            "tls.no-pq-kex",
+            "tls.no-aes256-suite",
+            "tls.legacy-version",
+            "tls.static-rsa",
+        ] {
+            assert!(!ids.contains(&absent), "{absent} in {ids:?}");
+        }
+        let pq = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "tls.pq-kex")
+            .unwrap();
+        assert_eq!(pq.status, QuantumStatus::Hybrid);
+    }
+
+    #[test]
+    fn mock_hello_retry_to_p256_reads_chain() {
+        // The server only takes P-256: the handshake has to follow the HRR,
+        // rebuild the transcript and decrypt with AES-128/ChaCha20.
+        let r = run_mock(
+            TlsPersona {
+                groups: vec![0x0017],
+                suites13: vec![0x1303, 0x1301],
+                tls12: false,
+                alpn: None,
+                ..modern()
+            },
+            None,
+        );
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.negotiated_group.as_deref(), Some("secp256r1"));
+        assert_eq!(ep.versions, ["TLS 1.3"]);
+        assert!(!ep.pq_ready);
+        assert_eq!(
+            ep.negotiated_cipher.as_deref(),
+            Some("TLS_CHACHA20_POLY1305_SHA256")
+        );
+        assert_eq!(r.certificates.len(), 1, "{:?}", r.issues);
+        let ids = rules(&r);
+        assert!(ids.contains(&"tls.no-pq-kex"), "{ids:?}");
+        assert!(ids.contains(&"tls.no-aes256-suite"), "{ids:?}");
+    }
+
+    #[test]
+    fn mock_pq_supported_but_not_preferred_and_drafts() {
+        let r = run_mock(
+            TlsPersona {
+                groups: vec![X25519, X25519KYBER768_DRAFT, MLKEM768],
+                ..modern()
+            },
+            None,
+        );
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.negotiated_group.as_deref(), Some("x25519"));
+        assert!(ep.pq_ready);
+        let ids = rules(&r);
+        for want in ["tls.pq-kex", "tls.pq-not-preferred", "tls.pq-kex-draft"] {
+            assert!(ids.contains(&want), "{want} missing from {ids:?}");
+        }
+        // Pure ML-KEM is not a hybrid.
+        let pq = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "tls.pq-kex")
+            .unwrap();
+        assert_ne!(pq.status, QuantumStatus::Hybrid);
+
+        // Only the Kyber draft: not post-quantum ready.
+        let r = run_mock(
+            TlsPersona {
+                groups: vec![X25519KYBER768_DRAFT, X25519],
+                ..modern()
+            },
+            None,
+        );
+        assert!(!r.endpoints[0].pq_ready);
+        let ids = rules(&r);
+        assert!(ids.contains(&"tls.pq-kex-draft"), "{ids:?}");
+        assert!(ids.contains(&"tls.no-pq-kex"), "{ids:?}");
+    }
+
+    #[test]
+    fn mock_legacy_tls12_tls10_static_rsa() {
+        let r = run_mock(
+            TlsPersona {
+                tls13: false,
+                tls12: true,
+                tls10: true,
+                static_rsa: true,
+                cert: leaf(),
+                alpn: Some("http/1.1"),
+                ..Default::default()
+            },
+            None,
+        );
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.versions, ["TLS 1.2", "TLS 1.0"]);
+        assert_eq!(ep.alpn.as_deref(), Some("http/1.1"));
+        assert_eq!(ep.negotiated_group.as_deref(), Some("x25519"));
+        assert_eq!(r.certificates.len(), 1);
+        let ids = rules(&r);
+        for want in ["tls.no-tls13", "tls.legacy-version", "tls.static-rsa"] {
+            assert!(ids.contains(&want), "{want} missing from {ids:?}");
+        }
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+    }
+
+    #[test]
+    fn mock_smtp_starttls() {
+        let r = run_mock(
+            TlsPersona {
+                smtp_starttls: true,
+                ..modern()
+            },
+            Some(StartTls::Smtp),
+        );
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.starttls.as_deref(), Some("smtp"));
+        assert!(ep.pq_ready);
+        assert_eq!(r.certificates.len(), 1, "{:?}", r.issues);
+        assert!(r.scan.targets[0].starts_with("smtp://"));
+
+        // Without the STARTTLS preamble the plaintext server is unreachable as TLS.
+        let r = run_mock(
+            TlsPersona {
+                smtp_starttls: true,
+                ..modern()
+            },
+            None,
+        );
+        assert!(!r.endpoints[0].pq_ready);
+    }
+
+    #[test]
+    fn mock_unreachable_endpoint_reports_issue() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let t = Target {
+            host: "127.0.0.1".into(),
+            port,
+        };
+        let opts = ProbeOptions::new(Protocol::Tls, vec![t.clone()], Lang::Tr);
+        let r = probe(&t, &opts);
+        assert!(!r.endpoints[0].reachable);
+        assert!(r.endpoints[0].error.is_some());
+        assert_eq!(r.issues.len(), 1);
+        assert!(
+            r.issues[0]
+                .message
+                .starts_with(&tr(Lang::Tr, "probe.connection-failed"))
+        );
     }
 
     #[test]

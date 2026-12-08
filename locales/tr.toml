@@ -180,6 +180,13 @@ pkcs12-wrong-password = "anahtar deposu parolası şifreli PKCS#12 içeriğini a
 pkcs12-unparsed = "okunabilir bir PKCS#12 yapısı değil; içerik incelenmedi"
 archive-unreadable = "okunabilir bir ZIP arşivi değil; imzalama sertifikaları incelenmedi"
 
+[probe]
+connection-failed = "bağlantı kurulamadı"
+pq-preferred = "tercih ediliyor"
+pq-not-preferred = "destekleniyor, tercih edilmiyor"
+tls13-chain-unread = "TLS 1.3 el sıkışması tamamlanmadı: sertifika zinciri incelenemedi"
+ssh-failed = "SSH yoklaması başarısız"
+
 [rule.cert]
 public-key = "{subject} sertifikası {alg} açık anahtarı kullanıyor ({not_after} tarihine kadar geçerli)"
 signature = "{subject} sertifikası {issuer} tarafından {alg} ile imzalanmış"
@@ -243,9 +250,11 @@ base-image-unpinned = "{image}: taban dağıtım sabitlenmemiş — sistem OpenS
 base-image-unpinned-note = "Dağıtımı etikette sabitleyin (ör. -trixie, -bookworm, -alpine3.22). Debian 13, Ubuntu 25.10 ve Alpine 3.22+ ML-KEM içeren OpenSSL 3.5 ile gelir; Debian 12 ve Ubuntu 24.04 bunu içermeyen OpenSSL 3.0 ile gelir."
 
 [rule.tls]
-pq-kex = "{endpoint} hibrit post-kuantum anahtar değişimini destekliyor ({group}, {detail})"
-no-pq-kex = "{endpoint} hibrit post-kuantum anahtar değişimi sunmuyor ({group} kullanıyor)"
+pq-kex = "{endpoint} post-kuantum anahtar değişimini destekliyor ({group}, {detail})"
+no-pq-kex = "{endpoint} post-kuantum anahtar değişimi sunmuyor ({group} kullanıyor)"
 no-tls13 = "{endpoint} TLS 1.3 desteklemiyor — post-kuantum anahtar değişimi mümkün değil"
 legacy-version = "{endpoint} hâlâ {alg} kabul ediyor"
 static-rsa = "{endpoint} statik RSA anahtar değişimini kabul ediyor ({suite}) — şimdi topla-sonra çöz riskine açık"
-
+pq-not-preferred = "{endpoint} post-kuantum anahtar değişimini ({pq_group}) destekliyor ancak {group} tercih ediyor — önce klasik anahtar payı gönderen istemciler post-kuantum koruma almıyor"
+pq-kex-draft = "{endpoint} kullanımdan kaldırılmış standart öncesi {group} grubunu hâlâ sunuyor — X25519MLKEM768'e yükseltin"
+no-aes256-suite = "{endpoint} TLS 1.3 AES-256-GCM şifre takımı sunmuyor ({suites}) — CNSA 2.0 bunu gerektirir"

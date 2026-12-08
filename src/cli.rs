@@ -199,6 +199,13 @@ pub struct ProbeArgs {
     /// SNI server name (TLS); defaults to the target host.
     #[arg(long)]
     pub sni: Option<String>,
+    /// Upgrade a plaintext connection first (TLS): smtp, imap, pop3, ftp, postgres, ldap.
+    /// Targets without a port use the protocol's standard port.
+    #[arg(long, value_name = "PROTOCOL")]
+    pub starttls: Option<crate::probe::StartTls>,
+    /// Number of endpoints probed in parallel.
+    #[arg(long, value_name = "N", default_value_t = crate::probe::DEFAULT_CONCURRENCY)]
+    pub concurrency: usize,
     #[command(flatten)]
     pub out: OutputArgs,
     #[command(flatten)]
@@ -516,8 +523,16 @@ fn report_unresolved(report: &ScanReport, lang: Lang) {
 fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
     use crate::probe::{ProbeOptions, Protocol, Target};
     let (protocol, port) = match a.protocol {
-        ProbeProtocol::Tls => (Protocol::Tls, 443),
-        ProbeProtocol::Ssh => (Protocol::Ssh, 22),
+        ProbeProtocol::Tls => (
+            Protocol::Tls,
+            a.starttls.map(|s| s.default_port()).unwrap_or(443),
+        ),
+        ProbeProtocol::Ssh => {
+            if a.starttls.is_some() {
+                bail!("--starttls applies to TLS probes only");
+            }
+            (Protocol::Ssh, 22)
+        }
     };
     let mut raw: Vec<String> = a.targets.clone();
     if let Some(f) = &a.file {
@@ -539,11 +554,11 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
         eprintln!("{}", t(lang, "cli.probe_warning"));
     }
     let opts = ProbeOptions {
-        protocol,
-        targets,
         timeout: std::time::Duration::from_secs(a.timeout.max(1)),
         sni: a.sni.clone(),
-        lang,
+        starttls: a.starttls,
+        concurrency: a.concurrency.max(1),
+        ..ProbeOptions::new(protocol, targets, lang)
     };
     let mut cfg = load_config(&a.cfg, Some(Path::new(".")), lang, a.out.quiet)?;
     if let Some(p) = &a.out.profile {

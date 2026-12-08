@@ -182,6 +182,13 @@ pkcs12-wrong-password = "the keystore password did not open the encrypted PKCS#1
 pkcs12-unparsed = "not a readable PKCS#12 structure; contents were not inspected"
 archive-unreadable = "not a readable ZIP archive; signing certificates were not inspected"
 
+[probe]
+connection-failed = "connection failed"
+pq-preferred = "preferred"
+pq-not-preferred = "supported, not preferred"
+tls13-chain-unread = "TLS 1.3 handshake did not complete: the certificate chain was not inspected"
+ssh-failed = "SSH probe failed"
+
 [rule.cert]
 public-key = "Certificate {subject} has a {alg} public key (valid until {not_after})"
 signature = "Certificate {subject} is signed with {alg} by {issuer}"
@@ -245,9 +252,11 @@ base-image-unpinned = "{image}: base distribution not pinned — system OpenSSL 
 base-image-unpinned-note = "Pin the distribution in the tag (e.g. -trixie, -bookworm, -alpine3.22). Debian 13, Ubuntu 25.10 and Alpine 3.22+ ship OpenSSL 3.5 with ML-KEM; Debian 12 and Ubuntu 24.04 ship OpenSSL 3.0 without it."
 
 [rule.tls]
-pq-kex = "{endpoint} supports hybrid post-quantum key exchange ({group}, {detail})"
-no-pq-kex = "{endpoint} does not offer hybrid post-quantum key exchange (uses {group})"
+pq-kex = "{endpoint} supports post-quantum key exchange ({group}, {detail})"
+no-pq-kex = "{endpoint} does not offer post-quantum key exchange (uses {group})"
 no-tls13 = "{endpoint} does not support TLS 1.3 — post-quantum key exchange impossible"
 legacy-version = "{endpoint} still accepts {alg}"
 static-rsa = "{endpoint} accepts static RSA key exchange ({suite}) — harvest-now-decrypt-later exposed"
-
+pq-not-preferred = "{endpoint} supports post-quantum key exchange ({pq_group}) but prefers {group} — clients sending a classical key share first get no post-quantum protection"
+pq-kex-draft = "{endpoint} still offers the deprecated pre-standard {group} — upgrade to X25519MLKEM768"
+no-aes256-suite = "{endpoint} offers no TLS 1.3 AES-256-GCM cipher suite ({suites}) — required by CNSA 2.0"

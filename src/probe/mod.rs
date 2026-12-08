@@ -1,7 +1,14 @@
 //! Live endpoint probes (TLS, SSH). Only probe systems you own or are authorised to test.
 
 pub mod ssh;
+pub mod starttls;
 pub mod tls;
+pub mod tls13;
+
+#[cfg(test)]
+pub mod mock;
+
+pub use starttls::StartTls;
 
 use crate::i18n::Lang;
 use crate::model::{
@@ -99,7 +106,37 @@ pub struct ProbeOptions {
     pub timeout: Duration,
     pub sni: Option<String>,
     pub lang: Lang,
+    /// Plaintext protocol to upgrade with STARTTLS before the TLS handshake.
+    pub starttls: Option<StartTls>,
+    /// Endpoints probed in parallel (at least 1).
+    pub concurrency: usize,
 }
+
+impl ProbeOptions {
+    pub fn new(protocol: Protocol, targets: Vec<Target>, lang: Lang) -> Self {
+        ProbeOptions {
+            protocol,
+            targets,
+            timeout: Duration::from_secs(8),
+            sni: None,
+            lang,
+            starttls: None,
+            concurrency: DEFAULT_CONCURRENCY,
+        }
+    }
+
+    /// Connects to `t` and runs the STARTTLS upgrade, if any.
+    pub fn open(&self, t: &Target) -> std::io::Result<TcpStream> {
+        let mut s = t.connect(self.timeout)?;
+        if let Some(st) = self.starttls {
+            st.upgrade(&mut s)?;
+        }
+        Ok(s)
+    }
+}
+
+/// Default number of endpoints probed in parallel.
+pub const DEFAULT_CONCURRENCY: usize = 16;
 
 /// Builds a network finding.
 #[allow(clippy::too_many_arguments)]
@@ -138,14 +175,24 @@ pub fn net_finding(
 /// Runs probes against all targets.
 pub fn run(opts: &ProbeOptions) -> ScanReport {
     let started = time::OffsetDateTime::now_utc();
-    let parts: Vec<ScanReport> = opts
-        .targets
-        .par_iter()
-        .map(|t| match opts.protocol {
-            Protocol::Tls => tls::probe(t, opts),
-            Protocol::Ssh => ssh::probe(t, opts),
-        })
-        .collect();
+    let work = || -> Vec<ScanReport> {
+        opts.targets
+            .par_iter()
+            .map(|t| match opts.protocol {
+                Protocol::Tls => tls::probe(t, opts),
+                Protocol::Ssh => ssh::probe(t, opts),
+            })
+            .collect()
+    };
+    // Probes mostly wait on the network: a dedicated pool bounds the number of
+    // endpoints contacted at once independently of the CPU count.
+    let parts = match rayon::ThreadPoolBuilder::new()
+        .num_threads(opts.concurrency.max(1))
+        .build()
+    {
+        Ok(pool) => pool.install(work),
+        Err(_) => work(),
+    };
     let mut report = ScanReport::new();
     for p in parts {
         report.merge(p);
