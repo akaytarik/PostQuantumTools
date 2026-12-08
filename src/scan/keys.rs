@@ -402,6 +402,33 @@ fn short_name(dn: &str) -> String {
 
 // ---------------------------------------------------------------- findings
 
+/// Findings and asset for a certificate seen on a network endpoint.
+pub fn certificate_findings(
+    der_bytes: &[u8],
+    format: &str,
+    endpoint: &str,
+    lang: crate::i18n::Lang,
+) -> FileOutput {
+    let ctx = FileCtx {
+        path: endpoint,
+        file_name: "",
+        bytes: &[],
+        text: None,
+        lang,
+    };
+    let mut em = Emitter {
+        ctx: &ctx,
+        out: FileOutput::default(),
+        test: false,
+    };
+    let loc = Location {
+        endpoint: Some(endpoint.to_string()),
+        ..Default::default()
+    };
+    em.certificate(der_bytes, format, loc);
+    em.out
+}
+
 struct Emitter<'a> {
     ctx: &'a FileCtx<'a>,
     out: FileOutput,

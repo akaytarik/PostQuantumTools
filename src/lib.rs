@@ -9,6 +9,7 @@ pub mod config;
 pub mod i18n;
 pub mod kb;
 pub mod model;
+pub mod probe;
 pub mod report;
 pub mod risk;
 pub mod scan;

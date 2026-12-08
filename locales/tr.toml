@@ -118,6 +118,10 @@ legacy-pbe = "Eski {alg} şifrelemesiyle korunan PKCS#12 anahtar deposu"
 
 [rule.ssh]
 hostkey = "SSH sunucu anahtarı {alg} kullanıyor ({file})"
+pq-kex = "{endpoint} post-kuantum SSH anahtar değişimi sunuyor ({kex})"
+no-pq-kex = "{endpoint} post-kuantum SSH anahtar değişimi sunmuyor"
+legacy-algorithm = "{endpoint} eski SSH algoritması sunuyor: {ssh_name}"
+host-key = "{endpoint} SSH sunucu anahtarı {alg} kullanıyor"
 
 [rule.ssh.kex]
 no-pq = "SSH KexAlgorithms post-kuantum anahtar değişimi içermiyor ({list})"
@@ -144,3 +148,11 @@ library-upgrade = "{package} {version}: standart post-kuantum algoritmalar için
 library-pq = "{package} {version} post-kuantum algoritmalar sunuyor"
 runtime-outdated = "{runtime} {version} yerleşik post-kuantum desteğinden önceki bir sürüm ({min}+ gerekli)"
 runtime-pq = "{runtime} {version} yerleşik post-kuantum desteğine sahip"
+
+[rule.tls]
+pq-kex = "{endpoint} hibrit post-kuantum anahtar değişimini destekliyor ({group}, {detail})"
+no-pq-kex = "{endpoint} hibrit post-kuantum anahtar değişimi sunmuyor ({group} kullanıyor)"
+no-tls13 = "{endpoint} TLS 1.3 desteklemiyor — post-kuantum anahtar değişimi mümkün değil"
+legacy-version = "{endpoint} hâlâ {alg} kabul ediyor"
+static-rsa = "{endpoint} statik RSA anahtar değişimini kabul ediyor ({suite}) — şimdi topla-sonra çöz riskine açık"
+

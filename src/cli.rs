@@ -42,6 +42,8 @@ pub enum ColorChoice {
 pub enum Command {
     /// Scan source code, certificates, keys, configuration, IaC and dependencies.
     Scan(ScanArgs),
+    /// Probe live TLS or SSH endpoints for post-quantum key exchange. Only probe systems you are authorised to test.
+    Probe(ProbeArgs),
     /// Re-render a saved JSON report in another format.
     Report(ReportArgs),
     /// Create a .pqtools.toml configuration file.
@@ -144,6 +146,32 @@ pub struct ScanArgs {
     pub crqc_year: Option<u16>,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ProbeProtocol {
+    Tls,
+    Ssh,
+}
+
+#[derive(Args, Debug)]
+pub struct ProbeArgs {
+    /// Protocol to probe.
+    #[arg(value_enum)]
+    pub protocol: ProbeProtocol,
+    /// Targets: host, host:port, [v6]:port or URL.
+    pub targets: Vec<String>,
+    /// Read targets from a file (one per line, # comments allowed).
+    #[arg(long, value_name = "FILE")]
+    pub file: Option<PathBuf>,
+    /// Connect/read timeout in seconds.
+    #[arg(long, default_value_t = 8)]
+    pub timeout: u64,
+    /// SNI server name (TLS); defaults to the target host.
+    #[arg(long)]
+    pub sni: Option<String>,
+    #[command(flatten)]
+    pub out: OutputArgs,
+}
+
 #[derive(Args, Debug)]
 pub struct ReportArgs {
     /// JSON report produced by `pqtools scan -o report.json`.
@@ -169,6 +197,7 @@ pub fn run(cli: Cli) -> Result<i32> {
     });
     match cli.command {
         Command::Scan(a) => cmd_scan(a, lang, color),
+        Command::Probe(a) => cmd_probe(a, lang, color),
         Command::Report(a) => cmd_report(a, lang, color),
         Command::Init { dir, force } => {
             let p = dir.join(config::FILE_NAME);
@@ -300,6 +329,47 @@ fn cmd_scan(a: ScanArgs, lang: Lang, color: bool) -> Result<i32> {
     let mut report = scan::run(&opts)?;
     engine.assess(&mut report);
     finish(report, &a.out, cfg.policy.fail_on.as_deref(), lang, color)
+}
+
+fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
+    use crate::probe::{ProbeOptions, Protocol, Target};
+    let (protocol, port) = match a.protocol {
+        ProbeProtocol::Tls => (Protocol::Tls, 443),
+        ProbeProtocol::Ssh => (Protocol::Ssh, 22),
+    };
+    let mut raw: Vec<String> = a.targets.clone();
+    if let Some(f) = &a.file {
+        let s = std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
+        raw.extend(
+            s.lines()
+                .map(|l| l.split('#').next().unwrap_or("").trim().to_string())
+                .filter(|l| !l.is_empty()),
+        );
+    }
+    if raw.is_empty() {
+        bail!("no targets given");
+    }
+    let targets = raw
+        .iter()
+        .map(|t| Target::parse(t, port))
+        .collect::<Result<Vec<_>>>()?;
+    if !a.out.quiet {
+        eprintln!("{}", t(lang, "cli.probe_warning"));
+    }
+    let opts = ProbeOptions {
+        protocol,
+        targets,
+        timeout: std::time::Duration::from_secs(a.timeout.max(1)),
+        sni: a.sni.clone(),
+        lang,
+    };
+    let mut report = crate::probe::run(&opts);
+    let mut cfg = Config::default();
+    if let Some(p) = &a.out.profile {
+        cfg.risk.profile = p.clone();
+    }
+    Engine::new(cfg, lang)?.assess(&mut report);
+    finish(report, &a.out, a.out.fail_on.as_deref(), lang, color)
 }
 
 fn cmd_report(a: ReportArgs, lang: Lang, color: bool) -> Result<i32> {
