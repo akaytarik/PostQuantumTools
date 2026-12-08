@@ -29,10 +29,10 @@ impl Lang {
     /// Picks a language from the environment (`PQTOOLS_LANG`, then `LANG`).
     pub fn from_env() -> Lang {
         for var in ["PQTOOLS_LANG", "LC_ALL", "LANG"] {
-            if let Ok(v) = std::env::var(var) {
-                if let Ok(l) = v.parse() {
-                    return l;
-                }
+            if let Ok(v) = std::env::var(var)
+                && let Ok(l) = v.parse()
+            {
+                return l;
             }
         }
         Lang::En

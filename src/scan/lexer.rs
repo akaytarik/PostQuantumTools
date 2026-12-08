@@ -100,13 +100,13 @@ pub fn strip_comments(lang: Language, text: &str) -> String {
     while i < n {
         let c = b[i];
         // block comments
-        if let Some((open, close)) = s.block {
-            if starts(i, open) {
-                let end = find(b, i + open.len(), close).map_or(n, |e| e + close.len());
-                blank(&mut out, i, end);
-                i = end;
-                continue;
-            }
+        if let Some((open, close)) = s.block
+            && starts(i, open)
+        {
+            let end = find(b, i + open.len(), close).map_or(n, |e| e + close.len());
+            blank(&mut out, i, end);
+            i = end;
+            continue;
         }
         // line comments
         if let Some(marker) = s.line.iter().find(|m| starts(i, m)) {
