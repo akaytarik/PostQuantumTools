@@ -186,6 +186,8 @@ pq-preferred = "tercih ediliyor"
 pq-not-preferred = "destekleniyor, tercih edilmiyor"
 tls13-chain-unread = "TLS 1.3 el sıkışması tamamlanmadı: sertifika zinciri incelenemedi"
 ssh-failed = "SSH yoklaması başarısız"
+ssh-host-key-unread = "SSH ana bilgisayar anahtarı anahtar değişimi yanıtından okunamadı"
+openssh-hint = "OpenSSH {version}, {kex} destekliyor; KexAlgorithms ayarını kontrol edin"
 
 [rule.cert]
 public-key = "{subject} sertifikası {alg} açık anahtarı kullanıyor ({not_after} tarihine kadar geçerli)"
@@ -217,6 +219,8 @@ pq-kex = "{endpoint} post-kuantum SSH anahtar değişimi sunuyor ({kex})"
 no-pq-kex = "{endpoint} post-kuantum SSH anahtar değişimi sunmuyor"
 legacy-algorithm = "{endpoint} eski SSH algoritması sunuyor: {ssh_name}"
 host-key = "{endpoint} SSH sunucu anahtarı {alg} kullanıyor"
+pq-kex-sntrup-only = "{endpoint} post-kuantum anahtar değişimi olarak yalnızca sntrup761x25519-sha512 sunuyor — standartlaşmış mlkem768x25519-sha256 ekleyin (OpenSSH 9.9+)"
+terrapin = "{endpoint} Terrapin saldırısına (CVE-2023-48795) açık: {modes} sunuluyor ama sıkı anahtar değişimi yok"
 
 [rule.ssh.kex]
 no-pq = "SSH KexAlgorithms post-kuantum anahtar değişimi içermiyor ({list})"

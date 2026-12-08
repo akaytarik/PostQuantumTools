@@ -192,6 +192,12 @@ impl Engine {
                     _ => return None,
                 }
             }
+            // Streamlined NTRU Prime is not a NIST-standardised KEM: profiles that
+            // demand ML-KEM-1024 (CNSA 2.0, ASD ISM) do not accept it.
+            "sntrup761x25519-sha512" if p.min_mlkem >= 1024 => (
+                QuantumStatus::Weak,
+                format!("ML-KEM-{} (mlkem1024nistp384-sha384)", p.min_mlkem),
+            ),
             "ml-dsa" => match param_num() {
                 Some(n) if n < p.min_mldsa => {
                     (QuantumStatus::Weak, format!("ML-DSA-{}", p.min_mldsa))
@@ -685,7 +691,12 @@ mod tests {
     #[test]
     fn hybrid_groups_follow_the_profile_mlkem_minimum() {
         let mut r = ScanReport::new();
-        for id in ["x25519mlkem768", "secp384r1mlkem1024", "x-wing"] {
+        for id in [
+            "x25519mlkem768",
+            "secp384r1mlkem1024",
+            "x-wing",
+            "sntrup761x25519-sha512",
+        ] {
             r.findings.push(finding(
                 id,
                 None,
@@ -707,9 +718,12 @@ mod tests {
         assert_eq!(st(&r, "x25519mlkem768"), QuantumStatus::Weak);
         assert_eq!(st(&r, "x-wing"), QuantumStatus::Weak);
         assert_eq!(st(&r, "secp384r1mlkem1024"), QuantumStatus::Hybrid);
+        // sntrup761 is not ML-KEM: fine for NIST, a warning under CNSA 2.0.
+        assert_eq!(st(&r, "sntrup761x25519-sha512"), QuantumStatus::Weak);
         // Re-assessing with a laxer profile restores the original status.
         engine("nist").assess(&mut r);
         assert_eq!(st(&r, "x25519mlkem768"), QuantumStatus::Hybrid);
+        assert_eq!(st(&r, "sntrup761x25519-sha512"), QuantumStatus::Hybrid);
         assert!(
             r.findings
                 .iter()

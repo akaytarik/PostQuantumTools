@@ -911,6 +911,20 @@ remediation.en = "Use SSH-2 only."
 remediation.tr = "Yalnızca SSH-2 kullanın."
 
 [[algorithm]]
+id = "ssh"
+name = "SSH-2"
+family = "SSH"
+primitives = ["protocol"]
+status = "unknown"
+aliases = ["ssh", "ssh2", "sshv2"]
+replacement.en = "SSH-2 with strict key exchange and mlkem768x25519-sha256"
+replacement.tr = "Sıkı anahtar değişimli ve mlkem768x25519-sha256'lı SSH-2"
+summary.en = "SSH-2 transport. Without strict key exchange (OpenSSH 9.6+) the Terrapin attack (CVE-2023-48795) can strip messages from the handshake when ChaCha20-Poly1305 or CBC with Encrypt-then-MAC is negotiated."
+summary.tr = "SSH-2 aktarım katmanı. Sıkı anahtar değişimi (OpenSSH 9.6+) olmadan, ChaCha20-Poly1305 veya Encrypt-then-MAC ile CBC kullanıldığında Terrapin saldırısı (CVE-2023-48795) el sıkışmadan mesaj silebilir."
+remediation.en = "Upgrade the SSH server to a release with strict key exchange (OpenSSH 9.6+), or disable chacha20-poly1305@openssh.com and the CBC/EtM combinations; offer mlkem768x25519-sha256 first."
+remediation.tr = "SSH sunucusunu sıkı anahtar değişimi destekleyen bir sürüme (OpenSSH 9.6+) yükseltin ya da chacha20-poly1305@openssh.com'u ve CBC/EtM birleşimlerini kapatın; mlkem768x25519-sha256'yı ilk sırada sunun."
+
+[[algorithm]]
 id = "ikev1"
 name = "IKEv1"
 family = "IPsec"

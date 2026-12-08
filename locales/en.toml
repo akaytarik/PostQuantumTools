@@ -188,6 +188,8 @@ pq-preferred = "preferred"
 pq-not-preferred = "supported, not preferred"
 tls13-chain-unread = "TLS 1.3 handshake did not complete: the certificate chain was not inspected"
 ssh-failed = "SSH probe failed"
+ssh-host-key-unread = "Could not read the SSH host key from the key exchange reply"
+openssh-hint = "OpenSSH {version} supports {kex}; check KexAlgorithms"
 
 [rule.cert]
 public-key = "Certificate {subject} has a {alg} public key (valid until {not_after})"
@@ -219,6 +221,8 @@ pq-kex = "{endpoint} offers post-quantum SSH key exchange ({kex})"
 no-pq-kex = "{endpoint} offers no post-quantum SSH key exchange"
 legacy-algorithm = "{endpoint} offers legacy SSH algorithm {ssh_name}"
 host-key = "{endpoint} SSH host key uses {alg}"
+pq-kex-sntrup-only = "{endpoint} offers only sntrup761x25519-sha512 as post-quantum key exchange — add the standardised mlkem768x25519-sha256 (OpenSSH 9.9+)"
+terrapin = "{endpoint} is vulnerable to Terrapin (CVE-2023-48795): no strict key exchange while offering {modes}"
 
 [rule.ssh.kex]
 no-pq = "SSH KexAlgorithms has no post-quantum key exchange ({list})"

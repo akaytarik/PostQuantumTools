@@ -345,13 +345,7 @@ fn name_list(v: &str) -> Vec<u8> {
 }
 
 pub fn ssh_packet(payload: &[u8]) -> Vec<u8> {
-    let pad = 8 - (payload.len() + 5) % 8 + 4;
-    let len = (payload.len() + pad + 1) as u32;
-    let mut p = len.to_be_bytes().to_vec();
-    p.push(pad as u8);
-    p.extend_from_slice(payload);
-    p.extend(vec![0u8; pad]);
-    p
+    super::ssh::packet(payload)
 }
 
 pub fn kexinit_payload(p: &SshPersona) -> Vec<u8> {
