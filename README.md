@@ -29,12 +29,13 @@ $ pqtools scan examples/vulnerable-app
 | **Probe** | `pqtools probe tls\|ssh <host>` | whether a live endpoint negotiates hybrid ML-KEM key exchange (X25519MLKEM768, mlkem768x25519-sha256 …) |
 | **Assess** | built into every scan | risk score per finding, harvest-now-decrypt-later exposure (Mosca's theorem), deadline from the chosen compliance profile, readiness score A–F |
 | **Report** | `-o report.html -o cbom.cdx.json -o results.sarif` | HTML dashboard, CycloneDX 1.6 CBOM, SARIF for code scanning, Markdown, CSV, JSON |
+| **Enrich** | `pqtools cbom enrich sbom.cdx.json --scan report.json` | adds the cryptographic inventory to an SBOM from Syft, Trivy or cdxgen without losing anything in it |
 | **Plan** | `pqtools plan <path\|report.json>` | five migration waves with grouped work items and effort estimates |
 | **Track** | `pqtools diff base.json head.json`, `--baseline` | new / fixed findings per pull request; fail only on new debt |
 
 ### Coverage
 
-- **Source code:** 260 rules in 15 packs: Python, Java/Kotlin, Go, JavaScript/TypeScript,
+- **Source code:** 270 rules in 15 packs: Python, Java/Kotlin, Go, JavaScript/TypeScript,
   C/C++ (OpenSSL), C#, Rust, PHP, Ruby, Swift, Elixir, shell, plus generic
   patterns. Comments are stripped before matching; key sizes, curves and hash
   names are captured from the call.
@@ -78,6 +79,7 @@ docker run --rm -v "$PWD:/src:ro" pqtools scan /src
 pqtools init                                   # writes .pqtools.toml
 pqtools scan . -o report.html                  # dashboard
 pqtools scan . -o cbom.cdx.json                # CycloneDX 1.6 CBOM
+pqtools cbom enrich sbom.cdx.json --scan report.json -o merged.cdx.json
 pqtools plan . -f markdown -o MIGRATION.md     # migration plan
 pqtools probe tls example.com:443              # only systems you may test
 pqtools news                                   # latest PQC developments

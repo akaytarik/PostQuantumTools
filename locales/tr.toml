@@ -135,6 +135,7 @@ mosca_inputs = "x (verinin saklanma süresi) = {x}, y (geçiş süresi) = {y}, z
 baseline = "{path} temel raporunda bulunan {n} bulgu bastırıldı"
 unresolved = "{path}:{line}: {rule} kuralı '{token}' yakaladı; bu bilinen bir algoritma değil (bulgu atlandı)"
 unresolved_total = "{n} çözümlenemeyen algoritma yakalaması"
+cbom_enriched = "CBOM birleştirildi: {added} bileşen eklendi, {matched} bileşen mevcut bileşenlerle eşleşti, {deps} bağımlılık kaydı eklendi veya genişletildi"
 
 [plan.wave]
 broken = "Kırık kriptografiyi hemen kaldırın"

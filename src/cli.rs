@@ -50,6 +50,9 @@ pub enum Command {
     Plan(PlanArgs),
     /// Compare two JSON reports: new, fixed and unchanged findings.
     Diff(DiffArgs),
+    /// CycloneDX CBOM utilities.
+    #[command(subcommand)]
+    Cbom(CbomCommand),
     /// Create a .pqtools.toml configuration file.
     Init {
         /// Directory to create the file in.
@@ -235,6 +238,25 @@ pub struct PlanArgs {
     pub scanners: Vec<String>,
 }
 
+#[derive(Subcommand, Debug)]
+pub enum CbomCommand {
+    /// Merge a pqtools scan into an existing CycloneDX SBOM (Syft, Trivy, cdxgen ...)
+    /// without dropping anything it contains.
+    Enrich(EnrichArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct EnrichArgs {
+    /// CycloneDX JSON SBOM to enrich.
+    pub sbom: PathBuf,
+    /// JSON report produced by `pqtools scan -o report.json`.
+    #[arg(long, value_name = "REPORT")]
+    pub scan: PathBuf,
+    /// Write the merged SBOM here instead of stdout.
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+}
+
 #[derive(Args, Debug)]
 pub struct DiffArgs {
     /// Baseline JSON report (e.g. from the main branch).
@@ -273,6 +295,7 @@ pub fn run(cli: Cli) -> Result<i32> {
         Command::Report(a) => cmd_report(a, lang, color),
         Command::Plan(a) => cmd_plan(a, lang),
         Command::Diff(a) => cmd_diff(a, lang),
+        Command::Cbom(CbomCommand::Enrich(a)) => cmd_cbom_enrich(a, lang),
         Command::Init { dir, force } => {
             let p = dir.join(config::FILE_NAME);
             if p.exists() && !force {
@@ -727,6 +750,34 @@ fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
         _ => crate::plan::render_text(&plan, lang),
     };
     emit(body, out, lang)?;
+    Ok(0)
+}
+
+fn cmd_cbom_enrich(a: EnrichArgs, lang: Lang) -> Result<i32> {
+    let raw = std::fs::read_to_string(&a.sbom)
+        .with_context(|| format!("reading {}", a.sbom.display()))?;
+    let sbom: serde_json::Value =
+        serde_json::from_str(&raw).with_context(|| format!("parsing {}", a.sbom.display()))?;
+    let report = report::load_json(&a.scan)?;
+    let (merged, stats) = report::cbom::enrich(sbom, &report)
+        .with_context(|| format!("enriching {}", a.sbom.display()))?;
+    emit(
+        serde_json::to_string_pretty(&merged)? + "\n",
+        a.output.as_deref(),
+        lang,
+    )?;
+    eprintln!(
+        "{}",
+        tf(
+            lang,
+            "cli.cbom_enriched",
+            &[
+                ("added", &stats.added.to_string()),
+                ("matched", &stats.matched.to_string()),
+                ("deps", &stats.dependencies.to_string()),
+            ]
+        )
+    );
     Ok(0)
 }
 

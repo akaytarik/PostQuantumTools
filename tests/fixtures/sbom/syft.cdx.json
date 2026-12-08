@@ -1,0 +1,75 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:6b0a8f3e-5f0e-4c43-9a37-0d8a1c9e2b11",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T10:00:00Z",
+    "tools": {
+      "components": [
+        { "type": "application", "author": "anchore", "name": "syft", "version": "1.18.0" }
+      ]
+    },
+    "component": {
+      "bom-ref": "d1f0c9a2b3e4f5a6",
+      "type": "file",
+      "name": "vulnerable-app"
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:pypi/cryptography@41.0.7?package-id=0b1c",
+      "type": "library",
+      "name": "cryptography",
+      "version": "41.0.7",
+      "licenses": [{ "license": { "id": "Apache-2.0" } }],
+      "cpe": "cpe:2.3:a:python-cryptography:python-cryptography:41.0.7:*:*:*:*:*:*:*",
+      "purl": "pkg:pypi/cryptography@41.0.7",
+      "properties": [
+        { "name": "syft:package:foundBy", "value": "python-package-cataloger" },
+        { "name": "syft:location:0:path", "value": "/services/payments/requirements.txt" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/node-forge@1.3.1?package-id=77aa",
+      "type": "library",
+      "name": "node-forge",
+      "version": "1.3.1",
+      "purl": "pkg:npm/node-forge@1.3.1?vcs_url=git%2Bhttps://github.com/digitalbazaar/forge",
+      "properties": [{ "name": "syft:package:foundBy", "value": "javascript-package-cataloger" }]
+    },
+    {
+      "type": "library",
+      "name": "jsonwebtoken",
+      "version": "9.0.2",
+      "purl": "pkg:npm/jsonwebtoken@9.0.2"
+    },
+    {
+      "bom-ref": "pkg:npm/express@4.19.2?package-id=12cd",
+      "type": "library",
+      "name": "express",
+      "version": "4.19.2",
+      "purl": "pkg:npm/express@4.19.2",
+      "components": [
+        {
+          "bom-ref": "pkg:npm/body-parser@1.20.2?package-id=99ee",
+          "type": "library",
+          "name": "body-parser",
+          "version": "1.20.2",
+          "purl": "pkg:npm/body-parser@1.20.2"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/express@4.19.2?package-id=12cd",
+      "dependsOn": ["pkg:npm/body-parser@1.20.2?package-id=99ee"]
+    },
+    {
+      "ref": "d1f0c9a2b3e4f5a6",
+      "dependsOn": ["pkg:npm/express@4.19.2?package-id=12cd"]
+    }
+  ]
+}

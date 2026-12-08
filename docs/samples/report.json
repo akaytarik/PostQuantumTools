@@ -5,9 +5,9 @@
     "version": "0.1.0"
   },
   "scan": {
-    "started_at": "2026-12-08T19:01:22.093979354Z",
-    "finished_at": "2026-12-08T19:01:23.960835809Z",
-    "duration_ms": 1866,
+    "started_at": "2026-12-08T20:42:52.193349111Z",
+    "finished_at": "2026-12-08T20:42:52.490946242Z",
+    "duration_ms": 297,
     "targets": [
       "examples/vulnerable-app"
     ],
@@ -21,7 +21,13 @@
       "keys",
       "config",
       "deps"
-    ]
+    ],
+    "risk": {
+      "profile": "nist",
+      "crqc_year": 2033,
+      "migration_years": 3,
+      "shelf_life": 5
+    }
   },
   "summary": {
     "readiness_score": 16,
@@ -1060,6 +1066,8 @@
       "serial": "7e:79:d0:63:5e:f5:2a:65:b5:83:4c:2d:d5:db:2a:f6:cf:ec:20:d9",
       "not_before": "2026-12-08",
       "not_after": "2031-12-07",
+      "not_before_utc": "2026-12-08T18:56:47Z",
+      "not_after_utc": "2031-12-07T18:56:47Z",
       "public_key": {
         "id": "rsa",
         "name": "RSA-2048",

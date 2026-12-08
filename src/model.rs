@@ -535,8 +535,16 @@ pub struct CertificateAsset {
     pub subject: String,
     pub issuer: String,
     pub serial: String,
+    /// Validity start date (`YYYY-MM-DD`, UTC).
     pub not_before: String,
+    /// Validity end date (`YYYY-MM-DD`, UTC).
     pub not_after: String,
+    /// Exact validity start as an RFC 3339 timestamp (UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_before_utc: Option<String>,
+    /// Exact validity end as an RFC 3339 timestamp (UTC).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_after_utc: Option<String>,
     pub public_key: AlgorithmRef,
     pub signature: AlgorithmRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]

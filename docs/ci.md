@@ -79,6 +79,36 @@ pqtools:
     paths: [gl-pqtools.sarif, pqtools.html, cbom.cdx.json]
 ```
 
+## CBOM and existing SBOMs
+
+`-o cbom.cdx.json` writes a CycloneDX 1.6 CBOM that validates against the
+official 1.6 schema:
+
+- one component per `bom-ref`; an algorithm used in many places is listed once
+  with every place under `evidence.occurrences`;
+- algorithms (with `cryptoProperties.oid` where one exists), certificates
+  (RFC 3339 validity), keys (`securedBy` with the PBE scheme for encrypted
+  keys), protocols (TLS/SSL, SSH, IKE from configuration, code and probes, as
+  `assetType: protocol`), runtimes (`platform` / `framework`) and libraries;
+- a `dependencies` graph from the scanned application (`metadata.component`)
+  to libraries, runtimes, certificates, keys and protocols, and from those to
+  the algorithms they use.
+
+To add the cryptographic inventory to an SBOM you already produce:
+
+```bash
+syft dir:. -o cyclonedx-json > sbom.cdx.json
+pqtools scan . -o report.json
+pqtools cbom enrich sbom.cdx.json --scan report.json -o sbom.cbom.cdx.json
+```
+
+Nothing in the input is removed or rewritten. Libraries already listed
+(matched by purl, ignoring qualifiers, or by name and version) keep their
+`bom-ref` and gain `pqtools:*` properties; everything else is appended, the
+dependency graph is extended, pqtools is added to `metadata.tools`, the BOM
+`version` is incremented and `specVersion` is raised to 1.6 when older. Running
+it again on its own output adds nothing.
+
 ## pre-commit
 
 ```yaml

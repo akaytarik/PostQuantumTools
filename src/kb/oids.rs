@@ -397,6 +397,7 @@ pub static OIDS: &[OidInfo] = &[
         "id-alg-xmssmt-hashsig",
     ),
     // --- Hash functions --------------------------------------------------------
+    o("1.2.840.113549.2.4", "md4", None, None, "md4"),
     o("1.2.840.113549.2.2", "md4", None, None, "md2"),
     o("1.2.840.113549.2.5", "md5", None, None, "md5"),
     o("1.3.14.3.2.26", "sha1", None, None, "sha1"),
@@ -470,6 +471,30 @@ pub fn lookup(oid: &str) -> Option<&'static OidInfo> {
     OIDS.iter().find(|o| o.oid == oid)
 }
 
+/// OID of an algorithm (and parameter set) itself, for CBOM `cryptoProperties.oid`.
+/// Signature-with-hash OIDs are not considered; a parameterised algorithm only
+/// matches the entry for its parameter set.
+pub fn for_algorithm(id: &str, param: Option<&str>) -> Option<&'static str> {
+    let mut candidates = OIDS
+        .iter()
+        .filter(|o| o.algorithm == id && o.hash.is_none());
+    match param {
+        Some(p) => {
+            let all: Vec<&OidInfo> = candidates.collect();
+            all.iter()
+                .find(|o| o.param.is_some_and(|q| q.eq_ignore_ascii_case(p)))
+                .or_else(|| {
+                    all.iter()
+                        .all(|o| o.param.is_none())
+                        .then(|| all.first())
+                        .flatten()
+                })
+                .map(|o| o.oid)
+        }
+        None => candidates.find(|o| o.param.is_none()).map(|o| o.oid),
+    }
+}
+
 /// Composite ML-DSA OIDs (IETF LAMPS drafts) live under 1.3.6.1.5.5.7.6.37+.
 pub fn is_composite_mldsa(oid: &str) -> bool {
     oid.strip_prefix("1.3.6.1.5.5.7.6.")
@@ -493,6 +518,22 @@ pub fn hash_ref(hash: &str) -> (&'static str, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reverse_lookup() {
+        assert_eq!(for_algorithm("rsa", None), Some("1.2.840.113549.1.1.1"));
+        assert_eq!(
+            for_algorithm("ml-kem", Some("768")),
+            Some("2.16.840.1.101.3.4.4.2")
+        );
+        assert_eq!(
+            for_algorithm("sha2", Some("256")),
+            Some("2.16.840.1.101.3.4.2.1")
+        );
+        assert_eq!(for_algorithm("md4", None), Some("1.2.840.113549.2.4"));
+        assert_eq!(for_algorithm("ml-kem", Some("999")), None);
+        assert_eq!(for_algorithm("aes", Some("256")), None);
+    }
 
     #[test]
     fn oid_lookup() {

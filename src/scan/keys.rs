@@ -344,6 +344,18 @@ fn parse_cert(der_bytes: &[u8], format: &str) -> Option<ParsedCert> {
         None => (unknown_oid(&sig_oid), None, None),
     };
     let fmt_time = |t: &ASN1Time| crate::risk::fmt_date(t.to_datetime().date());
+    let rfc3339 = |t: &ASN1Time| {
+        let d = t.to_datetime();
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            d.year(),
+            u8::from(d.month()),
+            d.day(),
+            d.hour(),
+            d.minute(),
+            d.second()
+        )
+    };
     let mut san = Vec::new();
     if let Ok(Some(ext)) = cert.subject_alternative_name() {
         for n in &ext.value.general_names {
@@ -381,6 +393,8 @@ fn parse_cert(der_bytes: &[u8], format: &str) -> Option<ParsedCert> {
             serial: cert.raw_serial_as_string(),
             not_before: fmt_time(&cert.validity().not_before),
             not_after: fmt_time(&cert.validity().not_after),
+            not_before_utc: Some(rfc3339(&cert.validity().not_before)),
+            not_after_utc: Some(rfc3339(&cert.validity().not_after)),
             public_key,
             signature,
             signature_hash: hash_name,

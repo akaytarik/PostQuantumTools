@@ -36,6 +36,7 @@
 | `risk` | Mosca, profiles, scoring, deadlines, policy ignores, readiness summary |
 | `report` | renderers; JSON is the canonical format, everything else can be regenerated with `pqtools report` |
 | `plan`, `diff` | migration waves; report comparison and baselines |
+| `report::cbom` | CycloneDX 1.6 CBOM and `cbom enrich` (lossless merge into an existing SBOM) |
 | `i18n` | English and Turkish catalogues in `locales/` |
 
 ## Design choices
