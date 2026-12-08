@@ -204,6 +204,69 @@ fn dependency_fixtures() {
     );
 }
 
+#[test]
+fn lockfile_fixtures() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lockfiles");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    let find = |rule: &str, path: &str| {
+        r.findings
+            .iter()
+            .filter(|f| f.rule_id == rule && f.location.path.as_deref() == Some(path))
+            .collect::<Vec<_>>()
+    };
+    // Manifest + lockfile: one finding, from the lockfile, with its resolved version.
+    let forge = find("dep.library", "package-lock.json");
+    assert_eq!(forge.len(), 1, "{:?}", r.findings);
+    assert_eq!(forge[0].context["version"], "1.3.1");
+    assert_eq!(forge[0].context["declared_in"], "package.json:4");
+    assert!(
+        r.findings
+            .iter()
+            .all(|f| f.location.path.as_deref() != Some("package.json"))
+    );
+    assert_eq!(
+        r.libraries
+            .iter()
+            .filter(|l| l.id == "npm:node-forge")
+            .count(),
+        1
+    );
+    // Round 3 Kyber is weak, not post-quantum ready.
+    let kyber = find("dep.library-prestandard", "package-lock.json");
+    assert_eq!(kyber.len(), 1);
+    assert_eq!(kyber[0].status, pqtools::model::QuantumStatus::Weak);
+    // Cargo.lock: rustls below 0.23.22 needs an upgrade; aws-lc-rs 1.13 is ready.
+    assert_eq!(find("dep.library-upgrade", "Cargo.lock").len(), 1);
+    assert_eq!(find("dep.library-pq", "Cargo.lock").len(), 1);
+    // C/C++: OpenSSL 3.0 (upgrade), libsodium (classical), wolfSSL 5.7.4 (ready).
+    assert_eq!(
+        find("dep.library-upgrade", "native/CMakeLists.txt").len(),
+        1
+    );
+    assert_eq!(find("dep.library", "native/CMakeLists.txt").len(), 1);
+    assert_eq!(find("dep.library-pq", "native/conanfile.txt").len(), 1);
+    // Dockerfile: system OpenSSL of each base image.
+    let outdated = find("dep.runtime-outdated", "Dockerfile");
+    assert_eq!(outdated.len(), 1);
+    assert_eq!(outdated[0].location.line, Some(1));
+    assert!(outdated[0].title.contains("python:3.12-slim-bookworm"));
+    assert_eq!(
+        find("dep.runtime-pq", "Dockerfile")[0].location.line,
+        Some(3)
+    );
+    assert_eq!(
+        find("dep.base-image-unpinned", "Dockerfile")[0]
+            .location
+            .line,
+        Some(2)
+    );
+}
+
 /// Representative texts for the open parts of a capture group (`\w+`, `\d*`).
 const FILLS: &[&str] = &[
     "256",

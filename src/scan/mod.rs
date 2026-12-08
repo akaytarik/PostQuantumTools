@@ -137,8 +137,15 @@ fn scan_file(
     opts: &ScanOptions,
     ctx: &FileCtx<'_>,
     detected: Option<lang::Language>,
+    deps_only: bool,
 ) -> FileOutput {
     let mut out = FileOutput::default();
+    if deps_only {
+        if opts.scanners.deps {
+            out.extend(deps::scan_file(ctx));
+        }
+        return out;
+    }
     // Rule packs cover source code (scanner "source") and config/IaC files (scanner "config").
     let rules_apply = detected.is_some_and(|l| {
         if l.is_code() {
@@ -229,7 +236,7 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                     text: text.as_deref(),
                     lang: opts.lang,
                 };
-                let out = scan_file(&rules, opts, &ctx, detected);
+                let out = scan_file(&rules, opts, &ctx, detected, e.deps_only);
                 scanned.fetch_add(1, Ordering::Relaxed);
                 bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
                 out
@@ -247,6 +254,7 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
         report.unresolved.extend(all.unresolved);
         report.scan.targets.push(target.display().to_string());
     }
+    deps::merge_lockfile_duplicates(&mut report.findings, &mut report.libraries);
     finding::assign_ids(&mut report.findings);
     report.unresolved.sort_by(|a, b| {
         (&a.path, a.line, &a.rule_id, &a.token).cmp(&(&b.path, b.line, &b.rule_id, &b.token))

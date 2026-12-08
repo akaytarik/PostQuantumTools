@@ -19,10 +19,42 @@ pub struct Dep {
     pub dev: bool,
 }
 
+/// Lockfiles: resolved (exact) versions, including transitive dependencies.
+pub const LOCKFILES: &[&str] = &[
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "cargo.lock",
+    "poetry.lock",
+    "uv.lock",
+    "pipfile.lock",
+    "go.sum",
+    "composer.lock",
+    "gemfile.lock",
+    "packages.lock.json",
+    "package.resolved",
+    "pubspec.lock",
+];
+
+/// Is this file a lockfile (scanned by the dependency scanner only)?
+pub fn is_lockfile(name: &str) -> bool {
+    LOCKFILES.contains(&name.to_ascii_lowercase().as_str())
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimeVer {
     pub id: &'static str,
     pub version: String,
+    pub line: usize,
+    /// Container image the version was inferred from (`FROM python:3.12-slim-bookworm`).
+    pub image: Option<String>,
+}
+
+/// A container base image whose system OpenSSL could not be determined.
+#[derive(Debug, Clone)]
+pub struct UnpinnedImage {
+    pub image: String,
     pub line: usize,
 }
 
@@ -30,6 +62,7 @@ pub struct RuntimeVer {
 pub struct Manifest {
     pub deps: Vec<Dep>,
     pub runtimes: Vec<RuntimeVer>,
+    pub unpinned_images: Vec<UnpinnedImage>,
 }
 
 /// Is this a manifest we understand?
@@ -59,7 +92,14 @@ pub fn is_manifest(name: &str) -> bool {
             | "rust-toolchain.toml"
             | "dockerfile"
             | "containerfile"
-    ) || (n.starts_with("requirements") && n.ends_with(".txt"))
+            | "libs.versions.toml"
+            | "pubspec.yaml"
+            | "cmakelists.txt"
+            | "vcpkg.json"
+            | "conanfile.txt"
+            | "conanfile.py"
+    ) || is_lockfile(&n)
+        || (n.starts_with("requirements") && n.ends_with(".txt"))
         || n.ends_with(".csproj")
         || n.ends_with(".fsproj")
         || n.ends_with(".vbproj")
@@ -88,9 +128,6 @@ static GO_REQ: LazyLock<Regex> = LazyLock::new(|| {
 });
 static GO_VER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^[ \t]*(go|toolchain)\s+(?:go)?([0-9][0-9.]*)").unwrap());
-static POM_DEP: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)<dependency>\s*.*?<groupId>\s*([^<\s]+)\s*</groupId>\s*<artifactId>\s*([^<\s]+)\s*</artifactId>(?:\s*<version>\s*([^<\s]+)\s*</version>)?").unwrap()
-});
 static POM_JAVA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"<(?:maven\.compiler\.release|maven\.compiler\.source|maven\.compiler\.target|java\.version|release)>\s*(?:1\.)?([0-9]+)\s*<").unwrap()
 });
@@ -120,6 +157,164 @@ static DOCKER_FROM: LazyLock<Regex> = LazyLock::new(|| {
 });
 static DOCKER_OPENSSL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bopenssl[=-]([0-9]+\.[0-9]+(?:\.[0-9]+)?)").unwrap());
+
+static POETRY_TABLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(?:"[\^~>=<\s]*([0-9][^"]*)"|\{)"#)
+        .unwrap()
+});
+static POM_BLOCK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)<dependency>(.*?)</dependency>").unwrap());
+static POM_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<(groupId|artifactId|version|scope)>\s*([^<\s]+)\s*</(?:groupId|artifactId|version|scope)>")
+        .unwrap()
+});
+static DOCKER_IMAGE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?mi)^[ \t]*FROM\s+(?:--platform=\S+\s+)?([^\s]+)").unwrap());
+static PNPM_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^  ['"]?/?((?:@[^/\s'"]+/)?[^@/\s'"(]+)[@/]([0-9][^:'"(\s]*)"#).unwrap()
+});
+static GO_SUM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(\S+)\s+(v[^\s/]+)(/go\.mod)?\s+h1:").unwrap());
+static GEMFILE_LOCK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^    ([A-Za-z0-9_.-]+) \(([0-9][^)]*)\)\s*$").unwrap());
+static PUBSPEC_DEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)^  ([a-z0-9_]+):[ \t]*['"]?([\^~>=<\s]*[0-9][^'"\s#]*)?['"]?[ \t]*(?:#.*)?$"#)
+        .unwrap()
+});
+static CMAKE_FIND: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bfind_package\(\s*(OpenSSL|wolfSSL|Botan|Botan3|liboqs|oqs|MbedTLS|sodium|libsodium|GnuTLS|BoringSSL)\b(?:\s+([0-9][\w.]*))?").unwrap()
+});
+static CMAKE_FETCH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?is)\b(?:FetchContent_Declare|ExternalProject_Add)\(\s*(\w+)([^)]*)\)").unwrap()
+});
+static CMAKE_GIT_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bGIT_TAG\s+[\w-]*?[-_]?v?([0-9]+(?:[._][0-9]+)+)").unwrap());
+static CMAKE_PKG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bpkg_(?:check|search)_modules?\([^)]*?\b(libsodium|gnutls|openssl|libssl|wolfssl|botan-[23]|liboqs)\b(?:\s*>=\s*([0-9][\w.]*))?").unwrap()
+});
+static CONAN_REF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?m)(?:^|["'])([a-z0-9_.+-]+)/\[?\s*(?:>=\s*)?([0-9][^@"'\]\s,]*)"#).unwrap()
+});
+
+/// Canonical catalogue name of a C/C++ crypto library (`libssl` → `openssl`).
+fn cpp_name(raw: &str) -> Option<&'static str> {
+    Some(match raw.to_ascii_lowercase().as_str() {
+        "openssl" | "libssl" | "openssl3" => "openssl",
+        "boringssl" => "boringssl",
+        "wolfssl" => "wolfssl",
+        "botan" | "botan3" | "botan-2" | "botan-3" => "botan",
+        "liboqs" | "oqs" => "liboqs",
+        "mbedtls" => "mbedtls",
+        "sodium" | "libsodium" => "libsodium",
+        "gnutls" => "gnutls",
+        _ => return None,
+    })
+}
+
+/// Version of the system OpenSSL in a container base image, from its
+/// distribution release; `None` when the image does not pin a release.
+pub fn image_openssl(image: &str) -> Option<&'static str> {
+    let reference = image
+        .rsplit('/')
+        .next()
+        .unwrap_or(image)
+        .to_ascii_lowercase();
+    let (name, tag) = reference
+        .split_once(':')
+        .map(|(n, t)| (n.to_string(), t.split('@').next().unwrap_or(t).to_string()))
+        .unwrap_or((reference.clone(), String::new()));
+    let release = |codename: &str| -> Option<&'static str> {
+        Some(match codename {
+            "bullseye" | "debian11" => "1.1.1",
+            "bookworm" | "debian12" => "3.0",
+            "trixie" | "debian13" => "3.5",
+            "focal" => "1.1.1",
+            "jammy" | "noble" => "3.0",
+            "oracular" => "3.3",
+            "plucky" => "3.4",
+            "questing" => "3.5",
+            _ => return None,
+        })
+    };
+    let alpine = |v: &str| -> Option<&'static str> {
+        let parts = libraries::version_parts(v);
+        match (parts.first(), parts.get(1)) {
+            (Some(3), Some(m)) => Some(match m {
+                17 => "3.0",
+                18 | 19 => "3.1",
+                20 | 21 => "3.3",
+                m if *m >= 22 => "3.5",
+                _ => "1.1.1",
+            }),
+            _ => None,
+        }
+    };
+    let ubuntu = |v: &str| -> Option<&'static str> {
+        Some(match v {
+            "20.04" => "1.1.1",
+            "22.04" | "24.04" => "3.0",
+            "24.10" => "3.3",
+            "25.04" => "3.4",
+            "25.10" => "3.5",
+            _ => return None,
+        })
+    };
+    // The distribution itself.
+    let direct = match name.as_str() {
+        "debian" => tag
+            .split(['-', '.'])
+            .next()
+            .and_then(|t| release(t).or_else(|| release(&format!("debian{t}")))),
+        "ubuntu" => ubuntu(&tag).or_else(|| release(tag.split('-').next().unwrap_or(""))),
+        "alpine" => alpine(&tag),
+        _ => None,
+    };
+    if direct.is_some() {
+        return direct;
+    }
+    // Language and server images built on Debian or Alpine: python:3.12-slim-bookworm, ruby:3.3-alpine3.20.
+    if !matches!(
+        name.as_str(),
+        "python" | "ruby" | "php" | "nginx" | "httpd" | "haproxy" | "perl" | "pypy"
+    ) {
+        return None;
+    }
+    for part in tag.split('-') {
+        if let Some(v) = release(part) {
+            return Some(v);
+        }
+        if let Some(rest) = part.strip_prefix("alpine")
+            && let Some(v) = alpine(rest)
+        {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// Language/server images whose system OpenSSL depends on an unpinned base distribution.
+fn distro_dependent(image: &str) -> bool {
+    let reference = image
+        .rsplit('/')
+        .next()
+        .unwrap_or(image)
+        .to_ascii_lowercase();
+    let name = reference.split([':', '@']).next().unwrap_or("");
+    matches!(
+        name,
+        "python"
+            | "ruby"
+            | "php"
+            | "nginx"
+            | "httpd"
+            | "haproxy"
+            | "perl"
+            | "pypy"
+            | "debian"
+            | "ubuntu"
+            | "alpine"
+    ) && !reference.starts_with("scratch")
+}
 
 /// Parses a manifest into dependencies and runtime versions.
 pub fn parse(name: &str, text: &str) -> Manifest {
@@ -161,6 +356,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         id: "node",
                         version: node.to_string(),
                         line: find_line(text, &idx, "\"node\""),
+                        image: None,
                     });
                 }
             }
@@ -172,6 +368,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id: "node",
                     version: v.to_string(),
                     line: 1,
+                    image: None,
                 });
             }
         }
@@ -193,6 +390,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id,
                     version: ver.to_string(),
                     line: i + 1,
+                    image: None,
                 });
             }
         }
@@ -209,12 +407,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 );
             }
             // Poetry / Pipfile tables: name = "version"
-            for c in Regex::new(
-                r#"(?m)^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(?:"[\^~>=<\s]*([0-9][^"]*)"|\{)"#,
-            )
-            .unwrap()
-            .captures_iter(text)
-            {
+            for c in POETRY_TABLE.captures_iter(text) {
                 if libraries::find("pypi", &c[1]).is_some() {
                     let line = line_of(text, &idx, c.get(0).unwrap().start());
                     dep(
@@ -225,6 +418,406 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         line,
                         false,
                     );
+                }
+            }
+        }
+        "package-lock.json" | "npm-shrinkwrap.json" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                if let Some(pkgs) = v.get("packages").and_then(|p| p.as_object()) {
+                    // lockfileVersion 2/3: "node_modules/a/node_modules/@s/b": {...}
+                    for (path, info) in pkgs {
+                        let Some(name) = path.rsplit_once("node_modules/").map(|(_, n)| n) else {
+                            continue;
+                        };
+                        let ver = info.get("version").and_then(|x| x.as_str());
+                        let dev = info.get("dev").and_then(|x| x.as_bool()).unwrap_or(false);
+                        let line = find_line(text, &idx, &format!("\"{path}\""));
+                        dep(&mut m, "npm", name, ver, line, dev);
+                    }
+                } else if let Some(deps) = v.get("dependencies").and_then(|d| d.as_object()) {
+                    // lockfileVersion 1: nested "dependencies".
+                    let mut stack: Vec<&serde_json::Map<String, serde_json::Value>> = vec![deps];
+                    while let Some(level) = stack.pop() {
+                        for (name, info) in level {
+                            let ver = info.get("version").and_then(|x| x.as_str());
+                            let dev = info.get("dev").and_then(|x| x.as_bool()).unwrap_or(false);
+                            let line = find_line(text, &idx, &format!("\"{name}\""));
+                            dep(&mut m, "npm", name, ver, line, dev);
+                            if let Some(sub) = info.get("dependencies").and_then(|d| d.as_object())
+                            {
+                                stack.push(sub);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "pnpm-lock.yaml" => {
+            for c in PNPM_KEY.captures_iter(text) {
+                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                dep(&mut m, "npm", &c[1], Some(&c[2]), line, false);
+            }
+        }
+        "yarn.lock" => {
+            // Classic:  "a@^1.0.0", a@^1.1.0:\n  version "1.2.0"
+            // Berry:    "a@npm:^1.0.0":\n  version: 1.2.0
+            let mut current: Option<(String, usize)> = None;
+            for (i, l) in text.lines().enumerate() {
+                if !l.starts_with([' ', '#']) && l.trim_end().ends_with(':') {
+                    let spec = l
+                        .trim_end()
+                        .trim_end_matches(':')
+                        .split(',')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .trim_matches('"');
+                    current = spec
+                        .char_indices()
+                        .skip(1)
+                        .find(|&(_, ch)| ch == '@')
+                        .map(|(p, _)| (spec[..p].to_string(), i + 1))
+                        .filter(|(n, _)| !n.starts_with("__"));
+                } else if let Some(rest) = l.trim_start().strip_prefix("version")
+                    && l.starts_with("  ")
+                    && !l.starts_with("    ")
+                    && let Some((name, line)) = current.take()
+                {
+                    let ver = rest.trim_start_matches(':').trim().trim_matches('"');
+                    dep(&mut m, "npm", &name, Some(ver), line, false);
+                }
+            }
+        }
+        "cargo.lock" | "poetry.lock" | "uv.lock" => {
+            let eco = if n == "cargo.lock" { "cargo" } else { "pypi" };
+            if let Ok(t) = toml::from_str::<toml::Table>(text) {
+                for p in t
+                    .get("package")
+                    .and_then(|p| p.as_array())
+                    .into_iter()
+                    .flatten()
+                {
+                    let (Some(name), ver) = (
+                        p.get("name").and_then(|x| x.as_str()),
+                        p.get("version").and_then(|x| x.as_str()),
+                    ) else {
+                        continue;
+                    };
+                    let line = find_line(text, &idx, &format!("name = \"{name}\""));
+                    let dev = p.get("category").and_then(|x| x.as_str()) == Some("dev");
+                    dep(&mut m, eco, name, ver, line, dev);
+                }
+            }
+        }
+        "pipfile.lock" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                for (section, dev) in [("default", false), ("develop", true)] {
+                    for (name, info) in v
+                        .get(section)
+                        .and_then(|d| d.as_object())
+                        .into_iter()
+                        .flatten()
+                    {
+                        let ver = info
+                            .get("version")
+                            .and_then(|x| x.as_str())
+                            .map(|x| x.trim_start_matches("=="));
+                        let line = find_line(text, &idx, &format!("\"{name}\""));
+                        dep(&mut m, "pypi", name, ver, line, dev);
+                    }
+                }
+            }
+        }
+        "go.sum" => {
+            // Several versions per module: keep the newest.
+            let mut best: std::collections::BTreeMap<String, (String, usize)> =
+                std::collections::BTreeMap::new();
+            for c in GO_SUM.captures_iter(text) {
+                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let v = c[2].trim_end_matches("+incompatible").to_string();
+                let e = best.entry(c[1].to_string()).or_insert((v.clone(), line));
+                if libraries::version_lt(&e.0, &v) == Some(true) {
+                    *e = (v, line);
+                }
+            }
+            for (name, (v, line)) in best {
+                dep(&mut m, "go", &name, Some(&v), line, false);
+            }
+        }
+        "composer.lock" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                for (section, dev) in [("packages", false), ("packages-dev", true)] {
+                    for p in v
+                        .get(section)
+                        .and_then(|d| d.as_array())
+                        .into_iter()
+                        .flatten()
+                    {
+                        let Some(name) = p.get("name").and_then(|x| x.as_str()) else {
+                            continue;
+                        };
+                        let ver = p.get("version").and_then(|x| x.as_str());
+                        let line = find_line(text, &idx, &format!("\"name\": \"{name}\""));
+                        dep(&mut m, "composer", name, ver, line, dev);
+                    }
+                }
+            }
+        }
+        "gemfile.lock" => {
+            for c in GEMFILE_LOCK.captures_iter(text) {
+                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let ver = c[2].split('-').next().unwrap_or(&c[2]).to_string();
+                dep(&mut m, "gem", &c[1], Some(&ver), line, false);
+            }
+        }
+        "packages.lock.json" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                for tfm in v
+                    .get("dependencies")
+                    .and_then(|d| d.as_object())
+                    .into_iter()
+                    .flatten()
+                {
+                    for (name, info) in tfm.1.as_object().into_iter().flatten() {
+                        let ver = info.get("resolved").and_then(|x| x.as_str());
+                        let line = find_line(text, &idx, &format!("\"{name}\""));
+                        dep(&mut m, "nuget", name, ver, line, false);
+                    }
+                }
+            }
+        }
+        "package.resolved" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                let pins = v
+                    .get("pins")
+                    .or_else(|| v.pointer("/object/pins"))
+                    .and_then(|p| p.as_array());
+                for p in pins.into_iter().flatten() {
+                    let name = p
+                        .get("identity")
+                        .or_else(|| p.get("package"))
+                        .and_then(|x| x.as_str())
+                        .map(str::to_string)
+                        .or_else(|| {
+                            p.get("location")
+                                .or_else(|| p.get("repositoryURL"))
+                                .and_then(|x| x.as_str())
+                                .and_then(|u| u.trim_end_matches(".git").rsplit('/').next())
+                                .map(str::to_string)
+                        });
+                    let Some(name) = name else { continue };
+                    let ver = p.pointer("/state/version").and_then(|x| x.as_str());
+                    let line = find_line(text, &idx, &format!("\"{name}\""));
+                    dep(&mut m, "swift", &name, ver, line, false);
+                }
+            }
+        }
+        "libs.versions.toml" => {
+            if let Ok(t) = toml::from_str::<toml::Table>(text) {
+                let versions = t.get("versions").and_then(|v| v.as_table());
+                let version_of = |v: &toml::Value| -> Option<String> {
+                    match v {
+                        toml::Value::String(s) => Some(s.clone()),
+                        toml::Value::Table(tt) => tt
+                            .get("ref")
+                            .and_then(|r| r.as_str())
+                            .and_then(|r| versions.and_then(|vs| vs.get(r)))
+                            .and_then(|x| x.as_str().map(str::to_string))
+                            .or_else(|| {
+                                ["strictly", "require", "prefer"]
+                                    .iter()
+                                    .find_map(|k| tt.get(*k).and_then(|x| x.as_str()))
+                                    .map(str::to_string)
+                            }),
+                        _ => None,
+                    }
+                };
+                for (alias, lib) in t
+                    .get("libraries")
+                    .and_then(|l| l.as_table())
+                    .into_iter()
+                    .flatten()
+                {
+                    let (coord, ver) = match lib {
+                        toml::Value::String(s) => {
+                            let mut it = s.splitn(3, ':');
+                            match (it.next(), it.next(), it.next()) {
+                                (Some(g), Some(a), v) => {
+                                    (format!("{g}:{a}"), v.map(str::to_string))
+                                }
+                                _ => continue,
+                            }
+                        }
+                        toml::Value::Table(tt) => {
+                            let coord = match (
+                                tt.get("module").and_then(|x| x.as_str()),
+                                tt.get("group").and_then(|x| x.as_str()),
+                                tt.get("name").and_then(|x| x.as_str()),
+                            ) {
+                                (Some(mo), _, _) => mo.to_string(),
+                                (None, Some(g), Some(a)) => format!("{g}:{a}"),
+                                _ => continue,
+                            };
+                            let ver = tt.get("version").and_then(&version_of).or_else(|| {
+                                tt.get("version.ref")
+                                    .and_then(|r| r.as_str())
+                                    .and_then(|r| versions.and_then(|vs| vs.get(r)))
+                                    .and_then(|x| x.as_str().map(str::to_string))
+                            });
+                            (coord, ver)
+                        }
+                        _ => continue,
+                    };
+                    let line = find_line(text, &idx, &format!("{alias} ="));
+                    dep(&mut m, "maven", &coord, ver.as_deref(), line, false);
+                }
+            }
+        }
+        "pubspec.yaml" | "pubspec.lock" => {
+            let lock = n == "pubspec.lock";
+            let mut section = "";
+            let mut current: Option<(String, usize)> = None;
+            for (i, l) in text.lines().enumerate() {
+                if !l.starts_with(' ') && l.trim_end().ends_with(':') {
+                    section = if l.starts_with("dependencies") || l.starts_with("packages") {
+                        "deps"
+                    } else if l.starts_with("dev_dependencies") {
+                        "dev"
+                    } else {
+                        ""
+                    };
+                    continue;
+                }
+                if section.is_empty() {
+                    continue;
+                }
+                if lock {
+                    if let Some(name) = l.strip_prefix("  ").and_then(|r| r.strip_suffix(':'))
+                        && !name.starts_with(' ')
+                    {
+                        current = Some((name.to_string(), i + 1));
+                    } else if let Some(v) = l.trim_start().strip_prefix("version:")
+                        && let Some((name, line)) = current.take()
+                    {
+                        dep(
+                            &mut m,
+                            "pub",
+                            &name,
+                            Some(v.trim().trim_matches('"')),
+                            line,
+                            false,
+                        );
+                    }
+                } else if let Some(c) = PUBSPEC_DEP.captures(l) {
+                    dep(
+                        &mut m,
+                        "pub",
+                        &c[1],
+                        c.get(2).map(|x| x.as_str()),
+                        i + 1,
+                        section == "dev",
+                    );
+                }
+            }
+        }
+        "cmakelists.txt" => {
+            for c in CMAKE_FIND.captures_iter(text) {
+                if let Some(name) = cpp_name(&c[1]) {
+                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    dep(
+                        &mut m,
+                        "cmake",
+                        name,
+                        c.get(2).map(|x| x.as_str()),
+                        line,
+                        false,
+                    );
+                }
+            }
+            for c in CMAKE_FETCH.captures_iter(text) {
+                if let Some(name) = cpp_name(&c[1]) {
+                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    let ver = CMAKE_GIT_TAG
+                        .captures(&c[2])
+                        .map(|t| t[1].replace('_', "."));
+                    dep(&mut m, "cmake", name, ver.as_deref(), line, false);
+                }
+            }
+            for c in CMAKE_PKG.captures_iter(text) {
+                if let Some(name) = cpp_name(&c[1]) {
+                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    dep(
+                        &mut m,
+                        "cmake",
+                        name,
+                        c.get(2).map(|x| x.as_str()),
+                        line,
+                        false,
+                    );
+                }
+            }
+        }
+        "vcpkg.json" => {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
+                let overrides: std::collections::HashMap<String, String> = v
+                    .get("overrides")
+                    .and_then(|o| o.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|o| {
+                        Some((
+                            o.get("name")?.as_str()?.to_string(),
+                            o.get("version")
+                                .or_else(|| o.get("version-string"))?
+                                .as_str()?
+                                .to_string(),
+                        ))
+                    })
+                    .collect();
+                for d in v
+                    .get("dependencies")
+                    .and_then(|d| d.as_array())
+                    .into_iter()
+                    .flatten()
+                {
+                    let (raw, min) = match d {
+                        serde_json::Value::String(s) => (s.as_str(), None),
+                        serde_json::Value::Object(o) => (
+                            o.get("name").and_then(|x| x.as_str()).unwrap_or(""),
+                            o.get("version>=").and_then(|x| x.as_str()),
+                        ),
+                        _ => continue,
+                    };
+                    let Some(name) = cpp_name(raw) else { continue };
+                    let ver = overrides.get(raw).map(String::as_str).or(min);
+                    let line = find_line(text, &idx, &format!("\"{raw}\""));
+                    dep(
+                        &mut m,
+                        "vcpkg",
+                        name,
+                        ver.map(|v| v.split('#').next().unwrap_or(v)),
+                        line,
+                        false,
+                    );
+                }
+            }
+        }
+        "conanfile.txt" | "conanfile.py" => {
+            let mut in_requires = n == "conanfile.py";
+            for (i, l) in text.lines().enumerate() {
+                let t = l.trim();
+                if n == "conanfile.txt" && t.starts_with('[') {
+                    in_requires =
+                        matches!(t, "[requires]" | "[tool_requires]" | "[build_requires]");
+                    continue;
+                }
+                if !in_requires || t.starts_with('#') {
+                    continue;
+                }
+                for c in CONAN_REF.captures_iter(t) {
+                    if let Some(name) = cpp_name(&c[1]) {
+                        dep(&mut m, "conan", name, Some(&c[2]), i + 1, false);
+                    }
                 }
             }
         }
@@ -240,6 +833,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id: "go",
                     version: c[2].to_string(),
                     line,
+                    image: None,
                 };
                 // `toolchain` overrides `go` when newer.
                 if go
@@ -291,21 +885,42 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 .captures_iter(text)
                 .map(|c| (c[1].to_string(), c[2].trim().to_string()))
                 .collect();
-            for c in POM_DEP.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(2).unwrap().start());
-                let mut ver = c.get(3).map(|x| x.as_str().to_string());
+            // Each <dependency> block on its own: tags in any order, never
+            // borrowing a <version> from the next block.
+            for block in POM_BLOCK.captures_iter(text) {
+                let body = block.get(1).unwrap();
+                let (mut group, mut artifact, mut ver, mut scope) = (None, None, None, None);
+                let mut artifact_pos = body.start();
+                for t in POM_TAG.captures_iter(body.as_str()) {
+                    let v = t[2].to_string();
+                    match &t[1] {
+                        "groupId" => group = group.or(Some(v)),
+                        "artifactId" => {
+                            if artifact.is_none() {
+                                artifact_pos = body.start() + t.get(0).unwrap().start();
+                                artifact = Some(v);
+                            }
+                        }
+                        "version" => ver = ver.or(Some(v)),
+                        _ => scope = scope.or(Some(v)),
+                    }
+                }
+                let (Some(g), Some(a)) = (group, artifact) else {
+                    continue;
+                };
                 if let Some(v) = &ver
                     && let Some(key) = v.strip_prefix("${").and_then(|x| x.strip_suffix('}'))
                 {
                     ver = props.get(key).cloned();
                 }
+                let line = line_of(text, &idx, artifact_pos);
                 dep(
                     &mut m,
                     "maven",
-                    &format!("{}:{}", &c[1], &c[2]),
+                    &format!("{g}:{a}"),
                     ver.as_deref(),
                     line,
-                    false,
+                    scope.as_deref() == Some("test"),
                 );
             }
             if let Some(c) = POM_JAVA.captures(text) {
@@ -314,6 +929,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id: "java",
                     version: c[1].to_string(),
                     line,
+                    image: None,
                 });
             }
         }
@@ -339,6 +955,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id: "java",
                     version: v,
                     line,
+                    image: None,
                 });
             }
         }
@@ -394,6 +1011,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id: "dotnet",
                     version: s.to_string(),
                     line: find_line(text, &idx, "\"version\""),
+                    image: None,
                 });
             }
         }
@@ -427,6 +1045,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         id: "dotnet",
                         version: v.to_string(),
                         line,
+                        image: None,
                     });
                 }
             }
@@ -474,7 +1093,28 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         id,
                         version: ver,
                         line,
+                        image: None,
                     });
+                }
+            }
+            for c in DOCKER_IMAGE.captures_iter(text) {
+                let image = &c[1];
+                if image.starts_with('$') || image.eq_ignore_ascii_case("scratch") {
+                    continue;
+                }
+                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                match image_openssl(image) {
+                    Some(v) => m.runtimes.push(RuntimeVer {
+                        id: "openssl",
+                        version: v.to_string(),
+                        line,
+                        image: Some(image.to_string()),
+                    }),
+                    None if distro_dependent(image) => m.unpinned_images.push(UnpinnedImage {
+                        image: image.to_string(),
+                        line,
+                    }),
+                    None => {}
                 }
             }
             for c in DOCKER_OPENSSL.captures_iter(text) {
@@ -483,6 +1123,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     id: "openssl",
                     version: c[1].to_string(),
                     line,
+                    image: None,
                 });
             }
         }
@@ -501,6 +1142,9 @@ fn purl(d: &Dep) -> String {
         "gem" => ("gem", d.name.clone()),
         "composer" => ("composer", d.name.clone()),
         "hex" => ("hex", d.name.clone()),
+        "pub" => ("pub", d.name.clone()),
+        "conan" => ("conan", d.name.clone()),
+        "cmake" | "vcpkg" => ("generic", d.name.clone()),
         _ => ("swift", d.name.clone()),
     };
     match &d.version {
@@ -531,10 +1175,16 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         endpoint: None,
         snippet: Some(snippet(idx.line(text, line))),
     };
+    let lockfile = is_lockfile(ctx.file_name);
+    let mut seen = std::collections::HashSet::new();
     for d in &m.deps {
         let Some(lib) = libraries::find(d.ecosystem, &d.name) else {
             continue;
         };
+        // Lockfiles repeat packages (nested copies, snapshots): one finding per version.
+        if !seen.insert((d.ecosystem, d.name.clone(), d.version.clone())) {
+            continue;
+        }
         let support = libraries::support(lib, d.version.as_deref());
         out.libraries.push(LibraryAsset {
             id: format!("{}:{}", d.ecosystem, d.name),
@@ -556,6 +1206,14 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
                     .unwrap_or_else(|| "ml-kem".into());
                 ("dep.library-pq", pq, None)
             }
+            "pre-standard" => (
+                "dep.library-prestandard",
+                lib.algorithms
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "ml-kem".into()),
+                Some(QuantumStatus::Weak),
+            ),
             _ => (
                 if lib.since.is_some() {
                     "dep.library-upgrade"
@@ -587,6 +1245,9 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         dr.context.insert("pqc_support".into(), support.into());
         if let Some(s) = &lib.since {
             dr.context.insert("pq_since".into(), s.clone());
+        }
+        if lockfile {
+            dr.context.insert("lockfile".into(), "true".into());
         }
         if d.dev || test {
             dr.context.insert("test".into(), "true".into());
@@ -631,6 +1292,24 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         dr.context.insert("runtime".into(), rt.name.into());
         dr.context.insert("version".into(), r.version.clone());
         dr.context.insert("min".into(), rt.min.into());
+        if let Some(image) = &r.image {
+            dr.context.insert("image".into(), image.clone());
+            let key = if old {
+                "rule.dep.runtime-image-outdated"
+            } else {
+                "rule.dep.runtime-image-pq"
+            };
+            dr.title = Some(crate::i18n::tf(
+                ctx.lang,
+                key,
+                &[
+                    ("image", image),
+                    ("runtime", rt.name),
+                    ("version", &r.version),
+                    ("min", rt.min),
+                ],
+            ));
+        }
         if test {
             dr.context.insert("test".into(), "true".into());
         }
@@ -644,8 +1323,114 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         );
         out.findings.push(finish(dr, ctx.lang));
     }
+    for u in &m.unpinned_images {
+        let mut dr = Draft::new(
+            "dep.base-image-unpinned",
+            Category::Dependency,
+            k.algorithm_ref("tls", None, None),
+            Operation::Dependency,
+        );
+        dr.status = Some(QuantumStatus::Unknown);
+        dr.primitive = Some(crate::model::Primitive::Protocol);
+        dr.confidence = Confidence::Low;
+        dr.location = loc(u.line);
+        dr.context.insert("image".into(), u.image.clone());
+        if test {
+            dr.context.insert("test".into(), "true".into());
+        }
+        dr.note = Some(crate::i18n::t(
+            ctx.lang,
+            "rule.dep.base-image-unpinned-note",
+        ));
+        out.findings.push(finish(dr, ctx.lang));
+    }
     super::source::apply_inline_suppressions(&mut out.findings, text);
     out
+}
+
+/// A package found both in a manifest and in the lockfile next to it is
+/// reported once, from the lockfile (its resolved version decides the
+/// post-quantum support); the finding records where it was declared.
+pub fn merge_lockfile_duplicates(
+    findings: &mut Vec<crate::model::Finding>,
+    libraries: &mut Vec<LibraryAsset>,
+) {
+    use std::collections::{HashMap, HashSet};
+    let key = |f: &crate::model::Finding| -> Option<(String, String, String)> {
+        if f.category != Category::Dependency {
+            return None;
+        }
+        let pkg = f.context.get("package")?.to_ascii_lowercase();
+        let eco = f.context.get("ecosystem")?;
+        let eco = match eco.as_str() {
+            "cmake" | "vcpkg" | "conan" => "cpp".to_string(),
+            e => e.to_string(),
+        };
+        let path = f.location.path.as_deref().unwrap_or("");
+        let dir = path
+            .rsplit_once('/')
+            .map(|(d, _)| d)
+            .unwrap_or("")
+            .to_string();
+        Some((dir, eco, pkg))
+    };
+    let mut locked: HashMap<(String, String, String), Vec<usize>> = HashMap::new();
+    for (i, f) in findings.iter().enumerate() {
+        if f.context.get("lockfile").is_some_and(|v| v == "true")
+            && let Some(k) = key(f)
+        {
+            locked.entry(k).or_default().push(i);
+        }
+    }
+    if locked.is_empty() {
+        return;
+    }
+    let mut drop = HashSet::new();
+    let mut declared: Vec<(usize, String)> = Vec::new();
+    let mut dropped_libs: HashSet<(String, String)> = HashSet::new();
+    for (i, f) in findings.iter().enumerate() {
+        if f.context.get("lockfile").is_some_and(|v| v == "true") {
+            continue;
+        }
+        let Some(k) = key(f) else { continue };
+        let Some(lock_idx) = locked.get(&k) else {
+            continue;
+        };
+        drop.insert(i);
+        let at = format!(
+            "{}:{}",
+            f.location.path.as_deref().unwrap_or(""),
+            f.location.line.unwrap_or(0)
+        );
+        for &j in lock_idx {
+            declared.push((j, at.clone()));
+        }
+        if let (Some(eco), Some(pkg), Some(path)) = (
+            f.context.get("ecosystem"),
+            f.context.get("package"),
+            f.location.path.as_ref(),
+        ) {
+            dropped_libs.insert((format!("{eco}:{pkg}"), path.clone()));
+        }
+    }
+    for (j, at) in declared {
+        let f = &mut findings[j];
+        if let Some(d) = f.context.get_mut("declared_in") {
+            if !d.split(", ").any(|x| x == at) {
+                d.push_str(", ");
+                d.push_str(&at);
+            }
+        } else {
+            f.context.insert("declared_in".into(), at);
+        }
+    }
+    let mut i = 0;
+    findings.retain(|_| {
+        let keep = !drop.contains(&i);
+        i += 1;
+        keep
+    });
+    libraries.retain(|l| !dropped_libs.contains(&(l.id.clone(), l.manifest.clone())));
 }
 
 #[cfg(test)]
@@ -688,5 +1473,238 @@ mod tests {
             "FROM golang:1.23-alpine AS build\nFROM node:24.10-slim\nRUN apk add openssl=3.3.2-r0\n",
         );
         assert_eq!(m.runtimes.len(), 3);
+    }
+
+    fn dep<'a>(m: &'a Manifest, name: &str) -> &'a Dep {
+        m.deps
+            .iter()
+            .find(|d| d.name == name)
+            .unwrap_or_else(|| panic!("{name} not parsed: {:?}", m.deps))
+    }
+
+    fn ver<'a>(m: &'a Manifest, name: &str) -> Option<&'a str> {
+        dep(m, name).version.as_deref()
+    }
+
+    #[test]
+    fn lockfiles_are_recognised() {
+        for n in [
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "Cargo.lock",
+            "poetry.lock",
+            "uv.lock",
+            "Pipfile.lock",
+            "go.sum",
+            "composer.lock",
+            "Gemfile.lock",
+            "packages.lock.json",
+            "Package.resolved",
+            "pubspec.lock",
+        ] {
+            assert!(is_lockfile(n), "{n}");
+            assert!(is_manifest(n), "{n}");
+        }
+        assert!(!is_lockfile("flake.lock"));
+        for n in [
+            "libs.versions.toml",
+            "pubspec.yaml",
+            "CMakeLists.txt",
+            "vcpkg.json",
+            "conanfile.txt",
+            "conanfile.py",
+        ] {
+            assert!(is_manifest(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn parses_npm_lockfiles() {
+        let m = parse(
+            "package-lock.json",
+            r#"{"lockfileVersion":3,"packages":{"":{"name":"x"},"node_modules/node-forge":{"version":"1.3.1"},"node_modules/a/node_modules/jsonwebtoken":{"version":"8.5.1","dev":true}}}"#,
+        );
+        assert_eq!(ver(&m, "node-forge"), Some("1.3.1"));
+        assert!(dep(&m, "jsonwebtoken").dev);
+        assert!(m.deps[0].line > 0);
+        let m = parse(
+            "package-lock.json",
+            r#"{"lockfileVersion":1,"dependencies":{"node-forge":{"version":"0.10.0","dependencies":{"jsrsasign":{"version":"10.5.0"}}}}}"#,
+        );
+        assert_eq!(ver(&m, "node-forge"), Some("0.10.0"));
+        assert_eq!(ver(&m, "jsrsasign"), Some("10.5.0"));
+        let m = parse(
+            "pnpm-lock.yaml",
+            "lockfileVersion: '9.0'\n\npackages:\n\n  node-forge@1.3.1:\n    resolution: {}\n\n  '@noble/post-quantum@0.5.2':\n    resolution: {}\n",
+        );
+        assert_eq!(ver(&m, "node-forge"), Some("1.3.1"));
+        assert_eq!(ver(&m, "@noble/post-quantum"), Some("0.5.2"));
+        let m = parse(
+            "yarn.lock",
+            "# yarn lockfile v1\n\nnode-forge@^1.3.0, node-forge@^1.3.1:\n  version \"1.3.1\"\n\n\"@noble/post-quantum@npm:^0.5.0\":\n  version: 0.5.2\n",
+        );
+        assert_eq!(ver(&m, "node-forge"), Some("1.3.1"));
+        assert_eq!(ver(&m, "@noble/post-quantum"), Some("0.5.2"));
+    }
+
+    #[test]
+    fn parses_other_lockfiles() {
+        let m = parse(
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"rustls\"\nversion = \"0.23.10\"\n\n[[package]]\nname = \"pqcrypto-kyber\"\nversion = \"0.8.1\"\n",
+        );
+        assert_eq!(ver(&m, "rustls"), Some("0.23.10"));
+        assert_eq!(dep(&m, "pqcrypto-kyber").line, 8);
+        let m = parse(
+            "poetry.lock",
+            "[[package]]\nname = \"cryptography\"\nversion = \"42.0.5\"\n",
+        );
+        assert_eq!(ver(&m, "cryptography"), Some("42.0.5"));
+        let m = parse(
+            "Pipfile.lock",
+            r#"{"default":{"pyjwt":{"version":"==2.8.0"}},"develop":{"rsa":{"version":"==4.9"}}}"#,
+        );
+        assert_eq!(ver(&m, "pyjwt"), Some("2.8.0"));
+        assert!(dep(&m, "rsa").dev);
+        let m = parse(
+            "go.sum",
+            "golang.org/x/crypto v0.17.0 h1:abc=\ngolang.org/x/crypto v0.17.0/go.mod h1:def=\ngolang.org/x/crypto v0.31.0 h1:ghi=\n",
+        );
+        assert_eq!(m.deps.len(), 1);
+        assert_eq!(ver(&m, "golang.org/x/crypto"), Some("v0.31.0"));
+        let m = parse(
+            "composer.lock",
+            r#"{"packages":[{"name":"phpseclib/phpseclib","version":"3.0.37"}],"packages-dev":[{"name":"firebase/php-jwt","version":"v6.10.0"}]}"#,
+        );
+        assert_eq!(ver(&m, "phpseclib/phpseclib"), Some("3.0.37"));
+        assert!(dep(&m, "firebase/php-jwt").dev);
+        let m = parse(
+            "Gemfile.lock",
+            "GEM\n  remote: https://rubygems.org/\n  specs:\n    jwt (2.7.1)\n      base64\n    openssl (3.2.0)\n\nPLATFORMS\n  ruby\n",
+        );
+        assert_eq!(ver(&m, "jwt"), Some("2.7.1"));
+        assert_eq!(ver(&m, "openssl"), Some("3.2.0"));
+        assert!(m.deps.iter().all(|d| d.name != "base64"));
+        let m = parse(
+            "packages.lock.json",
+            r#"{"version":1,"dependencies":{"net8.0":{"BouncyCastle.Cryptography":{"type":"Direct","resolved":"2.4.0"}}}}"#,
+        );
+        assert_eq!(ver(&m, "BouncyCastle.Cryptography"), Some("2.4.0"));
+        let m = parse(
+            "Package.resolved",
+            r#"{"pins":[{"identity":"swift-crypto","location":"https://github.com/apple/swift-crypto.git","state":{"version":"3.3.0"}}],"version":2}"#,
+        );
+        assert_eq!(ver(&m, "swift-crypto"), Some("3.3.0"));
+    }
+
+    #[test]
+    fn parses_gradle_catalog_and_pub() {
+        let m = parse(
+            "libs.versions.toml",
+            "[versions]\nbc = \"1.78\"\n\n[libraries]\nbcprov = { module = \"org.bouncycastle:bcprov-jdk18on\", version.ref = \"bc\" }\njjwt = { group = \"io.jsonwebtoken\", name = \"jjwt-api\", version = \"0.12.5\" }\nnimbus = \"com.nimbusds:nimbus-jose-jwt:9.37\"\n",
+        );
+        assert_eq!(ver(&m, "org.bouncycastle:bcprov-jdk18on"), Some("1.78"));
+        assert_eq!(ver(&m, "io.jsonwebtoken:jjwt-api"), Some("0.12.5"));
+        assert_eq!(ver(&m, "com.nimbusds:nimbus-jose-jwt"), Some("9.37"));
+        let m = parse(
+            "pubspec.yaml",
+            "name: app\ndependencies:\n  pointycastle: ^3.7.3\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  encrypt: 5.0.1\n",
+        );
+        assert_eq!(ver(&m, "pointycastle"), Some("^3.7.3"));
+        assert!(dep(&m, "encrypt").dev);
+        assert!(m.deps.iter().all(|d| d.ecosystem == "pub"));
+        let m = parse(
+            "pubspec.lock",
+            "packages:\n  pointycastle:\n    dependency: \"direct main\"\n    source: hosted\n    version: \"3.9.1\"\n",
+        );
+        assert_eq!(ver(&m, "pointycastle"), Some("3.9.1"));
+    }
+
+    #[test]
+    fn parses_cpp_manifests() {
+        let m = parse(
+            "CMakeLists.txt",
+            "cmake_minimum_required(VERSION 3.20)\nfind_package(OpenSSL 3.0 REQUIRED)\nfind_package(Threads)\nFetchContent_Declare(\n  liboqs\n  GIT_REPOSITORY https://github.com/open-quantum-safe/liboqs.git\n  GIT_TAG 0.12.0\n)\npkg_check_modules(SODIUM REQUIRED libsodium>=1.0.18)\n",
+        );
+        assert_eq!(ver(&m, "openssl"), Some("3.0"));
+        assert_eq!(dep(&m, "openssl").line, 2);
+        assert_eq!(ver(&m, "liboqs"), Some("0.12.0"));
+        assert_eq!(ver(&m, "libsodium"), Some("1.0.18"));
+        assert!(m.deps.iter().all(|d| d.ecosystem == "cmake"));
+        let m = parse(
+            "vcpkg.json",
+            r#"{"name":"app","dependencies":["openssl",{"name":"wolfssl","version>=":"5.7.2"}],"overrides":[{"name":"openssl","version":"3.4.0"}]}"#,
+        );
+        assert_eq!(ver(&m, "openssl"), Some("3.4.0"));
+        assert_eq!(ver(&m, "wolfssl"), Some("5.7.2"));
+        let m = parse(
+            "conanfile.txt",
+            "[requires]\nopenssl/3.5.0\nbotan/[>=3.6.0]\nzlib/1.3.1\n",
+        );
+        assert_eq!(ver(&m, "openssl"), Some("3.5.0"));
+        assert_eq!(ver(&m, "botan"), Some("3.6.0"));
+        assert!(m.deps.iter().all(|d| d.name != "zlib"));
+        let m = parse(
+            "conanfile.py",
+            "class App(ConanFile):\n    requires = \"openssl/3.0.13\", \"mbedtls/3.6.0\"\n",
+        );
+        assert_eq!(ver(&m, "openssl"), Some("3.0.13"));
+        assert_eq!(ver(&m, "mbedtls"), Some("3.6.0"));
+    }
+
+    #[test]
+    fn pom_blocks_do_not_bleed() {
+        // artifactId before groupId, no version: must not borrow the next block's version.
+        let m = parse(
+            "pom.xml",
+            "<dependencies>\n<dependency>\n<artifactId>jjwt-api</artifactId>\n<groupId>io.jsonwebtoken</groupId>\n</dependency>\n<dependency>\n<groupId>org.bouncycastle</groupId>\n<version>1.80</version>\n<artifactId>bcprov-jdk18on</artifactId>\n<scope>test</scope>\n</dependency>\n</dependencies>",
+        );
+        assert_eq!(m.deps.len(), 2);
+        assert_eq!(ver(&m, "io.jsonwebtoken:jjwt-api"), None);
+        assert_eq!(dep(&m, "io.jsonwebtoken:jjwt-api").line, 3);
+        assert_eq!(ver(&m, "org.bouncycastle:bcprov-jdk18on"), Some("1.80"));
+        assert!(dep(&m, "org.bouncycastle:bcprov-jdk18on").dev);
+    }
+
+    #[test]
+    fn docker_base_image_openssl() {
+        assert_eq!(image_openssl("debian:bookworm-slim"), Some("3.0"));
+        assert_eq!(image_openssl("debian:12"), Some("3.0"));
+        assert_eq!(image_openssl("debian:trixie"), Some("3.5"));
+        assert_eq!(image_openssl("ubuntu:24.04"), Some("3.0"));
+        assert_eq!(image_openssl("ubuntu:noble-20250101"), Some("3.0"));
+        assert_eq!(image_openssl("docker.io/library/alpine:3.22"), Some("3.5"));
+        assert_eq!(image_openssl("alpine:3.17.2"), Some("3.0"));
+        assert_eq!(image_openssl("python:3.12-slim-bookworm"), Some("3.0"));
+        assert_eq!(image_openssl("python:3.13-alpine3.22"), Some("3.5"));
+        assert_eq!(image_openssl("nginx:1.27-trixie"), Some("3.5"));
+        assert_eq!(image_openssl("python:3.12-slim"), None);
+        assert_eq!(image_openssl("debian:latest"), None);
+        // A language image tag that is not a distribution release.
+        assert_eq!(image_openssl("node:24-bookworm"), None);
+        let m = parse(
+            "Dockerfile",
+            "ARG BASE=debian\nFROM python:3.12-slim-bookworm AS app\nFROM python:3.12-slim\nFROM alpine:3.22\nFROM $BASE\nFROM scratch\nFROM ubuntu\n",
+        );
+        let ssl: Vec<(&str, usize, Option<&str>)> = m
+            .runtimes
+            .iter()
+            .filter(|r| r.id == "openssl")
+            .map(|r| (r.version.as_str(), r.line, r.image.as_deref()))
+            .collect();
+        assert_eq!(
+            ssl,
+            [
+                ("3.0", 2, Some("python:3.12-slim-bookworm")),
+                ("3.5", 4, Some("alpine:3.22"))
+            ]
+        );
+        let unpinned: Vec<(&str, usize)> = m
+            .unpinned_images
+            .iter()
+            .map(|u| (u.image.as_str(), u.line))
+            .collect();
+        assert_eq!(unpinned, [("python:3.12-slim", 3), ("ubuntu", 7)]);
     }
 }

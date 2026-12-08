@@ -224,6 +224,11 @@ library-upgrade = "{package} {version}: standart post-kuantum algoritmalar için
 library-pq = "{package} {version} post-kuantum algoritmalar sunuyor"
 runtime-outdated = "{runtime} {version} yerleşik post-kuantum desteğinden önceki bir sürüm ({min}+ gerekli)"
 runtime-pq = "{runtime} {version} yerleşik post-kuantum desteğine sahip"
+library-prestandard = "{package} {version}: standart öncesi (Round 3) Kyber/Dilithium uygulaması — ML-KEM / ML-DSA'ya (FIPS 203/204) geçin"
+runtime-image-outdated = "{image}: sistem {runtime} {version} yerleşik post-kuantum desteğinden önceki bir sürüm ({min}+ gerekli)"
+runtime-image-pq = "{image}: sistem {runtime} {version} yerleşik post-kuantum desteğine sahip"
+base-image-unpinned = "{image}: taban dağıtım sabitlenmemiş — sistem OpenSSL sürümü ve post-kuantum TLS desteği belirlenemiyor"
+base-image-unpinned-note = "Dağıtımı etikette sabitleyin (ör. -trixie, -bookworm, -alpine3.22). Debian 13, Ubuntu 25.10 ve Alpine 3.22+ ML-KEM içeren OpenSSL 3.5 ile gelir; Debian 12 ve Ubuntu 24.04 bunu içermeyen OpenSSL 3.0 ile gelir."
 
 [rule.tls]
 pq-kex = "{endpoint} hibrit post-kuantum anahtar değişimini destekliyor ({group}, {detail})"

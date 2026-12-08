@@ -1,8 +1,10 @@
 # Cryptographic libraries and their post-quantum readiness.
 #
-# pqc:   none    – implements only quantum-vulnerable public-key algorithms
-#        partial – offers PQC (ML-KEM / ML-DSA / SLH-DSA) next to classical algorithms
-#        full    – a post-quantum library
+# pqc:   none         – implements only quantum-vulnerable public-key algorithms
+#        partial      – offers PQC (ML-KEM / ML-DSA / SLH-DSA) next to classical algorithms
+#        full         – a post-quantum library implementing the final standards
+#        pre-standard – only NIST Round 3 Kyber / Dilithium (not interoperable with
+#                       FIPS 203/204; reported as weak)
 # since: first version with partial/full support (older versions count as "none")
 # algorithms: knowledge-base ids of the main public-key algorithms the library is used for
 
@@ -33,11 +35,51 @@ note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
 
 [[library]]
 ecosystem = "npm"
-names = ["@noble/post-quantum", "crystals-kyber", "mlkem", "pqc-kyber", "@openforge-sh/liboqs", "liboqs-node"]
+names = ["@noble/post-quantum", "mlkem", "@openforge-sh/liboqs", "liboqs-node"]
 pqc = "full"
 algorithms = ["ml-kem", "ml-dsa"]
 note.en = "Post-quantum algorithm library."
 note.tr = "Post-kuantum algoritma kütüphanesi."
+
+[[library]]
+ecosystem = "npm"
+names = ["crystals-kyber", "pqc-kyber", "crystals-dilithium", "dilithium-crystals"]
+pqc = "pre-standard"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Implements the Round 3 Kyber / Dilithium submissions, which differ from final ML-KEM / ML-DSA (FIPS 203/204) and do not interoperate with them. Move to @noble/post-quantum or another FIPS 203/204 implementation."
+note.tr = "Final ML-KEM / ML-DSA'dan (FIPS 203/204) farklı olan ve onlarla birlikte çalışmayan Round 3 Kyber / Dilithium önerilerini uygular. @noble/post-quantum veya başka bir FIPS 203/204 uygulamasına geçin."
+
+[[library]]
+ecosystem = "npm"
+names = ["ssh2", "node-ssh", "ssh2-sftp-client"]
+pqc = "none"
+algorithms = ["ecdh", "rsa"]
+note.en = "SSH client/server with classical key exchange and host keys only (no mlkem768x25519-sha256)."
+note.tr = "Yalnızca klasik anahtar değişimi ve sunucu anahtarlarına sahip SSH istemci/sunucusu (mlkem768x25519-sha256 yok)."
+
+[[library]]
+ecosystem = "npm"
+names = ["@aws-sdk/client-kms", "aws-sdk"]
+pqc = "partial"
+algorithms = ["rsa", "ecdsa", "ml-dsa"]
+note.en = "AWS KMS offers ML-DSA signing keys (ML_DSA_44/65/87) next to RSA and ECC keys; keys created with RSA_* / ECC_* specs remain quantum-vulnerable. Check the KeySpec of every key you use."
+note.tr = "AWS KMS, RSA ve ECC anahtarlarının yanında ML-DSA imza anahtarları (ML_DSA_44/65/87) sunar; RSA_* / ECC_* türüyle oluşturulan anahtarlar kuantuma karşı savunmasız kalır. Kullandığınız her anahtarın KeySpec değerini kontrol edin."
+
+[[library]]
+ecosystem = "npm"
+names = ["@google-cloud/kms"]
+pqc = "partial"
+algorithms = ["rsa", "ecdsa", "ml-dsa"]
+note.en = "Cloud KMS offers quantum-safe ML-DSA / SLH-DSA signing keys next to RSA and EC keys; existing RSA/EC key versions remain quantum-vulnerable. Check the algorithm of every key version."
+note.tr = "Cloud KMS, RSA ve EC anahtarlarının yanında kuantuma dayanıklı ML-DSA / SLH-DSA imza anahtarları sunar; mevcut RSA/EC anahtar sürümleri kuantuma karşı savunmasız kalır. Her anahtar sürümünün algoritmasını kontrol edin."
+
+[[library]]
+ecosystem = "npm"
+names = ["@azure/keyvault-keys"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Azure Key Vault keys are RSA or EC; no post-quantum key types are available through this SDK."
+note.tr = "Azure Key Vault anahtarları RSA veya EC'dir; bu SDK üzerinden post-kuantum anahtar türü sunulmaz."
 
 # ---------------------------------------------------------------- PyPI
 [[library]]
@@ -58,11 +100,51 @@ note.tr = "Klasik algoritmalar sunar; post-kuantum desteği bağlı OpenSSL (3.5
 
 [[library]]
 ecosystem = "pypi"
-names = ["liboqs-python", "oqs", "pqcrypto", "kyber-py", "dilithium-py", "pqc", "quantcrypt"]
+names = ["liboqs-python", "oqs", "pqcrypto", "pqc", "quantcrypt"]
 pqc = "full"
 algorithms = ["ml-kem", "ml-dsa"]
 note.en = "Post-quantum algorithm library."
 note.tr = "Post-kuantum algoritma kütüphanesi."
+
+[[library]]
+ecosystem = "pypi"
+names = ["kyber-py", "dilithium-py", "crystals-kyber"]
+pqc = "pre-standard"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Round 3 Kyber / Dilithium implementations, not interoperable with final ML-KEM / ML-DSA (FIPS 203/204). Newer releases of some of these projects add ML-KEM / ML-DSA modules — use those, or liboqs-python."
+note.tr = "Final ML-KEM / ML-DSA (FIPS 203/204) ile birlikte çalışmayan Round 3 Kyber / Dilithium uygulamaları. Bu projelerin bazılarının yeni sürümleri ML-KEM / ML-DSA modülleri ekler — bunları veya liboqs-python'u kullanın."
+
+[[library]]
+ecosystem = "pypi"
+names = ["boto3", "botocore", "aws-encryption-sdk"]
+pqc = "partial"
+algorithms = ["rsa", "ecdsa", "ml-dsa"]
+note.en = "AWS KMS offers ML-DSA signing keys (ML_DSA_44/65/87) next to RSA and ECC keys; keys created with RSA_* / ECC_* specs remain quantum-vulnerable. Check the KeySpec of every key you use."
+note.tr = "AWS KMS, RSA ve ECC anahtarlarının yanında ML-DSA imza anahtarları (ML_DSA_44/65/87) sunar; RSA_* / ECC_* türüyle oluşturulan anahtarlar kuantuma karşı savunmasız kalır. Kullandığınız her anahtarın KeySpec değerini kontrol edin."
+
+[[library]]
+ecosystem = "pypi"
+names = ["google-cloud-kms"]
+pqc = "partial"
+algorithms = ["rsa", "ecdsa", "ml-dsa"]
+note.en = "Cloud KMS offers quantum-safe ML-DSA / SLH-DSA signing keys next to RSA and EC keys; existing RSA/EC key versions remain quantum-vulnerable. Check the algorithm of every key version."
+note.tr = "Cloud KMS, RSA ve EC anahtarlarının yanında kuantuma dayanıklı ML-DSA / SLH-DSA imza anahtarları sunar; mevcut RSA/EC anahtar sürümleri kuantuma karşı savunmasız kalır. Her anahtar sürümünün algoritmasını kontrol edin."
+
+[[library]]
+ecosystem = "pypi"
+names = ["azure-keyvault-keys"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Azure Key Vault keys are RSA or EC; no post-quantum key types are available through this SDK."
+note.tr = "Azure Key Vault anahtarları RSA veya EC'dir; bu SDK üzerinden post-kuantum anahtar türü sunulmaz."
+
+[[library]]
+ecosystem = "pypi"
+names = ["tink"]
+pqc = "none"
+algorithms = ["ecdsa", "ecdh"]
+note.en = "Tink for Python offers classical primitives only; post-quantum signatures are available in Tink for C++ and Go."
+note.tr = "Python için Tink yalnızca klasik ilkeller sunar; post-kuantum imzalar C++ ve Go için Tink'te mevcuttur."
 
 # ---------------------------------------------------------------- Go
 [[library]]
@@ -75,21 +157,87 @@ note.tr = "Yalnızca klasik imza/anahtar anlaşması."
 
 [[library]]
 ecosystem = "go"
-names = ["github.com/cloudflare/circl", "github.com/open-quantum-safe/liboqs-go", "filippo.io/mlkem768"]
+names = ["github.com/cloudflare/circl", "github.com/open-quantum-safe/liboqs-go", "filippo.io/mlkem768", "filippo.io/mldsa"]
 pqc = "full"
 algorithms = ["ml-kem", "x-wing"]
 note.en = "Post-quantum algorithm library."
 note.tr = "Post-kuantum algoritma kütüphanesi."
 
+[[library]]
+ecosystem = "go"
+names = ["golang.org/x/crypto"]
+pqc = "partial"
+algorithms = ["ecdh", "mlkem768x25519-sha256"]
+note.en = "x/crypto/ssh implements the hybrid mlkem768x25519-sha256 key exchange in recent releases (it needs Go 1.24+); older releases and other x/crypto packages (nacl, openpgp, curve25519) are classical only. Verify the release you pin."
+note.tr = "x/crypto/ssh güncel sürümlerde hibrit mlkem768x25519-sha256 anahtar değişimini uygular (Go 1.24+ gerekir); eski sürümler ve diğer x/crypto paketleri (nacl, openpgp, curve25519) yalnızca klasiktir. Sabitlediğiniz sürümü doğrulayın."
+
+[[library]]
+ecosystem = "go"
+names = ["filippo.io/age"]
+pqc = "partial"
+since = "1.3.0"
+algorithms = ["x25519", "ml-kem"]
+note.en = "age 1.3.0+ supports hybrid post-quantum recipients (age1pq…, X25519 + ML-KEM-768); classic X25519 recipients remain quantum-vulnerable and cannot be mixed with post-quantum ones."
+note.tr = "age 1.3.0+ hibrit post-kuantum alıcıları destekler (age1pq…, X25519 + ML-KEM-768); klasik X25519 alıcıları kuantuma karşı savunmasız kalır ve post-kuantum alıcılarla karıştırılamaz."
+
+[[library]]
+ecosystem = "go"
+names = ["github.com/tink-crypto/tink-go", "github.com/tink-crypto/tink-go/v2", "github.com/google/tink/go"]
+pqc = "partial"
+algorithms = ["ecdsa", "ml-dsa"]
+note.en = "Tink for Go offers ML-DSA and SLH-DSA through its signature API in recent releases; ML-KEM is not yet available. Classical key templates remain quantum-vulnerable."
+note.tr = "Go için Tink güncel sürümlerde imza API'si üzerinden ML-DSA ve SLH-DSA sunar; ML-KEM henüz mevcut değildir. Klasik anahtar şablonları kuantuma karşı savunmasız kalır."
+
 # ---------------------------------------------------------------- Maven
 [[library]]
 ecosystem = "maven"
-names = ["org.bouncycastle:bcprov-jdk18on", "org.bouncycastle:bcprov-jdk15on", "org.bouncycastle:bcprov-jdk15to18", "org.bouncycastle:bcpkix-jdk18on", "org.bouncycastle:bctls-jdk18on", "org.bouncycastle:bc-fips"]
+names = ["org.bouncycastle:bcprov-jdk18on", "org.bouncycastle:bcprov-jdk15on", "org.bouncycastle:bcprov-jdk15to18", "org.bouncycastle:bcpkix-jdk18on", "org.bouncycastle:bctls-jdk18on"]
 pqc = "partial"
 since = "1.79"
 algorithms = ["rsa", "ecc", "ml-kem", "ml-dsa"]
 note.en = "Bouncy Castle 1.79+ implements final FIPS 203/204/205 (ML-KEM, ML-DSA, SLH-DSA); older releases only have pre-standard Kyber/Dilithium."
 note.tr = "Bouncy Castle 1.79+ nihai FIPS 203/204/205'i (ML-KEM, ML-DSA, SLH-DSA) uygular; eski sürümlerde yalnızca standart öncesi Kyber/Dilithium vardır."
+
+[[library]]
+ecosystem = "maven"
+names = ["org.bouncycastle:bc-fips", "org.bouncycastle:bctls-fips", "org.bouncycastle:bcpkix-fips"]
+pqc = "partial"
+since = "2.1.0"
+algorithms = ["rsa", "ecc", "ml-kem", "ml-dsa"]
+note.en = "Bouncy Castle FIPS 2.1.0+ includes ML-KEM, ML-DSA and SLH-DSA; earlier FIPS releases are classical only."
+note.tr = "Bouncy Castle FIPS 2.1.0+ ML-KEM, ML-DSA ve SLH-DSA içerir; önceki FIPS sürümleri yalnızca klasiktir."
+
+[[library]]
+ecosystem = "maven"
+names = ["com.google.crypto.tink:tink", "com.google.crypto.tink:tink-android"]
+pqc = "none"
+algorithms = ["ecdsa", "ecdh"]
+note.en = "Tink for Java offers classical primitives; post-quantum signature support is in progress upstream. Track the Tink roadmap."
+note.tr = "Java için Tink klasik ilkeller sunar; post-kuantum imza desteği üzerinde çalışılmaktadır. Tink yol haritasını takip edin."
+
+[[library]]
+ecosystem = "maven"
+names = ["org.conscrypt:conscrypt-openjdk", "org.conscrypt:conscrypt-openjdk-uber", "org.conscrypt:conscrypt-android"]
+pqc = "none"
+algorithms = ["ecdh", "rsa"]
+note.en = "Conscrypt is treated as classical: whether hybrid X25519MLKEM768 is offered depends on the bundled BoringSSL and its configuration. Confirm on live endpoints with `pqtools probe tls`."
+note.tr = "Conscrypt klasik kabul edilir: hibrit X25519MLKEM768'in sunulup sunulmadığı paketlenen BoringSSL'e ve yapılandırmasına bağlıdır. Canlı uç noktalarda `pqtools probe tls` ile doğrulayın."
+
+[[library]]
+ecosystem = "maven"
+names = ["io.netty:netty-tcnative-boringssl-static", "io.netty:netty-tcnative"]
+pqc = "partial"
+algorithms = ["ecdh", "x25519mlkem768"]
+note.en = "The BoringSSL build supports the hybrid X25519MLKEM768 group; it must be listed in the configured TLS groups (e.g. jdk.tls.namedGroups / SslContextBuilder options) to be negotiated."
+note.tr = "BoringSSL derlemesi hibrit X25519MLKEM768 grubunu destekler; müzakere edilmesi için yapılandırılmış TLS gruplarında (ör. jdk.tls.namedGroups / SslContextBuilder seçenekleri) listelenmelidir."
+
+[[library]]
+ecosystem = "maven"
+names = ["software.amazon.awssdk:kms", "com.amazonaws:aws-java-sdk-kms"]
+pqc = "partial"
+algorithms = ["rsa", "ecdsa", "ml-dsa"]
+note.en = "AWS KMS offers ML-DSA signing keys (ML_DSA_44/65/87) next to RSA and ECC keys; keys created with RSA_* / ECC_* specs remain quantum-vulnerable. Check the KeySpec of every key you use."
+note.tr = "AWS KMS, RSA ve ECC anahtarlarının yanında ML-DSA imza anahtarları (ML_DSA_44/65/87) sunar; RSA_* / ECC_* türüyle oluşturulan anahtarlar kuantuma karşı savunmasız kalır. Kullandığınız her anahtarın KeySpec değerini kontrol edin."
 
 [[library]]
 ecosystem = "maven"
@@ -120,9 +268,10 @@ note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
 ecosystem = "nuget"
 names = ["bouncycastle.cryptography"]
 pqc = "partial"
+since = "2.5.0"
 algorithms = ["rsa", "ecc", "ml-kem", "ml-dsa"]
-note.en = "Bouncy Castle .NET includes post-quantum algorithms in recent 2.x releases."
-note.tr = "Bouncy Castle .NET güncel 2.x sürümlerinde post-kuantum algoritmalar içerir."
+note.en = "Bouncy Castle .NET 2.5.0+ implements final ML-KEM, ML-DSA and SLH-DSA; older 2.x releases only have pre-standard Kyber/Dilithium."
+note.tr = "Bouncy Castle .NET 2.5.0+ nihai ML-KEM, ML-DSA ve SLH-DSA'yı uygular; eski 2.x sürümlerinde yalnızca standart öncesi Kyber/Dilithium vardır."
 
 # ---------------------------------------------------------------- crates.io
 [[library]]
@@ -143,19 +292,53 @@ note.tr = "ring yalnızca klasik imza ve X25519/ECDH sunar; post-kuantum anahtar
 
 [[library]]
 ecosystem = "cargo"
-names = ["rustls", "aws-lc-rs", "openssl", "boring"]
+names = ["rustls"]
 pqc = "partial"
+since = "0.23.22"
 algorithms = ["ecdh", "x25519mlkem768"]
-note.en = "Recent releases support hybrid X25519MLKEM768 key exchange; check that it is enabled for your crypto provider."
-note.tr = "Güncel sürümler hibrit X25519MLKEM768 anahtar değişimini destekler; kripto sağlayıcınızda etkin olduğunu kontrol edin."
+note.en = "rustls 0.23.22+ offers hybrid X25519MLKEM768 with the aws-lc-rs provider (prefer-post-quantum); the ring provider stays classical."
+note.tr = "rustls 0.23.22+ aws-lc-rs sağlayıcısıyla hibrit X25519MLKEM768 sunar (prefer-post-quantum); ring sağlayıcısı klasik kalır."
 
 [[library]]
 ecosystem = "cargo"
-names = ["ml-kem", "ml-dsa", "slh-dsa", "pqcrypto", "pqcrypto-mlkem", "pqcrypto-kyber", "pqcrypto-dilithium", "pqcrypto-falcon", "pqcrypto-sphincsplus", "oqs", "x-wing", "libcrux-ml-kem", "libcrux-ml-dsa"]
+names = ["aws-lc-rs"]
+pqc = "partial"
+since = "1.12"
+algorithms = ["ecdh", "ml-kem", "ml-dsa"]
+note.en = "aws-lc-rs 1.12+ exposes ML-KEM (and ML-DSA behind its unstable API) next to classical algorithms."
+note.tr = "aws-lc-rs 1.12+ klasik algoritmaların yanında ML-KEM'i (ve kararsız API'si arkasında ML-DSA'yı) sunar."
+
+[[library]]
+ecosystem = "cargo"
+names = ["openssl", "boring"]
+pqc = "partial"
+algorithms = ["ecdh", "x25519mlkem768"]
+note.en = "Bindings: post-quantum key exchange depends on the linked library (OpenSSL 3.5+, or BoringSSL) and the configured TLS groups."
+note.tr = "Bağlayıcılar: post-kuantum anahtar değişimi bağlı kütüphaneye (OpenSSL 3.5+ veya BoringSSL) ve yapılandırılmış TLS gruplarına bağlıdır."
+
+[[library]]
+ecosystem = "cargo"
+names = ["russh"]
+pqc = "partial"
+algorithms = ["ecdh", "mlkem768x25519-sha256"]
+note.en = "Recent russh releases implement the hybrid mlkem768x25519-sha256 key exchange; keep it first in the preferred kex list."
+note.tr = "Güncel russh sürümleri hibrit mlkem768x25519-sha256 anahtar değişimini uygular; tercih edilen kex listesinde ilk sırada tutun."
+
+[[library]]
+ecosystem = "cargo"
+names = ["ml-kem", "ml-dsa", "slh-dsa", "pqcrypto", "pqcrypto-mlkem", "pqcrypto-mldsa", "pqcrypto-falcon", "pqcrypto-sphincsplus", "oqs", "x-wing", "libcrux-ml-kem", "libcrux-ml-dsa", "fips203", "fips204", "fips205"]
 pqc = "full"
 algorithms = ["ml-kem", "ml-dsa"]
 note.en = "Post-quantum algorithm library."
 note.tr = "Post-kuantum algoritma kütüphanesi."
+
+[[library]]
+ecosystem = "cargo"
+names = ["pqcrypto-kyber", "pqcrypto-dilithium", "pqc_kyber", "pqc_dilithium", "crystals-dilithium"]
+pqc = "pre-standard"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Round 3 Kyber / Dilithium, not interoperable with final ML-KEM / ML-DSA (FIPS 203/204). Use ml-kem / ml-dsa, pqcrypto-mlkem / pqcrypto-mldsa or fips203 / fips204."
+note.tr = "Final ML-KEM / ML-DSA (FIPS 203/204) ile birlikte çalışmayan Round 3 Kyber / Dilithium. ml-kem / ml-dsa, pqcrypto-mlkem / pqcrypto-mldsa veya fips203 / fips204 kullanın."
 
 # ---------------------------------------------------------------- RubyGems / Composer / Hex / SwiftPM
 [[library]]
@@ -189,3 +372,73 @@ pqc = "none"
 algorithms = ["rsa", "ecdsa"]
 note.en = "Classical public-key cryptography only."
 note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+# ---------------------------------------------------------------- Dart / Flutter (pub)
+[[library]]
+ecosystem = "pub"
+names = ["pointycastle", "basic_utils", "dart_jsonwebtoken", "jose", "cryptography", "encrypt", "x509"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+# ---------------------------------------------------------------- C / C++ (CMake, vcpkg, Conan)
+[[library]]
+ecosystem = "cpp"
+names = ["openssl"]
+pqc = "partial"
+since = "3.5"
+algorithms = ["rsa", "ecdh", "ml-kem", "ml-dsa"]
+note.en = "OpenSSL 3.5+ implements ML-KEM, ML-DSA and SLH-DSA and offers X25519MLKEM768 by default; 3.0–3.4 are classical only (unless the oqs-provider is loaded)."
+note.tr = "OpenSSL 3.5+ ML-KEM, ML-DSA ve SLH-DSA'yı uygular ve X25519MLKEM768'i varsayılan olarak sunar; 3.0–3.4 yalnızca klasiktir (oqs-provider yüklenmedikçe)."
+
+[[library]]
+ecosystem = "cpp"
+names = ["boringssl"]
+pqc = "partial"
+algorithms = ["ecdh", "x25519mlkem768"]
+note.en = "BoringSSL supports X25519MLKEM768 and ML-KEM / ML-DSA; check the groups configured by your application."
+note.tr = "BoringSSL X25519MLKEM768 ile ML-KEM / ML-DSA'yı destekler; uygulamanızın yapılandırdığı grupları kontrol edin."
+
+[[library]]
+ecosystem = "cpp"
+names = ["wolfssl"]
+pqc = "partial"
+since = "5.7.4"
+algorithms = ["rsa", "ecdh", "ml-kem", "ml-dsa"]
+note.en = "wolfSSL 5.7.4+ implements ML-KEM per FIPS 203 (and ML-DSA); earlier releases only have experimental Round 3 Kyber. ML-KEM must be enabled at build time."
+note.tr = "wolfSSL 5.7.4+ FIPS 203'e göre ML-KEM'i (ve ML-DSA'yı) uygular; önceki sürümlerde yalnızca deneysel Round 3 Kyber vardır. ML-KEM derleme sırasında etkinleştirilmelidir."
+
+[[library]]
+ecosystem = "cpp"
+names = ["botan"]
+pqc = "partial"
+since = "3.6.0"
+algorithms = ["rsa", "ecdh", "ml-kem", "ml-dsa"]
+note.en = "Botan 3.6+ implements ML-KEM, ML-DSA and SLH-DSA; 3.7 removed the pre-standard Kyber TLS suites."
+note.tr = "Botan 3.6+ ML-KEM, ML-DSA ve SLH-DSA'yı uygular; 3.7 standart öncesi Kyber TLS takımlarını kaldırdı."
+
+[[library]]
+ecosystem = "cpp"
+names = ["liboqs"]
+pqc = "full"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Open Quantum Safe reference library (ML-KEM, ML-DSA, SLH-DSA and others); intended for prototyping — prefer a production library for deployment."
+note.tr = "Open Quantum Safe referans kütüphanesi (ML-KEM, ML-DSA, SLH-DSA ve diğerleri); prototipleme amaçlıdır — üretim için bir üretim kütüphanesi tercih edin."
+
+[[library]]
+ecosystem = "cpp"
+names = ["mbedtls", "libsodium"]
+pqc = "none"
+algorithms = ["ecdh", "rsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "cpp"
+names = ["gnutls"]
+pqc = "partial"
+since = "3.8.8"
+algorithms = ["ecdh", "x25519mlkem768"]
+note.en = "GnuTLS 3.8.8+ supports hybrid X25519MLKEM768 / SecP256r1MLKEM768 in TLS 1.3 (experimental, built with liboqs or leancrypto); ML-KEM-1024 and ML-DSA arrived in 3.8.9–3.8.10."
+note.tr = "GnuTLS 3.8.8+ TLS 1.3'te hibrit X25519MLKEM768 / SecP256r1MLKEM768'i destekler (deneysel, liboqs veya leancrypto ile derlenmiş); ML-KEM-1024 ve ML-DSA 3.8.9–3.8.10'da geldi."

@@ -482,6 +482,8 @@ fn inventoried(r: &ScanReport) -> impl Iterator<Item = &Finding> {
     r.findings
         .iter()
         .filter(|f| !f.is_suppressed() || f.suppressed.as_deref() == Some("baseline"))
+        // Informational hints about the build, not cryptography in use.
+        .filter(|f| !f.rule_id.starts_with("dep.base-image"))
 }
 
 fn root_component(r: &ScanReport) -> Value {

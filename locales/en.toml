@@ -226,6 +226,11 @@ library-upgrade = "{package} {version}: upgrade to {pq_since}+ for standardised 
 library-pq = "{package} {version} provides post-quantum algorithms"
 runtime-outdated = "{runtime} {version} predates built-in post-quantum support (needs {min}+)"
 runtime-pq = "{runtime} {version} has built-in post-quantum support"
+library-prestandard = "{package} {version}: pre-standard (Round 3) Kyber/Dilithium implementation — migrate to ML-KEM / ML-DSA (FIPS 203/204)"
+runtime-image-outdated = "{image}: system {runtime} {version} predates built-in post-quantum support (needs {min}+)"
+runtime-image-pq = "{image}: system {runtime} {version} has built-in post-quantum support"
+base-image-unpinned = "{image}: base distribution not pinned — system OpenSSL version and post-quantum TLS support cannot be determined"
+base-image-unpinned-note = "Pin the distribution in the tag (e.g. -trixie, -bookworm, -alpine3.22). Debian 13, Ubuntu 25.10 and Alpine 3.22+ ship OpenSSL 3.5 with ML-KEM; Debian 12 and Ubuntu 24.04 ship OpenSSL 3.0 without it."
 
 [rule.tls]
 pq-kex = "{endpoint} supports hybrid post-quantum key exchange ({group}, {detail})"

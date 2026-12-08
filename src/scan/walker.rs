@@ -26,9 +26,9 @@ pub const DEFAULT_EXCLUDES: &[&str] = &[
     "**/Pods/**",
     "**/*.min.js",
     "**/*.map",
+    // Lockfiles the dependency scanner understands are still read by it
+    // (see `Entry::deps_only`); other lock files are skipped.
     "**/*.lock",
-    "**/package-lock.json",
-    "**/pnpm-lock.yaml",
 ];
 
 #[derive(Debug, Clone)]
@@ -72,6 +72,9 @@ pub struct Entry {
     /// Path relative to the scan root, `/`-separated.
     pub rel: String,
     pub size: u64,
+    /// Lockfiles: excluded from the source, key and config scanners but read
+    /// by the dependency scanner for resolved versions.
+    pub deps_only: bool,
 }
 
 /// Lists candidate files below `root` (or `root` itself if it is a file).
@@ -83,6 +86,7 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
         excludes.push("**/.git/**".into());
     }
     let globs = build_globs(excludes)?;
+    let user = build_globs(opts.exclude.clone())?;
     let mut out = Vec::new();
     if root.is_file() {
         let size = root.metadata()?.len();
@@ -90,10 +94,12 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let deps_only = super::deps::is_lockfile(&rel);
         out.push(Entry {
             path: root.to_path_buf(),
             rel,
             size,
+            deps_only,
         });
         return Ok(out);
     }
@@ -115,7 +121,20 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        if globs.is_match(&rel) || globs.is_match(format!("/{rel}")) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let excluded = |g: &GlobSet| g.is_match(&rel) || g.is_match(format!("/{rel}"));
+        let deps_only = super::deps::is_lockfile(&name);
+        if deps_only {
+            // Lockfiles skip the generic `*.lock` exclusion but not vendored
+            // directories or the user's own excludes.
+            let vendored = !opts.include_vendored && build_dir_match(&rel);
+            if excluded(&user) || vendored {
+                continue;
+            }
+        } else if excluded(&globs) {
             continue;
         }
         let Ok(md) = e.metadata() else { continue };
@@ -126,10 +145,25 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             path: path.to_path_buf(),
             rel,
             size: md.len(),
+            deps_only,
         });
     }
     out.sort_by(|a, b| a.rel.cmp(&b.rel));
     Ok(out)
+}
+
+/// Is `rel` inside a vendored or build directory of [`DEFAULT_EXCLUDES`]?
+fn build_dir_match(rel: &str) -> bool {
+    static DIRS: std::sync::LazyLock<GlobSet> = std::sync::LazyLock::new(|| {
+        build_globs(
+            DEFAULT_EXCLUDES
+                .iter()
+                .filter(|p| p.ends_with("/**"))
+                .map(|s| s.to_string()),
+        )
+        .expect("built-in globs are valid")
+    });
+    DIRS.is_match(rel) || DIRS.is_match(format!("/{rel}"))
 }
 
 /// Heuristic binary detection: NUL byte in the first 8 KiB.
@@ -152,6 +186,19 @@ mod tests {
         let files = walk(p, &WalkOptions::default()).unwrap();
         let rels: Vec<_> = files.iter().map(|e| e.rel.as_str()).collect();
         assert_eq!(rels, vec!["src/a.py"]);
+        // Lockfiles are listed for the dependency scanner only; other *.lock files are not.
+        std::fs::write(p.join("Cargo.lock"), "[[package]]").unwrap();
+        std::fs::write(p.join("flake.lock"), "{}").unwrap();
+        std::fs::write(p.join("node_modules/x/package-lock.json"), "{}").unwrap();
+        let files = walk(p, &WalkOptions::default()).unwrap();
+        let lock: Vec<_> = files
+            .iter()
+            .map(|e| (e.rel.as_str(), e.deps_only))
+            .collect();
+        assert_eq!(lock, vec![("Cargo.lock", true), ("src/a.py", false)]);
+        std::fs::remove_file(p.join("Cargo.lock")).unwrap();
+        std::fs::remove_file(p.join("flake.lock")).unwrap();
+        std::fs::remove_file(p.join("node_modules/x/package-lock.json")).unwrap();
         let all = walk(
             p,
             &WalkOptions {

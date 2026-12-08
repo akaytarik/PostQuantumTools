@@ -37,9 +37,16 @@ pub fn all() -> &'static [Library] {
 
 /// Looks up a dependency (case-insensitive for npm/PyPI/NuGet names).
 pub fn find(ecosystem: &str, name: &str) -> Option<&'static Library> {
+    // CMake, vcpkg and Conan share the C/C++ catalogue.
+    let ecosystem = match ecosystem {
+        "cmake" | "vcpkg" | "conan" => "cpp",
+        e => e,
+    };
     let norm = |s: &str| match ecosystem {
         "pypi" => s.to_ascii_lowercase().replace('_', "-"),
-        "nuget" | "npm" | "gem" | "composer" | "swift" | "hex" => s.to_ascii_lowercase(),
+        "nuget" | "npm" | "gem" | "composer" | "swift" | "hex" | "cpp" | "pub" => {
+            s.to_ascii_lowercase()
+        }
         _ => s.to_string(),
     };
     let n = norm(name);
@@ -81,6 +88,7 @@ pub fn support(lib: &Library, version: Option<&str>) -> &'static str {
     let level = match lib.pqc.as_str() {
         "full" => "full",
         "partial" => "partial",
+        "pre-standard" => "pre-standard",
         _ => "none",
     };
     match (&lib.since, version) {
@@ -155,6 +163,71 @@ mod tests {
         assert_eq!(version_lt("1.22.5", "1.24"), Some(true));
         assert_eq!(version_lt("^24.10.0", "24.7"), Some(false));
         assert_eq!(version_lt("latest", "1"), None);
+        // Version thresholds.
+        let rustls = find("cargo", "rustls").unwrap();
+        assert_eq!(support(rustls, Some("0.23.21")), "none");
+        assert_eq!(support(rustls, Some("0.23.22")), "partial");
+        assert_eq!(
+            support(find("cargo", "aws-lc-rs").unwrap(), Some("1.11.1")),
+            "none"
+        );
+        assert_eq!(
+            support(
+                find("nuget", "BouncyCastle.Cryptography").unwrap(),
+                Some("2.4.0")
+            ),
+            "none"
+        );
+        let fips = find("maven", "org.bouncycastle:bc-fips").unwrap();
+        assert_eq!(support(fips, Some("2.0.0")), "none");
+        assert_eq!(support(fips, Some("2.1.0")), "partial");
+        // Round 3 Kyber / Dilithium are pre-standard, not full.
+        for (eco, name) in [
+            ("npm", "crystals-kyber"),
+            ("npm", "pqc-kyber"),
+            ("pypi", "kyber-py"),
+            ("pypi", "dilithium-py"),
+            ("cargo", "pqcrypto-kyber"),
+            ("cargo", "pqcrypto-dilithium"),
+        ] {
+            assert_eq!(
+                support(find(eco, name).unwrap(), Some("9.9")),
+                "pre-standard"
+            );
+        }
+        assert_eq!(find("cargo", "fips203").unwrap().pqc, "full");
+        // C/C++ manifests share one catalogue.
+        assert_eq!(
+            find("conan", "openssl").unwrap().since.as_deref(),
+            Some("3.5")
+        );
+        assert_eq!(
+            find("vcpkg", "wolfssl").unwrap().since.as_deref(),
+            Some("5.7.4")
+        );
+        assert_eq!(find("cmake", "libsodium").unwrap().pqc, "none");
+        for (eco, name) in [
+            ("go", "golang.org/x/crypto"),
+            ("go", "filippo.io/age"),
+            ("go", "github.com/tink-crypto/tink-go/v2"),
+            ("cargo", "russh"),
+            ("npm", "ssh2"),
+            ("maven", "org.conscrypt:conscrypt-openjdk-uber"),
+            ("maven", "io.netty:netty-tcnative-boringssl-static"),
+            ("maven", "com.google.crypto.tink:tink"),
+            ("npm", "@aws-sdk/client-kms"),
+            ("npm", "@google-cloud/kms"),
+            ("npm", "@azure/keyvault-keys"),
+            ("pypi", "boto3"),
+            ("pypi", "tink"),
+            ("pub", "pointycastle"),
+        ] {
+            assert!(find(eco, name).is_some(), "{eco}:{name}");
+        }
+        let valid = ["none", "partial", "full", "pre-standard"];
+        for l in all() {
+            assert!(valid.contains(&l.pqc.as_str()), "{:?}", l.names);
+        }
         for l in all() {
             for a in &l.algorithms {
                 assert!(crate::kb::kb().get(a).is_some(), "unknown algorithm {a}");

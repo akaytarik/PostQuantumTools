@@ -1,0 +1,2 @@
+[requires]
+wolfssl/5.7.4
