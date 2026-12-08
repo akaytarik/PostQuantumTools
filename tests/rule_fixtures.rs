@@ -169,3 +169,34 @@ fn config_fixtures() {
     assert!(at("conf.openvpn.tls-groups", "client.ovpn", 4));
     assert!(at("conf.spring.ssl-protocols", "application.properties", 1));
 }
+
+#[test]
+fn dependency_fixtures() {
+    use pqtools::scan::{ScanOptions, run};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/deps");
+    let r = run(&ScanOptions {
+        targets: vec![dir],
+        ..Default::default()
+    })
+    .unwrap();
+    let at = |rule: &str, path: &str, line: usize| {
+        r.findings.iter().any(|f| {
+            f.rule_id == rule
+                && f.location.path.as_deref() == Some(path)
+                && f.location.line == Some(line)
+        })
+    };
+    assert!(at("dep.runtime-outdated", "go.mod", 3));
+    assert!(at("dep.runtime-outdated", "package.json", 3));
+    assert!(at("dep.runtime-outdated", "svc/pom.xml", 3));
+    assert!(at("dep.runtime-pq", "Dockerfile", 1));
+    assert!(at("dep.runtime-outdated", "Dockerfile", 3), "OpenSSL 3.0");
+    assert!(at("dep.library-upgrade", "svc/pom.xml", 9));
+    assert!(at("dep.library", "package.json", 6));
+    assert!(at("dep.library-pq", "go.mod", 7));
+    assert!(
+        r.libraries
+            .iter()
+            .any(|l| l.purl.as_deref() == Some("pkg:npm/node-forge@1.3.1"))
+    );
+}

@@ -2,6 +2,7 @@
 //! infrastructure-as-code and dependency manifests.
 
 pub mod config;
+pub mod deps;
 pub mod der;
 pub mod finding;
 pub mod keys;
@@ -147,6 +148,9 @@ fn scan_file(
     }
     if opts.scanners.config && ctx.text.is_some() {
         out.extend(config::scan_file(ctx));
+    }
+    if opts.scanners.deps && deps::is_manifest(ctx.file_name) {
+        out.extend(deps::scan_file(ctx));
     }
     if opts.scanners.keys && keys::is_candidate(ctx.file_name, ctx.text) {
         out.extend(keys::scan_file(ctx, detected.is_some_and(|l| l.is_code())));

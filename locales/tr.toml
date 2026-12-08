@@ -137,3 +137,10 @@ ikev1 = "IKEv1 anahtar değişimi etkin"
 no-pq = "IPsec önerisi ML-KEM anahtar değişimi içermiyor ({proposal})"
 pq = "IPsec önerisi ML-KEM anahtar değişimi içeriyor ({proposal})"
 weak-group = "IPsec önerisi zayıf {alg} grubu kullanıyor ({proposal})"
+
+[rule.dep]
+library = "{package} {version}: post-kuantum algoritma içermeyen kripto kütüphanesi ({ecosystem})"
+library-upgrade = "{package} {version}: standart post-kuantum algoritmalar için {pq_since}+ sürümüne yükseltin"
+library-pq = "{package} {version} post-kuantum algoritmalar sunuyor"
+runtime-outdated = "{runtime} {version} yerleşik post-kuantum desteğinden önceki bir sürüm ({min}+ gerekli)"
+runtime-pq = "{runtime} {version} yerleşik post-kuantum desteğine sahip"

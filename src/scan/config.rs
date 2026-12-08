@@ -77,7 +77,7 @@ fn is_ssh_config(name: &str, path: &str, text: &str) -> bool {
 }
 
 static SSH_DIRECTIVE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?mi)^\s*(KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|CASignatureAlgorithms|HostbasedAcceptedAlgorithms|Ciphers|MACs|HostKey)\s*[=\s]\s*(\S+)").unwrap()
+    Regex::new(r"(?mi)^[ \t]*(KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|CASignatureAlgorithms|HostbasedAcceptedAlgorithms|Ciphers|MACs|HostKey)\s*[=\s]\s*(\S+)").unwrap()
 });
 
 fn ssh_alg_ref(a: &ssh::SshAlg) -> AlgorithmRef {
@@ -251,7 +251,8 @@ fn scan_wireguard(c: &mut Ctx<'_>) {
 // ------------------------------------------------------------------------------------ IPsec
 
 static IPSEC_PROPOSAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?mi)^\s*(proposals|esp_proposals|ike|esp|phase2alg)\s*[=:]\s*([^\n#]+)").unwrap()
+    Regex::new(r"(?mi)^[ \t]*(proposals|esp_proposals|ike|esp|phase2alg)\s*[=:]\s*([^\n#]+)")
+        .unwrap()
 });
 
 fn ike_group(tok: &str) -> Option<AlgorithmRef> {

@@ -200,7 +200,9 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
             }
             let algorithm = k.algorithm_ref(&alg_id, param.as_deref(), bits);
 
-            let (line, column) = idx.position(m.start());
+            // Report the first non-blank character of the match (patterns may start with `^\s*`).
+            let lead = m.as_str().len() - m.as_str().trim_start().len();
+            let (line, column) = idx.position(m.start() + lead);
             let key = (rule.id.clone(), line, algorithm.name.clone());
             if !seen.insert(key) {
                 continue;

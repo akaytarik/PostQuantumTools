@@ -1,0 +1,191 @@
+# Cryptographic libraries and their post-quantum readiness.
+#
+# pqc:   none    – implements only quantum-vulnerable public-key algorithms
+#        partial – offers PQC (ML-KEM / ML-DSA / SLH-DSA) next to classical algorithms
+#        full    – a post-quantum library
+# since: first version with partial/full support (older versions count as "none")
+# algorithms: knowledge-base ids of the main public-key algorithms the library is used for
+
+# ---------------------------------------------------------------- npm
+[[library]]
+ecosystem = "npm"
+names = ["node-forge"]
+pqc = "none"
+algorithms = ["rsa"]
+note.en = "Pure-JavaScript RSA/X.509; no post-quantum algorithms."
+note.tr = "Saf JavaScript RSA/X.509; post-kuantum algoritma yok."
+
+[[library]]
+ecosystem = "npm"
+names = ["jsonwebtoken", "jose", "jwt-simple", "node-jose", "jws"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "JWT/JOSE signatures use RS*/PS*/ES*/EdDSA; plan for ML-DSA JOSE algorithms once standardised."
+note.tr = "JWT/JOSE imzaları RS*/PS*/ES*/EdDSA kullanır; standartlaştığında ML-DSA JOSE algoritmalarına geçişi planlayın."
+
+[[library]]
+ecosystem = "npm"
+names = ["elliptic", "@noble/curves", "@noble/secp256k1", "@noble/ed25519", "secp256k1", "eccrypto", "tweetnacl", "libsodium-wrappers", "sodium-native", "node-rsa", "ursa", "jsrsasign", "@peculiar/x509", "pkijs", "openpgp"]
+pqc = "none"
+algorithms = ["ecc", "rsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "npm"
+names = ["@noble/post-quantum", "crystals-kyber", "mlkem", "pqc-kyber", "@openforge-sh/liboqs", "liboqs-node"]
+pqc = "full"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Post-quantum algorithm library."
+note.tr = "Post-kuantum algoritma kütüphanesi."
+
+# ---------------------------------------------------------------- PyPI
+[[library]]
+ecosystem = "pypi"
+names = ["pycryptodome", "pycryptodomex", "pycrypto", "rsa", "ecdsa", "pynacl", "pyjwt", "python-jose", "jwcrypto", "authlib", "paramiko", "python-gnupg", "pgpy", "m2crypto", "tlslite-ng", "fastecdsa", "coincurve", "ed25519"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "pypi"
+names = ["cryptography", "pyopenssl"]
+pqc = "none"
+algorithms = ["rsa", "ecc"]
+note.en = "Exposes classical algorithms; post-quantum support depends on the linked OpenSSL (3.5+) and library release — verify before relying on it."
+note.tr = "Klasik algoritmalar sunar; post-kuantum desteği bağlı OpenSSL (3.5+) ve sürüme bağlıdır — güvenmeden önce doğrulayın."
+
+[[library]]
+ecosystem = "pypi"
+names = ["liboqs-python", "oqs", "pqcrypto", "kyber-py", "dilithium-py", "pqc", "quantcrypt"]
+pqc = "full"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Post-quantum algorithm library."
+note.tr = "Post-kuantum algoritma kütüphanesi."
+
+# ---------------------------------------------------------------- Go
+[[library]]
+ecosystem = "go"
+names = ["github.com/golang-jwt/jwt", "github.com/golang-jwt/jwt/v4", "github.com/golang-jwt/jwt/v5", "github.com/dgrijalva/jwt-go", "github.com/lestrrat-go/jwx", "github.com/lestrrat-go/jwx/v2", "github.com/go-jose/go-jose/v3", "github.com/go-jose/go-jose/v4", "gopkg.in/square/go-jose.v2", "github.com/ProtonMail/go-crypto", "github.com/decred/dcrd/dcrec/secp256k1/v4"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical signatures/key agreement only."
+note.tr = "Yalnızca klasik imza/anahtar anlaşması."
+
+[[library]]
+ecosystem = "go"
+names = ["github.com/cloudflare/circl", "github.com/open-quantum-safe/liboqs-go", "filippo.io/mlkem768"]
+pqc = "full"
+algorithms = ["ml-kem", "x-wing"]
+note.en = "Post-quantum algorithm library."
+note.tr = "Post-kuantum algoritma kütüphanesi."
+
+# ---------------------------------------------------------------- Maven
+[[library]]
+ecosystem = "maven"
+names = ["org.bouncycastle:bcprov-jdk18on", "org.bouncycastle:bcprov-jdk15on", "org.bouncycastle:bcprov-jdk15to18", "org.bouncycastle:bcpkix-jdk18on", "org.bouncycastle:bctls-jdk18on", "org.bouncycastle:bc-fips"]
+pqc = "partial"
+since = "1.79"
+algorithms = ["rsa", "ecc", "ml-kem", "ml-dsa"]
+note.en = "Bouncy Castle 1.79+ implements final FIPS 203/204/205 (ML-KEM, ML-DSA, SLH-DSA); older releases only have pre-standard Kyber/Dilithium."
+note.tr = "Bouncy Castle 1.79+ nihai FIPS 203/204/205'i (ML-KEM, ML-DSA, SLH-DSA) uygular; eski sürümlerde yalnızca standart öncesi Kyber/Dilithium vardır."
+
+[[library]]
+ecosystem = "maven"
+names = ["io.jsonwebtoken:jjwt", "io.jsonwebtoken:jjwt-api", "io.jsonwebtoken:jjwt-impl", "com.nimbusds:nimbus-jose-jwt", "com.auth0:java-jwt", "org.bitbucket.b_c:jose4j", "com.jcraft:jsch", "com.github.mwiede:jsch", "org.apache.sshd:sshd-core"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical signatures/key exchange only (check release notes for hybrid SSH key exchange support)."
+note.tr = "Yalnızca klasik imza/anahtar değişimi (hibrit SSH anahtar değişimi desteği için sürüm notlarını kontrol edin)."
+
+[[library]]
+ecosystem = "maven"
+names = ["org.openquantumsafe:liboqs-java"]
+pqc = "full"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Post-quantum algorithm library."
+note.tr = "Post-kuantum algoritma kütüphanesi."
+
+# ---------------------------------------------------------------- NuGet
+[[library]]
+ecosystem = "nuget"
+names = ["system.identitymodel.tokens.jwt", "microsoft.identitymodel.tokens", "jose-jwt", "jwt", "nsec.cryptography", "ssh.net", "portable.bouncycastle"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "nuget"
+names = ["bouncycastle.cryptography"]
+pqc = "partial"
+algorithms = ["rsa", "ecc", "ml-kem", "ml-dsa"]
+note.en = "Bouncy Castle .NET includes post-quantum algorithms in recent 2.x releases."
+note.tr = "Bouncy Castle .NET güncel 2.x sürümlerinde post-kuantum algoritmalar içerir."
+
+# ---------------------------------------------------------------- crates.io
+[[library]]
+ecosystem = "cargo"
+names = ["rsa", "p256", "p384", "p521", "k256", "ecdsa", "ed25519-dalek", "x25519-dalek", "curve25519-dalek", "jsonwebtoken", "josekit", "sodiumoxide", "ssh-key", "sequoia-openpgp", "pgp"]
+pqc = "none"
+algorithms = ["rsa", "ecc"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "cargo"
+names = ["ring"]
+pqc = "none"
+algorithms = ["ecc", "rsa"]
+note.en = "ring offers classical signatures and X25519/ECDH only; use aws-lc-rs or RustCrypto ml-kem for post-quantum key exchange."
+note.tr = "ring yalnızca klasik imza ve X25519/ECDH sunar; post-kuantum anahtar değişimi için aws-lc-rs veya RustCrypto ml-kem kullanın."
+
+[[library]]
+ecosystem = "cargo"
+names = ["rustls", "aws-lc-rs", "openssl", "boring"]
+pqc = "partial"
+algorithms = ["ecdh", "x25519mlkem768"]
+note.en = "Recent releases support hybrid X25519MLKEM768 key exchange; check that it is enabled for your crypto provider."
+note.tr = "Güncel sürümler hibrit X25519MLKEM768 anahtar değişimini destekler; kripto sağlayıcınızda etkin olduğunu kontrol edin."
+
+[[library]]
+ecosystem = "cargo"
+names = ["ml-kem", "ml-dsa", "slh-dsa", "pqcrypto", "pqcrypto-mlkem", "pqcrypto-kyber", "pqcrypto-dilithium", "pqcrypto-falcon", "pqcrypto-sphincsplus", "oqs", "x-wing", "libcrux-ml-kem", "libcrux-ml-dsa"]
+pqc = "full"
+algorithms = ["ml-kem", "ml-dsa"]
+note.en = "Post-quantum algorithm library."
+note.tr = "Post-kuantum algoritma kütüphanesi."
+
+# ---------------------------------------------------------------- RubyGems / Composer / Hex / SwiftPM
+[[library]]
+ecosystem = "gem"
+names = ["rbnacl", "jwt", "json-jwt", "net-ssh", "ed25519", "ecdsa"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "composer"
+names = ["phpseclib/phpseclib", "firebase/php-jwt", "lcobucci/jwt", "web-token/jwt-framework", "paragonie/sodium_compat", "paragonie/halite", "simplito/elliptic-php"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "hex"
+names = ["jose", "joken", "x509", "ex_crypto"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."
+
+[[library]]
+ecosystem = "swift"
+names = ["jwt-kit", "swift-jwt", "swift-sodium", "blueecc", "bluersa"]
+pqc = "none"
+algorithms = ["rsa", "ecdsa"]
+note.en = "Classical public-key cryptography only."
+note.tr = "Yalnızca klasik açık anahtarlı kriptografi."

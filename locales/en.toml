@@ -139,3 +139,10 @@ ikev1 = "IKEv1 key exchange enabled"
 no-pq = "IPsec proposal without ML-KEM key exchange ({proposal})"
 pq = "IPsec proposal with ML-KEM key exchange ({proposal})"
 weak-group = "IPsec proposal uses weak {alg} group ({proposal})"
+
+[rule.dep]
+library = "{package} {version}: crypto library without post-quantum algorithms ({ecosystem})"
+library-upgrade = "{package} {version}: upgrade to {pq_since}+ for standardised post-quantum algorithms"
+library-pq = "{package} {version} provides post-quantum algorithms"
+runtime-outdated = "{runtime} {version} predates built-in post-quantum support (needs {min}+)"
+runtime-pq = "{runtime} {version} has built-in post-quantum support"

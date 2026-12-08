@@ -5,8 +5,8 @@ use crate::config::{Config, IgnoreRule};
 use crate::i18n::Lang;
 use crate::kb::profiles::{self, Profile};
 use crate::model::{
-    Category, Confidence, Dimension, Finding, Operation, Primitive, QuantumStatus, ScanReport,
-    Severity, Summary,
+    Category, Confidence, Dimension, Finding, Primitive, QuantumStatus, ScanReport, Severity,
+    Summary,
 };
 use globset::{Glob, GlobMatcher};
 use std::collections::BTreeMap;
@@ -268,9 +268,6 @@ impl Engine {
         if f.hndl && mosca.is_some_and(|m| m.exposed()) {
             s += 8;
         }
-        if f.status == QuantumStatus::Vulnerable && f.operation == Operation::Dependency {
-            s -= 5;
-        }
         s += asset_shift;
         s.clamp(1, 100) as u8
     }
@@ -503,7 +500,7 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
 mod tests {
     use super::*;
     use crate::kb::kb;
-    use crate::model::Location;
+    use crate::model::{Location, Operation};
     use crate::scan::finding::{Draft, finish};
 
     fn finding(
