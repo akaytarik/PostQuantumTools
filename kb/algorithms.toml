@@ -33,7 +33,8 @@ aliases = [
   "rsa_decrypt_oaep_2048_sha256@2048", "rsa_decrypt_oaep_3072_sha256@3072", "rsa_decrypt_oaep_4096_sha256@4096",
   "openssl_keytype_rsa", "ckk_rsa", "evp_pkey_rsa", "kecalgorithmrsa", "ksecattrkeytypersa",
 ]
-replacement = "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
+replacement.en = "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
+replacement.tr = "ML-KEM-768 (şifreleme/anahtar taşıma) · ML-DSA-65 (imzalar)"
 summary.en = "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
 summary.tr = "RSA, tam sayı çarpanlarına ayırma problemine dayanır; Shor algoritması bu problemi kriptografik olarak anlamlı bir kuantum bilgisayarda (CRQC) verimli biçimde çözer. Tüm anahtar boyutları etkilenir."
 remediation.en = "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
@@ -94,7 +95,8 @@ aliases = [
   "brainpoolp256r1@brainpoolP256r1", "brainpoolp384r1@brainpoolP384r1", "brainpoolp512r1@brainpoolP512r1",
   "ec_prime256v1@P-256", "ec_secp384r1@P-384", "ec_secp521r1@P-521",
 ]
-replacement = "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)"
+replacement.en = "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)"
+replacement.tr = "ML-DSA-65 (imzalar) · ML-KEM-768 (anahtar kurulumu)"
 summary.en = "Elliptic-curve key pair (usage not determined). All classical elliptic curves are broken by Shor's algorithm."
 summary.tr = "Eliptik eğri anahtar çifti (kullanım şekli belirlenemedi). Tüm klasik eliptik eğriler Shor algoritmasıyla kırılır."
 remediation.en = "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
@@ -180,7 +182,8 @@ aliases = [
   "diffie-hellman-group-exchange-sha1", "diffie-hellman-group-exchange-sha256",
   "openssl_keytype_dh", "evp_pkey_dh", "edh",
 ]
-replacement = "ML-KEM-768 / hybrid key exchange"
+replacement.en = "ML-KEM-768 / hybrid key exchange"
+replacement.tr = "ML-KEM-768 / hibrit anahtar değişimi"
 summary.en = "Finite-field Diffie-Hellman is broken by Shor's algorithm; recorded traffic is exposed to harvest-now-decrypt-later."
 summary.tr = "Sonlu cisim Diffie-Hellman Shor algoritmasıyla kırılır; kaydedilen trafik şimdi-topla-sonra-çöz saldırısına açıktır."
 remediation.en = "Replace with a hybrid ML-KEM based key exchange (TLS 1.3 X25519MLKEM768, SSH mlkem768x25519-sha256, IKEv2 + ML-KEM per RFC 9370). Until then use groups ≥ 3072 bit."
@@ -383,7 +386,8 @@ family = "FN-DSA"
 primitives = ["signature"]
 status = "weak"
 aliases = ["falcon", "falcon512@512", "falcon1024@1024", "falcon-512@512", "falcon-1024@1024"]
-replacement = "FN-DSA (FIPS 206, when final)"
+replacement.en = "FN-DSA (FIPS 206, when final)"
+replacement.tr = "FN-DSA (FIPS 206, kesinleştiğinde)"
 summary.en = "Falcon (round-3) will be standardised as FN-DSA (FIPS 206, draft)."
 summary.tr = "Falcon (3. tur), FN-DSA (FIPS 206, taslak) olarak standartlaştırılacak."
 remediation.en = "Track FIPS 206 and plan the switch to FN-DSA; use ML-DSA where a final standard is required today."
@@ -422,7 +426,8 @@ family = "Code-based"
 primitives = ["kem"]
 status = "weak"
 aliases = ["bike", "bikel1", "bikel3", "bikel5"]
-replacement = "ML-KEM (FIPS 203) or HQC"
+replacement.en = "ML-KEM (FIPS 203) or HQC"
+replacement.tr = "ML-KEM (FIPS 203) veya HQC"
 summary.en = "BIKE was not selected by NIST (HQC was chosen instead)."
 summary.tr = "BIKE NIST tarafından seçilmedi (yerine HQC seçildi)."
 remediation.en = "Migrate to ML-KEM (or HQC once standardised)."
@@ -853,7 +858,8 @@ family = "SSH"
 primitives = ["protocol"]
 status = "broken"
 aliases = ["ssh1", "sshv1", "ssh-1"]
-replacement = "SSH-2 with mlkem768x25519-sha256"
+replacement.en = "SSH-2 with mlkem768x25519-sha256"
+replacement.tr = "mlkem768x25519-sha256 ile SSH-2"
 summary.en = "SSH protocol version 1 is broken."
 summary.tr = "SSH protokol sürüm 1 kırılmıştır."
 remediation.en = "Use SSH-2 only."

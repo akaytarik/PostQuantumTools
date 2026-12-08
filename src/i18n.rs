@@ -59,6 +59,14 @@ impl FromStr for Lang {
     }
 }
 
+/// Upper-cases text with the language's casing rules (Turkish i → İ, ı → I).
+pub fn upper(lang: Lang, s: &str) -> String {
+    match lang {
+        Lang::Tr => s.replace('i', "İ").replace('ı', "I").to_uppercase(),
+        Lang::En => s.to_uppercase(),
+    }
+}
+
 /// A possibly-localised text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]

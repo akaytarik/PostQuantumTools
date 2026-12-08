@@ -29,7 +29,7 @@ pub struct Algorithm {
     #[serde(default)]
     pub aliases: Vec<String>,
     #[serde(default)]
-    pub replacement: String,
+    pub replacement: LText,
     #[serde(default)]
     pub summary: LText,
     #[serde(default)]

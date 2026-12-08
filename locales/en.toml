@@ -129,6 +129,10 @@ config_loaded = "Using configuration {path}"
 init_written = "Created {path}"
 init_exists = "{path} already exists (use --force to overwrite)"
 probe_warning = "Only probe systems you own or are authorised to test."
+profile_name = "Name"
+profile_final = "Everything"
+profile_minimums = "Minimums"
+mosca_inputs = "x (data shelf life) = {x}, y (migration time) = {y}, z (years until a CRQC in {year}) = {z}"
 baseline = "{n} finding(s) already in baseline {path} suppressed"
 
 # Titles for built-in non-source rules. Context keys are available as {name}.

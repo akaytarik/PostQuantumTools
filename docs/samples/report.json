@@ -5,9 +5,9 @@
     "version": "0.1.0"
   },
   "scan": {
-    "started_at": "2026-12-08T18:59:09.058248188Z",
-    "finished_at": "2026-12-08T18:59:10.736397356Z",
-    "duration_ms": 1678,
+    "started_at": "2026-12-08T19:01:22.093979354Z",
+    "finished_at": "2026-12-08T19:01:23.960835809Z",
+    "duration_ms": 1866,
     "targets": [
       "examples/vulnerable-app"
     ],

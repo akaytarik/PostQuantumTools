@@ -113,7 +113,7 @@ pub fn finish(d: Draft, lang: Lang) -> Finding {
         .unwrap_or_else(|| default_title(&d.rule_id, &d.algorithm, d.operation, &d.context, lang));
     let alg = k.get(&d.algorithm.id);
     let replacement = alg
-        .map(|a| a.replacement.clone())
+        .map(|a| a.replacement.get(lang).to_string())
         .filter(|r| !r.is_empty() && status.needs_action());
     let mut remediation = if status.needs_action() {
         Some(k.remediation(&d.algorithm.id, lang)).filter(|r| !r.is_empty())

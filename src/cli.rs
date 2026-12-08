@@ -289,8 +289,17 @@ pub fn run(cli: Cli) -> Result<i32> {
                 }
             };
             println!(
-                "x (shelf life) = {shelf_life}, y (migration) = {migration}, z (years to CRQC {crqc_year}) = {}",
-                m.years_to_crqc
+                "{}",
+                tf(
+                    lang,
+                    "cli.mosca_inputs",
+                    &[
+                        ("x", &shelf_life.to_string()),
+                        ("y", &migration.to_string()),
+                        ("year", &crqc_year.to_string()),
+                        ("z", &m.years_to_crqc.to_string()),
+                    ]
+                )
             );
             println!("{verdict}");
             Ok(if m.exposed() { 1 } else { 0 })
@@ -647,13 +656,29 @@ fn cmd_news(limit: usize, lang: Lang, color: bool) {
 fn cmd_profiles(id: Option<&str>, lang: Lang) -> Result<i32> {
     match id {
         None => {
+            let w = profiles::PROFILES
+                .iter()
+                .map(|p| p.name.chars().count())
+                .max()
+                .unwrap_or(4)
+                .max(4);
+            let heads = [
+                t(lang, "dimension.key-exchange"),
+                t(lang, "dimension.signatures"),
+                t(lang, "cli.profile_final"),
+            ];
+            let [a, b, c] = heads.each_ref().map(|h| h.chars().count().max(10));
             println!(
-                "{:<12} {:<34} {:<12} {:<12} {:<12}",
-                "id", "name", "kex", "signatures", "final"
+                "{:<12} {:<w$}  {:<a$}  {:<b$}  {:<c$}",
+                "id",
+                t(lang, "cli.profile_name"),
+                heads[0],
+                heads[1],
+                heads[2],
             );
             for p in profiles::PROFILES {
                 println!(
-                    "{:<12} {:<34} {:<12} {:<12} {:<12}",
+                    "{:<12} {:<w$}  {:<a$}  {:<b$}  {:<c$}",
                     p.id, p.name, p.kex_deadline, p.signature_deadline, p.final_deadline
                 );
             }
@@ -667,12 +692,21 @@ fn cmd_profiles(id: Option<&str>, lang: Lang) -> Result<i32> {
             };
             println!("{} ({}) — {}", p.name, p.id, p.region);
             println!(
-                "  key exchange: {}  signatures: {}  final: {}",
-                p.kex_deadline, p.signature_deadline, p.final_deadline
+                "  {}: {}  {}: {}  {}: {}",
+                t(lang, "dimension.key-exchange"),
+                p.kex_deadline,
+                t(lang, "dimension.signatures"),
+                p.signature_deadline,
+                t(lang, "cli.profile_final"),
+                p.final_deadline
             );
             println!(
-                "  minimums: AES-{}, SHA-{}, ML-KEM-{}, ML-DSA-{}",
-                p.min_aes_bits, p.min_hash_bits, p.min_mlkem, p.min_mldsa
+                "  {}: AES-{}, SHA-{}, ML-KEM-{}, ML-DSA-{}",
+                t(lang, "cli.profile_minimums"),
+                p.min_aes_bits,
+                p.min_hash_bits,
+                p.min_mlkem,
+                p.min_mldsa
             );
             for m in p.milestones {
                 println!(
@@ -704,9 +738,8 @@ fn cmd_algorithms(status: Option<&str>, lang: Lang) -> Result<i32> {
             a.id,
             a.status.as_str(),
             a.name,
-            a.replacement
+            a.replacement.get(lang)
         );
-        let _ = lang;
     }
     Ok(0)
 }

@@ -194,7 +194,10 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
     } else {
         let _ = writeln!(o, "{}", st.bold(&t(lang, "report.top_findings")));
         for f in actionable.iter().take(MAX_ROWS) {
-            let sev = format!("{:<8}", f.severity.as_str().to_ascii_uppercase());
+            let sev = format!(
+                "{:<8}",
+                crate::i18n::upper(lang, &t(lang, &format!("severity.{}", f.severity.as_str())))
+            );
             let _ = writeln!(
                 o,
                 "  {} {:>3}  {}",

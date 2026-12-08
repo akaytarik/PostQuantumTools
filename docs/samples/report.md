@@ -1,6 +1,6 @@
 # Post-Quantum Readiness Report
 
-**PQC readiness: 16/100 — Grade F** · Compliance profile: NIST IR 8547 (final) · Generated: 2026-12-08T18:59:10.736397356Z
+**PQC readiness: 16/100 — Grade F** · Compliance profile: NIST IR 8547 (final) · Generated: 2026-12-08T19:01:23.960835809Z
 
 | Summary | |
 |---|---|

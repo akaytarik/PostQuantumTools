@@ -5,7 +5,7 @@ Generated from [`examples/vulnerable-app`](../../examples/vulnerable-app) with:
 ```bash
 pqtools scan examples/vulnerable-app -o report.json -o report.html -o report.md -o cbom.cdx.json -o results.sarif
 pqtools plan report.json -o plan.md
-pqtools --lang tr report report.json -o rapor.html
+pqtools --lang tr scan examples/vulnerable-app -o rapor.html   # titles are written in the scan language
 ```
 
 | File | Format |
