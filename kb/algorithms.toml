@@ -1,0 +1,873 @@
+# pqtools knowledge base: cryptographic algorithms
+#
+# Each [[algorithm]] entry describes one algorithm family. Instance parameters
+# (key size, curve, parameter set) are captured by scanners and classified in
+# `src/kb/mod.rs` (e.g. RSA < 2048 bit => broken).
+#
+# aliases: matched case-insensitively after removing every non-alphanumeric
+#          character ("SHA-256" == "sha256"). "name@param" attaches a parameter.
+# status : broken | vulnerable | weak | unknown | hybrid | safe
+# primitives: kem | key-agree | pke | signature | hash | block-cipher |
+#             stream-cipher | ae | mac | kdf | protocol | other
+
+# ---------------------------------------------------------------------------
+# Classical public-key cryptography (broken by Shor's algorithm)
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "rsa"
+name = "RSA"
+family = "RSA"
+primitives = ["signature", "pke"]
+status = "vulnerable"
+aliases = [
+  "rsa", "rsaencryption", "rsa-oaep", "rsaes-oaep", "rsa-oaep-256", "rsa-oaep-384", "rsa-oaep-512",
+  "rsa1_5", "rsaes-pkcs1-v1_5", "rsassa-pss", "rsa-pss", "rsassa-pkcs1-v1_5", "rsassa-pkcs1", "pkcs1",
+  "rs256", "rs384", "rs512", "ps256", "ps384", "ps512", "sha1withrsa", "sha224withrsa", "sha256withrsa",
+  "sha384withrsa", "sha512withrsa", "md5withrsa", "sha256withrsa/pss", "rsassa_pss", "rsa_pkcs1",
+  "rsa-sha1", "rsa-sha256", "rsa-sha384", "rsa-sha512", "ssh-rsa", "rsa-sha2-256", "rsa-sha2-512",
+  "rsa_2048@2048", "rsa_3072@3072", "rsa_4096@4096", "rsa2048@2048", "rsa3072@3072", "rsa4096@4096",
+  "rsa1024@1024", "rsa-hsm", "kty-rsa", "rsacryptoserviceprovider", "rsacng", "rsaopenssl",
+  "rsa_sign_pss_2048_sha256@2048", "rsa_sign_pss_3072_sha256@3072", "rsa_sign_pss_4096_sha256@4096",
+  "rsa_sign_pkcs1_2048_sha256@2048", "rsa_sign_pkcs1_3072_sha256@3072", "rsa_sign_pkcs1_4096_sha256@4096",
+  "rsa_decrypt_oaep_2048_sha256@2048", "rsa_decrypt_oaep_3072_sha256@3072", "rsa_decrypt_oaep_4096_sha256@4096",
+  "openssl_keytype_rsa", "ckk_rsa", "evp_pkey_rsa", "kecalgorithmrsa", "ksecattrkeytypersa",
+]
+replacement = "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
+summary.en = "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+summary.tr = "RSA, tam sayı çarpanlarına ayırma problemine dayanır; Shor algoritması bu problemi kriptografik olarak anlamlı bir kuantum bilgisayarda (CRQC) verimli biçimde çözer. Tüm anahtar boyutları etkilenir."
+remediation.en = "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+remediation.tr = "Şifreleme / anahtar taşıma için ML-KEM-768'e (FIPS 203) geçin; tercihen hibrit yapıda (ör. TLS 1.3'te X25519MLKEM768, ML-KEM'li HPKE). İmzalar için ML-DSA-65'e (FIPS 204) geçin; uzun ömürlü kök sertifikalar ve firmware imzası için SLH-DSA (FIPS 205) veya LMS/XMSS kullanın. Geçişe kadar anahtarları ≥ 3072 bit tutun ve RSA'yı kripto-çevik bir soyutlama katmanının arkasına alın."
+
+[[algorithm]]
+id = "ecdsa"
+name = "ECDSA"
+family = "ECC"
+primitives = ["signature"]
+status = "vulnerable"
+aliases = [
+  "ecdsa", "es256@P-256", "es384@P-384", "es512@P-521", "es256k@secp256k1",
+  "sha1withecdsa", "sha224withecdsa", "sha256withecdsa", "sha384withecdsa", "sha512withecdsa",
+  "ecdsa-with-sha256", "ecdsa-with-sha384", "ecdsa-with-sha512", "ecdsa-with-sha1",
+  "ecdsa-sha2-nistp256@P-256", "ecdsa-sha2-nistp384@P-384", "ecdsa-sha2-nistp521@P-521",
+  "ecc_nist_p256@P-256", "ecc_nist_p384@P-384", "ecc_nist_p521@P-521", "ecc_secg_p256k1@secp256k1",
+  "ec_sign_p256_sha256@P-256", "ec_sign_p384_sha384@P-384", "ec_sign_secp256k1_sha256@secp256k1",
+  "ecdsap256@P-256", "ecdsap384@P-384", "ecdsap521@P-521", "ecdsa_p256@P-256", "ecdsa_p384@P-384",
+  "ecdsa_secp256r1_sha256@P-256", "ecdsa_secp384r1_sha384@P-384", "ecdsa_secp521r1_sha512@P-521",
+  "ecdsacng", "ecdsaopenssl", "kecalgorithmecdsa",
+]
+replacement = "ML-DSA-65 (FIPS 204)"
+summary.en = "ECDSA relies on the elliptic-curve discrete logarithm problem, which Shor's algorithm breaks. Forged signatures become possible once a CRQC exists (\"trust now, forge later\")."
+summary.tr = "ECDSA, eliptik eğri ayrık logaritma problemine dayanır ve Shor algoritmasıyla kırılır. CRQC ortaya çıktığında imza sahteciliği mümkün hale gelir (\"şimdi güven, sonra sahtele\")."
+remediation.en = "Plan the move to ML-DSA-65 (FIPS 204), or composite ML-DSA + ECDSA certificates during the transition. Long-lived trust anchors and firmware/code signing should be prioritised (SLH-DSA, LMS/XMSS)."
+remediation.tr = "ML-DSA-65'e (FIPS 204) veya geçiş döneminde kompozit ML-DSA + ECDSA sertifikalarına geçişi planlayın. Uzun ömürlü güven çapaları ve firmware/kod imzalama öncelikli olmalıdır (SLH-DSA, LMS/XMSS)."
+
+[[algorithm]]
+id = "ecdh"
+name = "ECDH"
+family = "ECC"
+primitives = ["key-agree"]
+status = "vulnerable"
+aliases = [
+  "ecdh", "ecdhe", "ecdh-es", "ecdh-es+a128kw", "ecdh-es+a192kw", "ecdh-es+a256kw", "ecmqv",
+  "ecdh-sha2-nistp256@P-256", "ecdh-sha2-nistp384@P-384", "ecdh-sha2-nistp521@P-521",
+  "ecdiffiehellman", "ecdiffiehellmancng", "ecdhp256@P-256", "ecdhp384@P-384", "ecies",
+  "kecalgorithmecdh",
+]
+replacement = "X25519MLKEM768 / ML-KEM-768"
+summary.en = "Elliptic-curve Diffie-Hellman is broken by Shor's algorithm. Traffic recorded today can be decrypted once a CRQC exists (harvest now, decrypt later)."
+summary.tr = "Eliptik eğri Diffie-Hellman Shor algoritmasıyla kırılır. Bugün kaydedilen trafik, CRQC ortaya çıktığında çözülebilir (şimdi topla, sonra çöz)."
+remediation.en = "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+remediation.tr = "Hibrit anahtar değişimi kullanın: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) veya IKEv2'de ML-KEM (RFC 9370). Uygulama düzeyi şifrelemede ML-KEM / X-Wing tabanlı HPKE kullanın."
+
+[[algorithm]]
+id = "ecc"
+name = "EC"
+family = "ECC"
+primitives = ["signature", "key-agree"]
+status = "vulnerable"
+aliases = [
+  "ec", "ecc", "ecpublickey", "elliptic", "ec-hsm", "kty-ec", "ellipticcurve",
+  "openssl_keytype_ec", "evp_pkey_ec", "ckk_ec", "ksecattrkeytypeec", "ksecattrkeytypeecsecprimerandom",
+  "secp256r1@P-256", "secp384r1@P-384", "secp521r1@P-521", "prime256v1@P-256", "secp256k1@secp256k1",
+  "nistp256@P-256", "nistp384@P-384", "nistp521@P-521", "p-256@P-256", "p-384@P-384", "p-521@P-521",
+  "brainpoolp256r1@brainpoolP256r1", "brainpoolp384r1@brainpoolP384r1", "brainpoolp512r1@brainpoolP512r1",
+  "ec_prime256v1@P-256", "ec_secp384r1@P-384", "ec_secp521r1@P-521",
+]
+replacement = "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)"
+summary.en = "Elliptic-curve key pair (usage not determined). All classical elliptic curves are broken by Shor's algorithm."
+summary.tr = "Eliptik eğri anahtar çifti (kullanım şekli belirlenemedi). Tüm klasik eliptik eğriler Shor algoritmasıyla kırılır."
+remediation.en = "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
+remediation.tr = "Anahtarın imza (→ ML-DSA) mı yoksa anahtar anlaşması (→ ML-KEM / hibrit X25519MLKEM768) için mi kullanıldığını belirleyin ve geçişi buna göre planlayın."
+
+[[algorithm]]
+id = "ed25519"
+name = "Ed25519"
+family = "ECC"
+primitives = ["signature"]
+status = "vulnerable"
+aliases = ["ed25519", "ssh-ed25519", "pureeddsa", "sk-ssh-ed25519@openssh.com", "curve25519.signing", "ed25519-dalek"]
+replacement = "ML-DSA-65 (FIPS 204)"
+summary.en = "Ed25519 (EdDSA over Curve25519) is a modern, classically secure signature scheme, but it is broken by Shor's algorithm like every elliptic-curve scheme."
+summary.tr = "Ed25519 (Curve25519 üzerinde EdDSA) klasik açıdan güvenli, modern bir imza şemasıdır; ancak tüm eliptik eğri şemaları gibi Shor algoritmasıyla kırılır."
+remediation.en = "Migrate signatures to ML-DSA-65 (FIPS 204); consider composite ML-DSA-65 + Ed25519 during the transition."
+remediation.tr = "İmzaları ML-DSA-65'e (FIPS 204) taşıyın; geçiş döneminde kompozit ML-DSA-65 + Ed25519 değerlendirin."
+
+[[algorithm]]
+id = "ed448"
+name = "Ed448"
+family = "ECC"
+primitives = ["signature"]
+status = "vulnerable"
+aliases = ["ed448", "ssh-ed448"]
+replacement = "ML-DSA-87 (FIPS 204)"
+summary.en = "Ed448 provides ~224-bit classical security but is broken by Shor's algorithm."
+summary.tr = "Ed448 yaklaşık 224 bit klasik güvenlik sağlar ancak Shor algoritmasıyla kırılır."
+remediation.en = "Migrate signatures to ML-DSA-87 or ML-DSA-65 (FIPS 204)."
+remediation.tr = "İmzaları ML-DSA-87 veya ML-DSA-65'e (FIPS 204) taşıyın."
+
+[[algorithm]]
+id = "eddsa"
+name = "EdDSA"
+family = "ECC"
+primitives = ["signature"]
+status = "vulnerable"
+aliases = ["eddsa", "edwards"]
+replacement = "ML-DSA-65 (FIPS 204)"
+summary.en = "EdDSA signatures (curve not determined) are broken by Shor's algorithm."
+summary.tr = "EdDSA imzaları (eğri belirlenemedi) Shor algoritmasıyla kırılır."
+remediation.en = "Migrate signatures to ML-DSA (FIPS 204)."
+remediation.tr = "İmzaları ML-DSA'ya (FIPS 204) taşıyın."
+
+[[algorithm]]
+id = "x25519"
+name = "X25519"
+family = "ECC"
+primitives = ["key-agree"]
+status = "vulnerable"
+aliases = ["x25519", "curve25519", "curve25519-sha256", "curve25519-sha256@libssh.org", "xdh", "x25519kex", "crypto_box", "crypto_kx", "curve25519.keyagreement", "nacl.box"]
+replacement = "X25519MLKEM768"
+summary.en = "X25519 key agreement is classically strong but broken by Shor's algorithm; recorded sessions are exposed to harvest-now-decrypt-later."
+summary.tr = "X25519 anahtar anlaşması klasik açıdan güçlüdür ancak Shor algoritmasıyla kırılır; kaydedilen oturumlar şimdi-topla-sonra-çöz saldırısına açıktır."
+remediation.en = "Combine X25519 with ML-KEM-768 (X25519MLKEM768 in TLS 1.3, mlkem768x25519-sha256 in SSH, X-Wing for HPKE)."
+remediation.tr = "X25519'u ML-KEM-768 ile birleştirin (TLS 1.3'te X25519MLKEM768, SSH'ta mlkem768x25519-sha256, HPKE için X-Wing)."
+
+[[algorithm]]
+id = "x448"
+name = "X448"
+family = "ECC"
+primitives = ["key-agree"]
+status = "vulnerable"
+aliases = ["x448", "curve448", "curve448-sha512"]
+replacement = "SecP384r1MLKEM1024 / ML-KEM-1024"
+summary.en = "X448 key agreement is broken by Shor's algorithm."
+summary.tr = "X448 anahtar anlaşması Shor algoritmasıyla kırılır."
+remediation.en = "Move to a hybrid ML-KEM-1024 based key exchange."
+remediation.tr = "ML-KEM-1024 tabanlı hibrit anahtar değişimine geçin."
+
+[[algorithm]]
+id = "dh"
+name = "DH"
+family = "FFC"
+primitives = ["key-agree"]
+status = "vulnerable"
+aliases = [
+  "dh", "dhe", "diffiehellman", "diffie-hellman", "dhpublicnumber", "dhkeyagreement", "ffdhe",
+  "ffdhe2048@2048", "ffdhe3072@3072", "ffdhe4096@4096", "ffdhe6144@6144", "ffdhe8192@8192",
+  "modp1024@1024", "modp1536@1536", "modp2048@2048", "modp3072@3072", "modp4096@4096", "modp6144@6144", "modp8192@8192",
+  "diffie-hellman-group1-sha1@1024", "diffie-hellman-group14-sha1@2048", "diffie-hellman-group14-sha256@2048",
+  "diffie-hellman-group16-sha512@4096", "diffie-hellman-group18-sha512@8192",
+  "diffie-hellman-group-exchange-sha1", "diffie-hellman-group-exchange-sha256",
+  "openssl_keytype_dh", "evp_pkey_dh", "edh",
+]
+replacement = "ML-KEM-768 / hybrid key exchange"
+summary.en = "Finite-field Diffie-Hellman is broken by Shor's algorithm; recorded traffic is exposed to harvest-now-decrypt-later."
+summary.tr = "Sonlu cisim Diffie-Hellman Shor algoritmasıyla kırılır; kaydedilen trafik şimdi-topla-sonra-çöz saldırısına açıktır."
+remediation.en = "Replace with a hybrid ML-KEM based key exchange (TLS 1.3 X25519MLKEM768, SSH mlkem768x25519-sha256, IKEv2 + ML-KEM per RFC 9370). Until then use groups ≥ 3072 bit."
+remediation.tr = "ML-KEM tabanlı hibrit anahtar değişimiyle değiştirin (TLS 1.3 X25519MLKEM768, SSH mlkem768x25519-sha256, RFC 9370'e göre IKEv2 + ML-KEM). O zamana kadar ≥ 3072 bit gruplar kullanın."
+
+[[algorithm]]
+id = "dsa"
+name = "DSA"
+family = "FFC"
+primitives = ["signature"]
+status = "broken"
+aliases = ["dsa", "dss", "ssh-dss", "sha1withdsa", "sha224withdsa", "sha256withdsa", "dsa-sha1", "dsa-sha256", "openssl_keytype_dsa", "evp_pkey_dsa", "dsacryptoserviceprovider"]
+replacement = "ML-DSA-65 (FIPS 204)"
+summary.en = "DSA is no longer approved for signature generation (FIPS 186-5) and is broken by Shor's algorithm."
+summary.tr = "DSA artık imza üretimi için onaylı değildir (FIPS 186-5) ve Shor algoritmasıyla kırılır."
+remediation.en = "Remove DSA. Move signatures to ML-DSA-65 (FIPS 204); verification of legacy signatures may remain temporarily."
+remediation.tr = "DSA'yı kaldırın. İmzaları ML-DSA-65'e (FIPS 204) taşıyın; eski imzaların doğrulaması geçici olarak kalabilir."
+
+[[algorithm]]
+id = "elgamal"
+name = "ElGamal"
+family = "FFC"
+primitives = ["pke", "signature"]
+status = "vulnerable"
+aliases = ["elgamal"]
+replacement = "ML-KEM-768"
+summary.en = "ElGamal is based on the discrete logarithm problem and is broken by Shor's algorithm."
+summary.tr = "ElGamal ayrık logaritma problemine dayanır ve Shor algoritmasıyla kırılır."
+remediation.en = "Replace with ML-KEM based encryption (e.g. HPKE / OpenPGP PQC)."
+remediation.tr = "ML-KEM tabanlı şifrelemeyle değiştirin (ör. HPKE / OpenPGP PQC)."
+
+[[algorithm]]
+id = "sm2"
+name = "SM2"
+family = "ECC"
+primitives = ["signature", "key-agree", "pke"]
+status = "vulnerable"
+aliases = ["sm2", "sm2sign", "sm2encrypt", "curvesm2"]
+replacement = "ML-DSA / ML-KEM"
+summary.en = "SM2 (Chinese elliptic-curve standard) is broken by Shor's algorithm."
+summary.tr = "SM2 (Çin eliptik eğri standardı) Shor algoritmasıyla kırılır."
+remediation.en = "Plan migration to a post-quantum alternative accepted in your jurisdiction."
+remediation.tr = "Tabi olduğunuz mevzuatta kabul gören post-kuantum bir alternatife geçişi planlayın."
+
+# ---------------------------------------------------------------------------
+# NIST post-quantum standards
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "ml-kem"
+name = "ML-KEM"
+family = "ML-KEM"
+primitives = ["kem"]
+status = "safe"
+aliases = [
+  "ml-kem", "mlkem", "ml-kem-512@512", "ml-kem-768@768", "ml-kem-1024@1024", "mlkem512@512", "mlkem768@768", "mlkem1024@1024",
+  "ml_kem_512@512", "ml_kem_768@768", "ml_kem_1024@1024",
+  "oqs_kem_alg_ml_kem_512@512", "oqs_kem_alg_ml_kem_768@768", "oqs_kem_alg_ml_kem_1024@1024",
+]
+replacement = ""
+summary.en = "ML-KEM (FIPS 203, module-lattice KEM) is the primary NIST post-quantum key-encapsulation standard."
+summary.tr = "ML-KEM (FIPS 203, modül kafes tabanlı KEM) NIST'in birincil post-kuantum anahtar kapsülleme standardıdır."
+remediation.en = "Post-quantum algorithm — keep. Prefer ML-KEM-768 (or ML-KEM-1024 for CNSA 2.0) and combine with a classical KEM (hybrid) during the transition."
+remediation.tr = "Post-kuantum algoritma — koruyun. ML-KEM-768 (CNSA 2.0 için ML-KEM-1024) tercih edin ve geçiş döneminde klasik bir KEM ile birleştirin (hibrit)."
+
+[[algorithm]]
+id = "ml-dsa"
+name = "ML-DSA"
+family = "ML-DSA"
+primitives = ["signature"]
+status = "safe"
+aliases = [
+  "ml-dsa", "mldsa", "ml-dsa-44@44", "ml-dsa-65@65", "ml-dsa-87@87", "mldsa44@44", "mldsa65@65", "mldsa87@87",
+  "ml_dsa_44@44", "ml_dsa_65@65", "ml_dsa_87@87", "pq_sign_ml_dsa_44@44", "pq_sign_ml_dsa_65@65", "pq_sign_ml_dsa_87@87",
+  "hashml-dsa", "oqs_sig_alg_ml_dsa_44@44", "oqs_sig_alg_ml_dsa_65@65", "oqs_sig_alg_ml_dsa_87@87",
+]
+replacement = ""
+summary.en = "ML-DSA (FIPS 204, module-lattice signatures) is the primary NIST post-quantum signature standard."
+summary.tr = "ML-DSA (FIPS 204, modül kafes tabanlı imzalar) NIST'in birincil post-kuantum imza standardıdır."
+remediation.en = "Post-quantum algorithm — keep. ML-DSA-65 is a good default, ML-DSA-87 is required by CNSA 2.0."
+remediation.tr = "Post-kuantum algoritma — koruyun. ML-DSA-65 iyi bir varsayılandır; CNSA 2.0 ML-DSA-87 gerektirir."
+
+[[algorithm]]
+id = "slh-dsa"
+name = "SLH-DSA"
+family = "SLH-DSA"
+primitives = ["signature"]
+status = "safe"
+aliases = [
+  "slh-dsa", "slhdsa", "hashslh-dsa", "pq_sign_slh_dsa_sha2_128s@SHA2-128s",
+  "slh-dsa-sha2-128s@SHA2-128s", "slh-dsa-sha2-128f@SHA2-128f", "slh-dsa-sha2-192s@SHA2-192s", "slh-dsa-sha2-192f@SHA2-192f",
+  "slh-dsa-sha2-256s@SHA2-256s", "slh-dsa-sha2-256f@SHA2-256f", "slh-dsa-shake-128s@SHAKE-128s", "slh-dsa-shake-128f@SHAKE-128f",
+  "slh-dsa-shake-192s@SHAKE-192s", "slh-dsa-shake-192f@SHAKE-192f", "slh-dsa-shake-256s@SHAKE-256s", "slh-dsa-shake-256f@SHAKE-256f",
+]
+replacement = ""
+summary.en = "SLH-DSA (FIPS 205, stateless hash-based signatures) relies only on hash-function security — a conservative choice for long-lived roots and firmware."
+summary.tr = "SLH-DSA (FIPS 205, durumsuz hash tabanlı imzalar) yalnızca hash fonksiyonu güvenliğine dayanır — uzun ömürlü kök sertifikalar ve firmware için temkinli bir seçimdir."
+remediation.en = "Post-quantum algorithm — keep. Mind the large signature sizes."
+remediation.tr = "Post-kuantum algoritma — koruyun. Büyük imza boyutlarını dikkate alın."
+
+[[algorithm]]
+id = "fn-dsa"
+name = "FN-DSA"
+family = "FN-DSA"
+primitives = ["signature"]
+status = "safe"
+aliases = ["fn-dsa", "fndsa", "fn-dsa-512@512", "fn-dsa-1024@1024"]
+replacement = ""
+summary.en = "FN-DSA (Falcon, FIPS 206 — still a draft) offers compact lattice signatures."
+summary.tr = "FN-DSA (Falcon, FIPS 206 — hâlâ taslak) kompakt kafes tabanlı imzalar sunar."
+remediation.en = "Post-quantum algorithm. FIPS 206 is not final yet: track the standard before relying on it in production."
+remediation.tr = "Post-kuantum algoritma. FIPS 206 henüz nihai değil: üretimde güvenmeden önce standardı takip edin."
+
+[[algorithm]]
+id = "hqc"
+name = "HQC"
+family = "HQC"
+primitives = ["kem"]
+status = "safe"
+aliases = ["hqc", "hqc-128@128", "hqc-192@192", "hqc-256@256"]
+replacement = ""
+summary.en = "HQC (code-based KEM) was selected by NIST in March 2025 as a backup to ML-KEM; the standard is still being drafted."
+summary.tr = "HQC (kod tabanlı KEM), Mart 2025'te NIST tarafından ML-KEM'e yedek olarak seçildi; standart hâlâ hazırlanıyor."
+remediation.en = "Post-quantum algorithm. Track the upcoming FIPS before production use."
+remediation.tr = "Post-kuantum algoritma. Üretimde kullanmadan önce yayımlanacak FIPS'i takip edin."
+
+[[algorithm]]
+id = "lms"
+name = "LMS/HSS"
+family = "Stateful hash-based"
+primitives = ["signature"]
+status = "safe"
+aliases = ["lms", "hss", "hss-lms", "lms-hss", "hsslmshashsig", "id-alg-hss-lms-hashsig"]
+replacement = ""
+summary.en = "LMS/HSS (NIST SP 800-208, RFC 8554) stateful hash-based signatures — approved by CNSA 2.0 for firmware and software signing."
+summary.tr = "LMS/HSS (NIST SP 800-208, RFC 8554) durumlu hash tabanlı imzalar — CNSA 2.0 tarafından firmware ve yazılım imzalama için onaylıdır."
+remediation.en = "Post-quantum algorithm — keep. Ensure state (one-time key index) is managed safely, ideally in an HSM."
+remediation.tr = "Post-kuantum algoritma — koruyun. Durumun (tek kullanımlık anahtar indeksi) güvenli yönetildiğinden emin olun, ideal olarak HSM içinde."
+
+[[algorithm]]
+id = "xmss"
+name = "XMSS"
+family = "Stateful hash-based"
+primitives = ["signature"]
+status = "safe"
+aliases = ["xmss", "xmssmt", "xmss^mt", "xmss-mt", "id-alg-xmss-hashsig"]
+replacement = ""
+summary.en = "XMSS / XMSS^MT (NIST SP 800-208, RFC 8391) stateful hash-based signatures."
+summary.tr = "XMSS / XMSS^MT (NIST SP 800-208, RFC 8391) durumlu hash tabanlı imzalar."
+remediation.en = "Post-quantum algorithm — keep. Ensure state is managed safely."
+remediation.tr = "Post-kuantum algoritma — koruyun. Durumun güvenli yönetildiğinden emin olun."
+
+# ---------------------------------------------------------------------------
+# Pre-standard / alternative post-quantum algorithms
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "kyber"
+name = "Kyber (pre-standard)"
+family = "ML-KEM"
+primitives = ["kem"]
+status = "weak"
+aliases = ["kyber", "kyber512@512", "kyber768@768", "kyber1024@1024", "crystals-kyber", "kyber-512@512", "kyber-768@768", "kyber-1024@1024", "oqs_kem_alg_kyber_768@768"]
+replacement = "ML-KEM (FIPS 203)"
+summary.en = "CRYSTALS-Kyber (round-3) is the pre-standard version of ML-KEM. It is not interoperable with FIPS 203 and is being withdrawn from libraries."
+summary.tr = "CRYSTALS-Kyber (3. tur), ML-KEM'in standart öncesi sürümüdür. FIPS 203 ile birlikte çalışmaz ve kütüphanelerden kaldırılmaktadır."
+remediation.en = "Switch to ML-KEM (FIPS 203) with the same security level (Kyber768 → ML-KEM-768)."
+remediation.tr = "Aynı güvenlik seviyesinde ML-KEM'e (FIPS 203) geçin (Kyber768 → ML-KEM-768)."
+
+[[algorithm]]
+id = "dilithium"
+name = "Dilithium (pre-standard)"
+family = "ML-DSA"
+primitives = ["signature"]
+status = "weak"
+aliases = ["dilithium", "dilithium2@2", "dilithium3@3", "dilithium5@5", "crystals-dilithium"]
+replacement = "ML-DSA (FIPS 204)"
+summary.en = "CRYSTALS-Dilithium (round-3) is the pre-standard version of ML-DSA and is not interoperable with FIPS 204."
+summary.tr = "CRYSTALS-Dilithium (3. tur), ML-DSA'nın standart öncesi sürümüdür ve FIPS 204 ile birlikte çalışmaz."
+remediation.en = "Switch to ML-DSA (FIPS 204): Dilithium2 → ML-DSA-44, Dilithium3 → ML-DSA-65, Dilithium5 → ML-DSA-87."
+remediation.tr = "ML-DSA'ya (FIPS 204) geçin: Dilithium2 → ML-DSA-44, Dilithium3 → ML-DSA-65, Dilithium5 → ML-DSA-87."
+
+[[algorithm]]
+id = "sphincs"
+name = "SPHINCS+ (pre-standard)"
+family = "SLH-DSA"
+primitives = ["signature"]
+status = "weak"
+aliases = ["sphincs", "sphincs+", "sphincsplus", "sphincs-sha2-128s", "sphincs-shake-128s"]
+replacement = "SLH-DSA (FIPS 205)"
+summary.en = "SPHINCS+ (round-3) is the pre-standard version of SLH-DSA."
+summary.tr = "SPHINCS+ (3. tur), SLH-DSA'nın standart öncesi sürümüdür."
+remediation.en = "Switch to SLH-DSA (FIPS 205)."
+remediation.tr = "SLH-DSA'ya (FIPS 205) geçin."
+
+[[algorithm]]
+id = "falcon"
+name = "Falcon (pre-standard)"
+family = "FN-DSA"
+primitives = ["signature"]
+status = "weak"
+aliases = ["falcon", "falcon512@512", "falcon1024@1024", "falcon-512@512", "falcon-1024@1024"]
+replacement = "FN-DSA (FIPS 206, when final)"
+summary.en = "Falcon (round-3) will be standardised as FN-DSA (FIPS 206, draft)."
+summary.tr = "Falcon (3. tur), FN-DSA (FIPS 206, taslak) olarak standartlaştırılacak."
+remediation.en = "Track FIPS 206 and plan the switch to FN-DSA; use ML-DSA where a final standard is required today."
+remediation.tr = "FIPS 206'yı takip edin ve FN-DSA'ya geçişi planlayın; bugün nihai standart gerekiyorsa ML-DSA kullanın."
+
+[[algorithm]]
+id = "frodokem"
+name = "FrodoKEM"
+family = "Lattice (LWE)"
+primitives = ["kem"]
+status = "safe"
+aliases = ["frodokem", "frodo", "frodokem-640-aes@640", "frodokem-976-aes@976", "frodokem-1344-aes@1344", "efrodokem"]
+replacement = ""
+summary.en = "FrodoKEM (unstructured LWE) is a conservative KEM recommended by BSI and ANSSI; ISO standardisation is ongoing."
+summary.tr = "FrodoKEM (yapısız LWE), BSI ve ANSSI tarafından önerilen temkinli bir KEM'dir; ISO standardizasyonu sürmektedir."
+remediation.en = "Quantum-resistant — keep. Not a NIST standard: check your compliance profile."
+remediation.tr = "Kuantuma dayanıklı — koruyun. NIST standardı değildir: uyum profilinizi kontrol edin."
+
+[[algorithm]]
+id = "classic-mceliece"
+name = "Classic McEliece"
+family = "Code-based"
+primitives = ["kem"]
+status = "safe"
+aliases = ["classic-mceliece", "mceliece", "classicmceliece", "mceliece348864", "mceliece6688128", "mceliece8192128"]
+replacement = ""
+summary.en = "Classic McEliece is a conservative code-based KEM with very large public keys (ISO standardisation ongoing)."
+summary.tr = "Classic McEliece çok büyük açık anahtarlara sahip, temkinli bir kod tabanlı KEM'dir (ISO standardizasyonu sürmektedir)."
+remediation.en = "Quantum-resistant — keep. Not a NIST standard: check your compliance profile."
+remediation.tr = "Kuantuma dayanıklı — koruyun. NIST standardı değildir: uyum profilinizi kontrol edin."
+
+[[algorithm]]
+id = "bike"
+name = "BIKE"
+family = "Code-based"
+primitives = ["kem"]
+status = "weak"
+aliases = ["bike", "bikel1", "bikel3", "bikel5"]
+replacement = "ML-KEM (FIPS 203) or HQC"
+summary.en = "BIKE was not selected by NIST (HQC was chosen instead)."
+summary.tr = "BIKE NIST tarafından seçilmedi (yerine HQC seçildi)."
+remediation.en = "Migrate to ML-KEM (or HQC once standardised)."
+remediation.tr = "ML-KEM'e (veya standartlaştığında HQC'ye) geçin."
+
+[[algorithm]]
+id = "ntru"
+name = "NTRU"
+family = "Lattice"
+primitives = ["kem"]
+status = "safe"
+aliases = ["ntru", "ntruhps2048509", "ntruhps2048677", "ntruhrss701", "ntruprime", "sntrup761", "sntrup761x25519"]
+replacement = ""
+summary.en = "NTRU / NTRU Prime lattice KEMs (sntrup761 is used in OpenSSH's hybrid key exchange)."
+summary.tr = "NTRU / NTRU Prime kafes tabanlı KEM'ler (sntrup761 OpenSSH'ın hibrit anahtar değişiminde kullanılır)."
+remediation.en = "Quantum-resistant but not a NIST standard; prefer ML-KEM for new designs."
+remediation.tr = "Kuantuma dayanıklı ancak NIST standardı değil; yeni tasarımlarda ML-KEM tercih edin."
+
+# ---------------------------------------------------------------------------
+# Hybrid (classical + post-quantum) constructions
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "x25519mlkem768"
+name = "X25519MLKEM768"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["x25519mlkem768", "x25519_mlkem768", "mlkem768x25519", "x25519-mlkem768", "curvex25519mlkem768", "tls.x25519mlkem768"]
+replacement = ""
+summary.en = "Hybrid X25519 + ML-KEM-768 TLS 1.3 key exchange (codepoint 0x11EC, RFC 10024) — the de-facto default in browsers, OpenSSL 3.5+, Go 1.24+ and JDK 27+."
+summary.tr = "Hibrit X25519 + ML-KEM-768 TLS 1.3 anahtar değişimi (kod noktası 0x11EC, RFC 10024) — tarayıcılarda, OpenSSL 3.5+, Go 1.24+ ve JDK 27+'da fiilî varsayılan."
+remediation.en = "Hybrid post-quantum key exchange — keep and prefer it first in group lists."
+remediation.tr = "Hibrit post-kuantum anahtar değişimi — koruyun ve grup listelerinde ilk sıraya koyun."
+
+[[algorithm]]
+id = "secp256r1mlkem768"
+name = "SecP256r1MLKEM768"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["secp256r1mlkem768", "p256mlkem768", "secp256r1_mlkem768", "p256_mlkem768"]
+replacement = ""
+summary.en = "Hybrid P-256 + ML-KEM-768 TLS 1.3 key exchange (0x11EB), useful where FIPS-approved curves are required."
+summary.tr = "Hibrit P-256 + ML-KEM-768 TLS 1.3 anahtar değişimi (0x11EB); FIPS onaylı eğrilerin gerektiği durumlarda kullanışlıdır."
+remediation.en = "Hybrid post-quantum key exchange — keep."
+remediation.tr = "Hibrit post-kuantum anahtar değişimi — koruyun."
+
+[[algorithm]]
+id = "secp384r1mlkem1024"
+name = "SecP384r1MLKEM1024"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["secp384r1mlkem1024", "p384mlkem1024", "secp384r1_mlkem1024", "p384_mlkem1024"]
+replacement = ""
+summary.en = "Hybrid P-384 + ML-KEM-1024 TLS 1.3 key exchange (0x11ED) — matches CNSA 2.0 strength."
+summary.tr = "Hibrit P-384 + ML-KEM-1024 TLS 1.3 anahtar değişimi (0x11ED) — CNSA 2.0 gücüne uygundur."
+remediation.en = "Hybrid post-quantum key exchange — keep."
+remediation.tr = "Hibrit post-kuantum anahtar değişimi — koruyun."
+
+[[algorithm]]
+id = "x25519kyber768"
+name = "X25519Kyber768Draft00"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "weak"
+aliases = ["x25519kyber768", "x25519kyber768draft00", "x25519_kyber768", "secp256r1kyber768draft00", "p256_kyber768"]
+replacement = "X25519MLKEM768"
+summary.en = "Obsolete draft hybrid (codepoint 0x6399) based on pre-standard Kyber; browsers and servers have removed it."
+summary.tr = "Standart öncesi Kyber'e dayanan eski taslak hibrit (kod noktası 0x6399); tarayıcılar ve sunucular bunu kaldırdı."
+remediation.en = "Replace with X25519MLKEM768 (0x11EC)."
+remediation.tr = "X25519MLKEM768 (0x11EC) ile değiştirin."
+
+[[algorithm]]
+id = "mlkem768x25519-sha256"
+name = "mlkem768x25519-sha256"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["mlkem768x25519-sha256", "mlkem768x25519sha256"]
+replacement = ""
+summary.en = "Hybrid ML-KEM-768 + X25519 SSH key exchange (OpenSSH 9.9+, default since OpenSSH 10.0)."
+summary.tr = "Hibrit ML-KEM-768 + X25519 SSH anahtar değişimi (OpenSSH 9.9+, OpenSSH 10.0'dan beri varsayılan)."
+remediation.en = "Hybrid post-quantum key exchange — keep and list it first in KexAlgorithms."
+remediation.tr = "Hibrit post-kuantum anahtar değişimi — koruyun ve KexAlgorithms'te ilk sıraya koyun."
+
+[[algorithm]]
+id = "sntrup761x25519-sha512"
+name = "sntrup761x25519-sha512"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["sntrup761x25519-sha512", "sntrup761x25519-sha512@openssh.com", "sntrup761x25519sha512"]
+replacement = ""
+summary.en = "Hybrid Streamlined NTRU Prime + X25519 SSH key exchange (OpenSSH default 9.0–9.9)."
+summary.tr = "Hibrit Streamlined NTRU Prime + X25519 SSH anahtar değişimi (OpenSSH 9.0–9.9 varsayılanı)."
+remediation.en = "Hybrid post-quantum key exchange — keep; prefer mlkem768x25519-sha256 where available."
+remediation.tr = "Hibrit post-kuantum anahtar değişimi — koruyun; mümkünse mlkem768x25519-sha256 tercih edin."
+
+[[algorithm]]
+id = "x-wing"
+name = "X-Wing"
+family = "Hybrid KEM"
+primitives = ["kem"]
+status = "hybrid"
+aliases = ["x-wing", "xwing", "xwingmlkem768x25519"]
+replacement = ""
+summary.en = "X-Wing hybrid KEM (ML-KEM-768 + X25519) for HPKE and general-purpose use."
+summary.tr = "HPKE ve genel kullanım için X-Wing hibrit KEM (ML-KEM-768 + X25519)."
+remediation.en = "Hybrid post-quantum KEM — keep."
+remediation.tr = "Hibrit post-kuantum KEM — koruyun."
+
+[[algorithm]]
+id = "composite-ml-dsa"
+name = "Composite ML-DSA"
+family = "Hybrid signature"
+primitives = ["signature"]
+status = "hybrid"
+aliases = ["composite-ml-dsa", "compositemldsa", "mldsa65-ecdsa-p256", "mldsa65-ed25519", "mldsa87-ecdsa-p384", "mldsa44-rsa2048"]
+replacement = ""
+summary.en = "Composite ML-DSA signatures combine ML-DSA with a classical algorithm (IETF LAMPS draft)."
+summary.tr = "Kompozit ML-DSA imzaları ML-DSA'yı klasik bir algoritmayla birleştirir (IETF LAMPS taslağı)."
+remediation.en = "Hybrid post-quantum signature — keep."
+remediation.tr = "Hibrit post-kuantum imza — koruyun."
+
+# ---------------------------------------------------------------------------
+# Symmetric ciphers
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "aes"
+name = "AES"
+family = "AES"
+primitives = ["block-cipher", "ae"]
+status = "safe"
+aliases = [
+  "aes", "rijndael", "aes128@128", "aes192@192", "aes256@256", "aes-128@128", "aes-192@192", "aes-256@256",
+  "a128gcm@128", "a192gcm@192", "a256gcm@256", "a128kw@128", "a192kw@192", "a256kw@256",
+  "a128cbc-hs256@128", "a192cbc-hs384@192", "a256cbc-hs512@256", "aesgcm", "aes-gcm", "aesccm", "aes-ccm",
+  "aes_128_gcm@128", "aes_256_gcm@256", "aes128gcm@128", "aes256gcm@256", "kccalgorithmaes", "kccalgorithmaes128",
+  "aes128-gcm@openssh.com@128", "aes256-gcm@openssh.com@256", "aes128-ctr@128", "aes192-ctr@192", "aes256-ctr@256",
+  "aes128-cbc@128", "aes192-cbc@192", "aes256-cbc@256", "symmetric_default@256", "aesmanaged", "aescryptoserviceprovider",
+]
+replacement = "AES-256"
+summary.en = "AES remains secure against quantum attackers (Grover's algorithm at most halves the effective key length). NIST accepts AES-128/192/256; CNSA 2.0 requires AES-256."
+summary.tr = "AES kuantum saldırganlarına karşı güvenli kalır (Grover algoritması etkin anahtar uzunluğunu en fazla yarıya indirir). NIST AES-128/192/256'yı kabul eder; CNSA 2.0 AES-256 gerektirir."
+remediation.en = "No quantum migration needed. Use AES-256 for long-term confidentiality or CNSA 2.0 compliance, with an AEAD mode (GCM)."
+remediation.tr = "Kuantum geçişi gerekmez. Uzun vadeli gizlilik veya CNSA 2.0 uyumu için AEAD modunda (GCM) AES-256 kullanın."
+
+[[algorithm]]
+id = "chacha20"
+name = "ChaCha20-Poly1305"
+family = "ChaCha"
+primitives = ["ae", "stream-cipher"]
+status = "safe"
+aliases = ["chacha20", "chacha20-poly1305", "chacha20poly1305", "xchacha20", "xchacha20-poly1305", "chacha20-poly1305@openssh.com", "c20p1305", "secretbox", "crypto_secretbox"]
+replacement = ""
+summary.en = "ChaCha20-Poly1305 uses 256-bit keys and remains secure against quantum attackers."
+summary.tr = "ChaCha20-Poly1305 256 bit anahtar kullanır ve kuantum saldırganlarına karşı güvenli kalır."
+remediation.en = "No quantum migration needed."
+remediation.tr = "Kuantum geçişi gerekmez."
+
+[[algorithm]]
+id = "3des"
+name = "3DES"
+family = "DES"
+primitives = ["block-cipher"]
+status = "broken"
+aliases = ["3des", "tripledes", "triple-des", "desede", "des-ede3", "des-ede3-cbc", "des-ede", "des3", "tdea", "3des-cbc", "kccalgorithm3des", "tripledescryptoserviceprovider", "des_ede3_cbc", "ede3"]
+replacement = "AES-256-GCM"
+summary.en = "3DES (TDEA) has a 64-bit block (Sweet32) and NIST disallowed it for encryption after 2023."
+summary.tr = "3DES (TDEA) 64 bit bloğa sahiptir (Sweet32) ve NIST 2023 sonrasında şifreleme için kullanımını yasakladı."
+remediation.en = "Replace with AES-256-GCM or ChaCha20-Poly1305."
+remediation.tr = "AES-256-GCM veya ChaCha20-Poly1305 ile değiştirin."
+
+[[algorithm]]
+id = "des"
+name = "DES"
+family = "DES"
+primitives = ["block-cipher"]
+status = "broken"
+aliases = ["des", "des-cbc", "des-ecb", "descbc", "kccalgorithmdes", "descryptoserviceprovider", "single-des"]
+replacement = "AES-256-GCM"
+summary.en = "DES uses a 56-bit key and is trivially brute-forced today."
+summary.tr = "DES 56 bit anahtar kullanır ve bugün kolayca kaba kuvvetle kırılabilir."
+remediation.en = "Replace with AES-256-GCM or ChaCha20-Poly1305."
+remediation.tr = "AES-256-GCM veya ChaCha20-Poly1305 ile değiştirin."
+
+[[algorithm]]
+id = "rc4"
+name = "RC4"
+family = "RC4"
+primitives = ["stream-cipher"]
+status = "broken"
+aliases = ["rc4", "arc4", "arcfour", "arcfour128", "arcfour256", "kccalgorithmrc4"]
+replacement = "AES-256-GCM / ChaCha20-Poly1305"
+summary.en = "RC4 has practical biases and is prohibited in TLS (RFC 7465)."
+summary.tr = "RC4 pratik sapmalara sahiptir ve TLS'te yasaktır (RFC 7465)."
+remediation.en = "Replace with an AEAD cipher (AES-256-GCM or ChaCha20-Poly1305)."
+remediation.tr = "AEAD bir şifreyle değiştirin (AES-256-GCM veya ChaCha20-Poly1305)."
+
+[[algorithm]]
+id = "rc2"
+name = "RC2"
+family = "RC2"
+primitives = ["block-cipher"]
+status = "broken"
+aliases = ["rc2", "rc2-cbc", "rc2-40-cbc", "kccalgorithmrc2", "rc2cryptoserviceprovider"]
+replacement = "AES-256-GCM"
+summary.en = "RC2 is obsolete and weak."
+summary.tr = "RC2 eskimiş ve zayıftır."
+remediation.en = "Replace with AES-256-GCM."
+remediation.tr = "AES-256-GCM ile değiştirin."
+
+[[algorithm]]
+id = "blowfish"
+name = "Blowfish"
+family = "Blowfish"
+primitives = ["block-cipher"]
+status = "weak"
+aliases = ["blowfish", "bf", "bf-cbc", "blowfish-cbc", "kccalgorithmblowfish"]
+replacement = "AES-256-GCM"
+summary.en = "Blowfish has a 64-bit block size (Sweet32-style attacks)."
+summary.tr = "Blowfish 64 bit blok boyutuna sahiptir (Sweet32 tarzı saldırılar)."
+remediation.en = "Replace with AES-256-GCM or ChaCha20-Poly1305."
+remediation.tr = "AES-256-GCM veya ChaCha20-Poly1305 ile değiştirin."
+
+[[algorithm]]
+id = "idea"
+name = "IDEA"
+family = "IDEA"
+primitives = ["block-cipher"]
+status = "weak"
+aliases = ["idea", "idea-cbc"]
+replacement = "AES-256-GCM"
+summary.en = "IDEA has a 64-bit block and is obsolete."
+summary.tr = "IDEA 64 bit bloğa sahiptir ve eskimiştir."
+remediation.en = "Replace with AES-256-GCM."
+remediation.tr = "AES-256-GCM ile değiştirin."
+
+[[algorithm]]
+id = "cast5"
+name = "CAST5"
+family = "CAST"
+primitives = ["block-cipher"]
+status = "weak"
+aliases = ["cast5", "cast", "cast128", "cast128-cbc", "cast5-cbc"]
+replacement = "AES-256-GCM"
+summary.en = "CAST5 has a 64-bit block and is obsolete."
+summary.tr = "CAST5 64 bit bloğa sahiptir ve eskimiştir."
+remediation.en = "Replace with AES-256-GCM."
+remediation.tr = "AES-256-GCM ile değiştirin."
+
+[[algorithm]]
+id = "camellia"
+name = "Camellia"
+family = "Camellia"
+primitives = ["block-cipher"]
+status = "safe"
+aliases = ["camellia", "camellia128@128", "camellia256@256", "camellia-128-cbc@128", "camellia-256-cbc@256"]
+replacement = ""
+summary.en = "Camellia (128-bit block) is comparable to AES; 256-bit keys are quantum-safe."
+summary.tr = "Camellia (128 bit blok) AES ile benzerdir; 256 bit anahtarlar kuantuma karşı güvenlidir."
+remediation.en = "Prefer 256-bit keys."
+remediation.tr = "256 bit anahtarları tercih edin."
+
+[[algorithm]]
+id = "sm4"
+name = "SM4"
+family = "SM4"
+primitives = ["block-cipher"]
+status = "safe"
+aliases = ["sm4", "sm4-cbc", "sm4-gcm"]
+replacement = ""
+summary.en = "SM4 is a 128-bit block cipher with 128-bit keys."
+summary.tr = "SM4, 128 bit anahtarlı 128 bit blok şifresidir."
+remediation.en = "Acceptable where mandated; 128-bit keys give category-1 strength against Grover."
+remediation.tr = "Zorunlu olduğu yerlerde kabul edilebilir; 128 bit anahtarlar Grover'a karşı kategori-1 güç sağlar."
+
+# ---------------------------------------------------------------------------
+# Hash functions and MACs
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "md5"
+name = "MD5"
+family = "MD"
+primitives = ["hash"]
+status = "broken"
+aliases = ["md5", "hmac-md5", "hmacmd5", "md5cryptoserviceprovider", "kccmd5", "cc_md5", "hmac-md5-96", "hmac-md5-etm@openssh.com", "insecure.md5"]
+replacement = "SHA-256 / SHA-384"
+summary.en = "MD5 is collision-broken; it must not be used for signatures, certificates or integrity."
+summary.tr = "MD5'te çakışma bulunabilir; imza, sertifika veya bütünlük için kullanılmamalıdır."
+remediation.en = "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding."
+remediation.tr = "SHA-256 ile değiştirin (CNSA 2.0 için SHA-384/512). Yalnızca güvenlik dışı bir sağlama toplamı olarak kullanılıyorsa belgeleyip bulguyu bastırın."
+
+[[algorithm]]
+id = "md4"
+name = "MD4"
+family = "MD"
+primitives = ["hash"]
+status = "broken"
+aliases = ["md4", "md2"]
+replacement = "SHA-256"
+summary.en = "MD4/MD2 are completely broken."
+summary.tr = "MD4/MD2 tamamen kırılmıştır."
+remediation.en = "Replace with SHA-256 or stronger."
+remediation.tr = "SHA-256 veya daha güçlüsüyle değiştirin."
+
+[[algorithm]]
+id = "sha1"
+name = "SHA-1"
+family = "SHA-1"
+primitives = ["hash"]
+status = "broken"
+aliases = ["sha1", "sha-1", "sha", "sha1managed", "sha1cryptoserviceprovider", "kccsha1", "cc_sha1", "insecure.sha1", "hmac-sha1", "hmacsha1", "hmac-sha1-96", "hmac-sha1-etm@openssh.com"]
+replacement = "SHA-256 / SHA-384"
+summary.en = "SHA-1 is collision-broken (SHAttered, 2017) and disallowed for digital signatures."
+summary.tr = "SHA-1'de çakışma bulunabilir (SHAttered, 2017) ve dijital imzalarda kullanımı yasaktır."
+remediation.en = "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
+remediation.tr = "SHA-256 ile değiştirin (CNSA 2.0 için SHA-384/512). HMAC-SHA1 kırık değildir ancak aşamalı olarak kaldırılmalıdır."
+
+[[algorithm]]
+id = "sha2"
+name = "SHA-2"
+family = "SHA-2"
+primitives = ["hash"]
+status = "safe"
+aliases = [
+  "sha2", "sha224@224", "sha-224@224", "sha256@256", "sha-256@256", "sha384@384", "sha-384@384", "sha512@512", "sha-512@512",
+  "sha512/224@224", "sha512/256@256", "sha-512/256@256", "sha256managed@256", "sha384managed@384", "sha512managed@512",
+  "hmac-sha2-256@256", "hmac-sha2-512@512", "hmac-sha256@256", "hmac-sha384@384", "hmac-sha512@512", "hs256@256", "hs384@384", "hs512@512",
+  "hmac-sha2-256-etm@openssh.com@256", "hmac-sha2-512-etm@openssh.com@512",
+]
+replacement = ""
+summary.en = "SHA-2 remains secure against quantum attackers. SHA-224 offers only 112-bit collision resistance (NIST: disallowed after 2030); CNSA 2.0 requires SHA-384 or SHA-512."
+summary.tr = "SHA-2 kuantum saldırganlarına karşı güvenli kalır. SHA-224 yalnızca 112 bit çakışma direnci sunar (NIST: 2030 sonrası yasak); CNSA 2.0 SHA-384 veya SHA-512 gerektirir."
+remediation.en = "No quantum migration needed; use SHA-384/512 for CNSA 2.0."
+remediation.tr = "Kuantum geçişi gerekmez; CNSA 2.0 için SHA-384/512 kullanın."
+
+[[algorithm]]
+id = "sha3"
+name = "SHA-3"
+family = "SHA-3"
+primitives = ["hash"]
+status = "safe"
+aliases = ["sha3", "sha3-224@224", "sha3-256@256", "sha3-384@384", "sha3-512@512", "shake128@128", "shake256@256", "keccak", "keccak256@256", "cshake", "kmac", "kmac128@128", "kmac256@256"]
+replacement = ""
+summary.en = "SHA-3 / SHAKE remain secure against quantum attackers."
+summary.tr = "SHA-3 / SHAKE kuantum saldırganlarına karşı güvenli kalır."
+remediation.en = "No quantum migration needed."
+remediation.tr = "Kuantum geçişi gerekmez."
+
+[[algorithm]]
+id = "blake2"
+name = "BLAKE2/3"
+family = "BLAKE"
+primitives = ["hash"]
+status = "safe"
+aliases = ["blake2", "blake2b", "blake2s", "blake3", "blake2b-512", "blake2s-256", "crypto_generichash"]
+replacement = ""
+summary.en = "BLAKE2/BLAKE3 remain secure against quantum attackers."
+summary.tr = "BLAKE2/BLAKE3 kuantum saldırganlarına karşı güvenli kalır."
+remediation.en = "No quantum migration needed (not FIPS-approved)."
+remediation.tr = "Kuantum geçişi gerekmez (FIPS onaylı değildir)."
+
+[[algorithm]]
+id = "ripemd160"
+name = "RIPEMD-160"
+family = "RIPEMD"
+primitives = ["hash"]
+status = "weak"
+aliases = ["ripemd160", "ripemd-160", "ripemd", "rmd160"]
+replacement = "SHA-256"
+summary.en = "RIPEMD-160 has an 80-bit collision bound and is legacy."
+summary.tr = "RIPEMD-160 80 bitlik çakışma sınırına sahiptir ve eskidir."
+remediation.en = "Replace with SHA-256 or stronger."
+remediation.tr = "SHA-256 veya daha güçlüsüyle değiştirin."
+
+[[algorithm]]
+id = "sm3"
+name = "SM3"
+family = "SM3"
+primitives = ["hash"]
+status = "safe"
+aliases = ["sm3", "sm3withsm2"]
+replacement = ""
+summary.en = "SM3 is a 256-bit hash function."
+summary.tr = "SM3 256 bitlik bir hash fonksiyonudur."
+remediation.en = "No quantum migration needed for the hash itself."
+remediation.tr = "Hash fonksiyonunun kendisi için kuantum geçişi gerekmez."
+
+# ---------------------------------------------------------------------------
+# Protocols
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "ssl"
+name = "SSL"
+family = "TLS"
+primitives = ["protocol"]
+status = "broken"
+aliases = ["ssl", "sslv2@2.0", "sslv3@3.0", "ssl2@2.0", "ssl3@3.0", "sslv23"]
+replacement = "TLS 1.3"
+summary.en = "SSL 2.0/3.0 are broken (DROWN, POODLE) and prohibited."
+summary.tr = "SSL 2.0/3.0 kırılmıştır (DROWN, POODLE) ve yasaktır."
+remediation.en = "Disable SSL entirely; enable TLS 1.3 (and TLS 1.2 only where needed)."
+remediation.tr = "SSL'i tamamen kapatın; TLS 1.3'ü etkinleştirin (TLS 1.2'yi yalnızca gerektiğinde)."
+
+[[algorithm]]
+id = "tls"
+name = "TLS"
+family = "TLS"
+primitives = ["protocol"]
+status = "unknown"
+aliases = ["tls", "tlsv1@1.0", "tlsv1.0@1.0", "tls1@1.0", "tls1.0@1.0", "tls10@1.0", "tlsv1.1@1.1", "tls1.1@1.1", "tls11@1.1", "tlsv1.2@1.2", "tls1.2@1.2", "tls12@1.2", "tlsv1.3@1.3", "tls1.3@1.3", "tls13@1.3", "versiontls10@1.0", "versiontls11@1.1", "versiontls12@1.2", "versiontls13@1.3"]
+replacement = "TLS 1.3 + X25519MLKEM768"
+summary.en = "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+summary.tr = "TLS 1.0/1.1 kullanımdan kaldırılmıştır (RFC 8996). Standartlaşmış hibrit post-kuantum anahtar değişimi yalnızca TLS 1.3 için mevcuttur."
+remediation.en = "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+remediation.tr = "TLS 1.3'ü her yerde etkinleştirin ve X25519MLKEM768'i ilk sırada sunun. TLS 1.2'yi yalnızca eski istemciler için tutun, TLS 1.0/1.1'i kapatın."
+
+[[algorithm]]
+id = "ssh1"
+name = "SSH-1"
+family = "SSH"
+primitives = ["protocol"]
+status = "broken"
+aliases = ["ssh1", "sshv1", "ssh-1"]
+replacement = "SSH-2 with mlkem768x25519-sha256"
+summary.en = "SSH protocol version 1 is broken."
+summary.tr = "SSH protokol sürüm 1 kırılmıştır."
+remediation.en = "Use SSH-2 only."
+remediation.tr = "Yalnızca SSH-2 kullanın."
+
+[[algorithm]]
+id = "ikev1"
+name = "IKEv1"
+family = "IPsec"
+primitives = ["protocol"]
+status = "weak"
+aliases = ["ikev1", "ike1"]
+replacement = "IKEv2 + ML-KEM (RFC 9370)"
+summary.en = "IKEv1 is deprecated (RFC 9395) and has no standard post-quantum extension."
+summary.tr = "IKEv1 kullanımdan kaldırılmıştır (RFC 9395) ve standart bir post-kuantum uzantısı yoktur."
+remediation.en = "Move to IKEv2 with an additional ML-KEM key exchange (RFC 9370)."
+remediation.tr = "Ek ML-KEM anahtar değişimli (RFC 9370) IKEv2'ye geçin."

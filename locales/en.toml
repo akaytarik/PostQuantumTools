@@ -1,0 +1,3 @@
+[app]
+name = "pqtools"
+tagline = "Post-quantum cryptography migration toolkit"

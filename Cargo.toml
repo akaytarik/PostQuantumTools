@@ -1,0 +1,40 @@
+[package]
+name = "pqtools"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Post-quantum cryptography migration toolkit: discover, assess and plan the move to PQC"
+repository = "https://github.com/akaytarik/PostQuantumTools"
+readme = "README.md"
+keywords = ["post-quantum", "cryptography", "cbom", "pqc", "security"]
+categories = ["command-line-utilities", "cryptography"]
+include = ["src/**/*", "kb/**/*", "rules/**/*", "locales/**/*", "templates/**/*", "Cargo.toml", "README.md"]
+
+[[bin]]
+name = "pqtools"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
+globset = "0.4.22"
+hex = "0.4.3"
+ignore = "0.4.35"
+rayon = "1.12.0"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
+toml = "1.2.3"
+x509-parser = "0.18.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
