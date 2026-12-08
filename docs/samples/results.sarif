@@ -1,0 +1,1711 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "automationDetails": {
+        "id": "pqtools/nist"
+      },
+      "properties": {
+        "grade": "F",
+        "profile": "nist",
+        "readinessScore": 16
+      },
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "return private.exchange(ec.ECDH(), peer_public_key)"
+                  },
+                  "startColumn": 29,
+                  "startLine": 30
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "ECDH key agreement (pyca/cryptography). Replace with: X25519MLKEM768 / ML-KEM-768 (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "1f5e0f40c8808c546351"
+          },
+          "properties": {
+            "algorithm": "ECDH",
+            "hndl": true,
+            "score": 90,
+            "security-severity": "9.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "py.cryptography.ecdh"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None),"
+                  },
+                  "startColumn": 9,
+                  "startLine": 24
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "RSA encryption (pyca/cryptography). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "a2258051ac61c583021d"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": true,
+            "score": 85,
+            "security-severity": "9.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "py.cryptography.rsa-padding"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/nginx/site.conf"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "ssl_ecdh_curve prime256v1:secp384r1;"
+                  },
+                  "startColumn": 5,
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "nginx ssl_ecdh_curve has no hybrid post-quantum group (prime256v1:secp384r1). Replace with: X25519MLKEM768 / ML-KEM-768 (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "f1350f2e82721ce63570"
+          },
+          "properties": {
+            "algorithm": "ECDH",
+            "hndl": true,
+            "score": 84,
+            "security-severity": "8.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "conf.nginx.ecdh-curve"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/nginx/site.conf"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:AES256-SHA;"
+                  },
+                  "startColumn": 5,
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Static RSA key exchange cipher suite enabled (AES256-SHA) — no forward secrecy, harvest-now-decrypt-later exposed. Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "0286c91dc75782ac8867"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": true,
+            "score": 84,
+            "security-severity": "8.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "conf.ciphers.static-rsa"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/src/session.ts"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "const ecdh = crypto.createECDH(\"prime256v1\");"
+                  },
+                  "startColumn": 23,
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "ECDH P-256 key agreement (node:crypto). Replace with: X25519MLKEM768 / ML-KEM-768 (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "4bbfa3384df6fd572a9f"
+          },
+          "properties": {
+            "algorithm": "ECDH P-256",
+            "hndl": true,
+            "score": 78,
+            "security-severity": "8.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "js.node.ecdh"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/nginx/site.conf"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "ssl_protocols TLSv1.1 TLSv1.2;"
+                  },
+                  "startColumn": 5,
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "TLS 1.1 configured (nginx). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "732c59b9e257f4109ad0"
+          },
+          "properties": {
+            "algorithm": "TLS 1.1",
+            "hndl": false,
+            "score": 76,
+            "security-severity": "8.0",
+            "status": "broken"
+          },
+          "ruleId": "conf.nginx.protocols-legacy"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/auth/src/main/java/com/example/auth/TokenSigner.java"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "return SSLContext.getInstance(\"TLSv1.1\");"
+                  },
+                  "startColumn": 16,
+                  "startLine": 25
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "TLS 1.1 configured (JSSE SSLContext). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "a92b335c0e55c90120ae"
+          },
+          "properties": {
+            "algorithm": "TLS 1.1",
+            "hndl": false,
+            "score": 70,
+            "security-severity": "8.0",
+            "status": "broken"
+          },
+          "ruleId": "java.jsse.sslcontext-legacy"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None),"
+                  },
+                  "startColumn": 39,
+                  "startLine": 24
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "SHA-1 hash (pyca/cryptography). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "ae9cde68d0a0536c238e"
+          },
+          "properties": {
+            "algorithm": "SHA-1",
+            "hndl": false,
+            "score": 70,
+            "security-severity": "8.0",
+            "status": "broken"
+          },
+          "ruleId": "py.cryptography.weak-hash"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "private = ec.generate_private_key(ec.SECP256R1())"
+                  },
+                  "startColumn": 15,
+                  "startLine": 29
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "EC P-256 key generation (pyca/cryptography). Replace with: ML-DSA-65 (signatures) · ML-KEM-768 (key establishment) (deadline 2035-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "61899d52b33c61452650"
+          },
+          "properties": {
+            "algorithm": "EC P-256",
+            "hndl": false,
+            "score": 70,
+            "security-severity": "8.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "py.cryptography.ec-keygen"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "return rsa.generate_private_key(public_exponent=65537, key_size=2048)"
+                  },
+                  "startColumn": 12,
+                  "startLine": 9
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "RSA-2048 key generation (pyca/cryptography). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2035-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "40d4ec749f3d44491a90"
+          },
+          "properties": {
+            "algorithm": "RSA-2048",
+            "hndl": false,
+            "score": 70,
+            "security-severity": "8.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "py.cryptography.rsa-keygen"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/src/session.ts"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "export const tlsOptions = { minVersion: \"TLSv1\" as const };"
+                  },
+                  "startColumn": 29,
+                  "startLine": 19
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "TLS 1.0 configured (node:tls). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "aedd5595a23280496855"
+          },
+          "properties": {
+            "algorithm": "TLS 1.0",
+            "hndl": false,
+            "score": 70,
+            "security-severity": "8.0",
+            "status": "broken"
+          },
+          "ruleId": "js.node.tls-minversion"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "certs/shop.crt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "-----BEGIN CERTIFICATE-----"
+                  },
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Certificate shop.example.com has a RSA-2048 public key (valid until 2031-12-07). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "1649346d335adfe633b4"
+          },
+          "properties": {
+            "algorithm": "RSA-2048",
+            "hndl": false,
+            "score": 68,
+            "security-severity": "8.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "cert.public-key"
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "return hashlib.sha1(data).hexdigest()"
+                  },
+                  "startColumn": 12,
+                  "startLine": 34
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "SHA-1 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "ca1b5e3c29704fef5e5c"
+          },
+          "properties": {
+            "algorithm": "SHA-1",
+            "hndl": false,
+            "score": 65,
+            "security-severity": "8.0",
+            "status": "broken"
+          },
+          "ruleId": "py.hashlib.weak"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/nginx/site.conf"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "ssl_protocols TLSv1.1 TLSv1.2;"
+                  },
+                  "startColumn": 5,
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "nginx ssl_protocols excludes TLS 1.3 (TLSv1.1 TLSv1.2) — no post-quantum key exchange possible. Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2035-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "cc60c0e1b56dc528f47b"
+          },
+          "properties": {
+            "algorithm": "TLS 1.2",
+            "hndl": false,
+            "score": 64,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "conf.nginx.protocols-no13"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/terraform/main.tf"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "resource \"tls_private_key\" \"api\" {"
+                  },
+                  "startColumn": 1,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "RSA-2048 key generation (terraform tls_private_key). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2035-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "dcaf35a071035651d8c6"
+          },
+          "properties": {
+            "algorithm": "RSA-2048",
+            "hndl": false,
+            "score": 64,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "tf.tls.private-key"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/terraform/main.tf"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "ssl_policy        = \"ELBSecurityPolicy-2016-08\""
+                  },
+                  "startColumn": 3,
+                  "startLine": 10
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Load balancer TLS policy ELBSecurityPolicy-2016-08 has no hybrid post-quantum key exchange (use an ELBSecurityPolicy-TLS13-*-PQ-* policy). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2035-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "7301a53be85d176bd0b7"
+          },
+          "properties": {
+            "algorithm": "TLS",
+            "hndl": false,
+            "score": 64,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "tf.aws.lb-ssl-policy"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/signing.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH),"
+                  },
+                  "startColumn": 9,
+                  "startLine": 15
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "RSA signature (pyca/cryptography). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "415025f46324f2b1fd1d"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 62,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "py.cryptography.rsa-pss"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/auth/src/main/java/com/example/auth/TokenSigner.java"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "KeyPairGenerator kpg = KeyPairGenerator.getInstance(\"EC\");"
+                  },
+                  "startColumn": 32,
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "EC key generation (JCA KeyPairGenerator). Replace with: ML-DSA-65 (signatures) · ML-KEM-768 (key establishment) (deadline 2035-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "ce1de74a61b6cecec7b8"
+          },
+          "properties": {
+            "algorithm": "EC",
+            "hndl": false,
+            "score": 58,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "java.jca.keypairgenerator"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/src/session.ts"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "return crypto.createHash(\"md5\").update(body).digest(\"hex\");"
+                  },
+                  "startColumn": 17,
+                  "startLine": 16
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "MD5 hash (node:crypto). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "0d01dd65ca36560af39c"
+          },
+          "properties": {
+            "algorithm": "MD5",
+            "hndl": false,
+            "score": 58,
+            "security-severity": "5.5",
+            "status": "broken"
+          },
+          "ruleId": "js.node.weak-hash"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/auth/src/main/java/com/example/auth/TokenSigner.java"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "Signature sig = Signature.getInstance(\"SHA256withECDSA\");"
+                  },
+                  "startColumn": 25,
+                  "startLine": 18
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "ECDSA signature (JCA Signature). Replace with: ML-DSA-65 (FIPS 204) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "79d2a6765bf6ba7f9a40"
+          },
+          "properties": {
+            "algorithm": "ECDSA",
+            "hndl": false,
+            "score": 50,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "java.jca.signature"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/src/session.ts"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "return jwt.sign({ sub: userId }, privateKey, { algorithm: \"RS256\" });"
+                  },
+                  "startColumn": 50,
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "RSA signature (jsonwebtoken / jose). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "80c8f4ffeb2ce8c461b6"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 50,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "js.jwt.algorithm"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/auth/Dockerfile"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "FROM eclipse-temurin:17-jre"
+                  },
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Java 17-jre predates built-in post-quantum support (needs 24+). Replace with: X25519MLKEM768 / ML-KEM-768 (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "93623efdf9335e81c3df"
+          },
+          "properties": {
+            "algorithm": "ECDH",
+            "hndl": true,
+            "score": 48,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.runtime-outdated"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/auth/pom.xml"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "<maven.compiler.release>17</maven.compiler.release>"
+                  },
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Java 17 predates built-in post-quantum support (needs 24+). Replace with: X25519MLKEM768 / ML-KEM-768 (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "0ce7d0ef1641c0012c9d"
+          },
+          "properties": {
+            "algorithm": "ECDH",
+            "hndl": true,
+            "score": 48,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.runtime-outdated"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/package.json"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "\"engines\": { \"node\": \">=18\" },"
+                  },
+                  "startLine": 5
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Node.js >=18 predates built-in post-quantum support (needs 24.7+). Replace with: X25519MLKEM768 / ML-KEM-768 (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "6ee14e02800421d9bb61"
+          },
+          "properties": {
+            "algorithm": "ECDH",
+            "hndl": true,
+            "score": 48,
+            "security-severity": "5.5",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.runtime-outdated"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "tests/test_cache.py"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "assert hashlib.md5(b\"k\").hexdigest()"
+                  },
+                  "startColumn": 12,
+                  "startLine": 5
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "MD5 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "4c765648417faf3a64f4"
+          },
+          "properties": {
+            "algorithm": "MD5",
+            "hndl": false,
+            "score": 28,
+            "security-severity": "3.0",
+            "status": "broken"
+          },
+          "ruleId": "py.hashlib.weak",
+          "suppressions": [
+            {
+              "justification": "policy: MD5 used as a non-security cache key in tests",
+              "kind": "external"
+            }
+          ]
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/requirements.txt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "cryptography==41.0.7"
+                  },
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "cryptography 41.0.7: crypto library without post-quantum algorithms (pypi). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "2cd26305dbffc26b4dbb"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 27,
+            "security-severity": "3.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.library"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/payments/requirements.txt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "pyjwt[crypto]==2.8.0"
+                  },
+                  "startLine": 2
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "pyjwt 2.8.0: crypto library without post-quantum algorithms (pypi). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "0d465b4a2c8accad436b"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 27,
+            "security-severity": "3.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.library"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/auth/pom.xml"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "<artifactId>bcprov-jdk15on</artifactId>"
+                  },
+                  "startLine": 13
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "org.bouncycastle:bcprov-jdk15on 1.70: upgrade to 1.79+ for standardised post-quantum algorithms. Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "194dab06fdb6731c4797"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 15,
+            "security-severity": "3.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.library-upgrade"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/package.json"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "\"jsonwebtoken\": \"^9.0.2\","
+                  },
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "jsonwebtoken ^9.0.2: crypto library without post-quantum algorithms (npm). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "6c7c8190ff822cbd73a7"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 15,
+            "security-severity": "3.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.library"
+        },
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "services/web/package.json"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "\"node-forge\": \"^1.3.1\","
+                  },
+                  "startLine": 8
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "node-forge ^1.3.1: crypto library without post-quantum algorithms (npm). Replace with: ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures) (deadline 2030-12-31)"
+          },
+          "partialFingerprints": {
+            "pqtools/v1": "6046b4cea68a18f062be"
+          },
+          "properties": {
+            "algorithm": "RSA",
+            "hndl": false,
+            "score": 15,
+            "security-severity": "3.0",
+            "status": "vulnerable"
+          },
+          "ruleId": "dep.library"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/akaytarik/PostQuantumTools",
+          "name": "pqtools",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "cert.public-key",
+              "name": "cert_public_key",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "signature"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA-2048 (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "conf.ciphers.static-rsa",
+              "name": "conf_ciphers_static_rsa",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "pke"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve Diffie-Hellman is broken by Shor's algorithm. Traffic recorded today can be decrypted once a CRQC exists (harvest now, decrypt later)."
+              },
+              "help": {
+                "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
+                "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "conf.nginx.ecdh-curve",
+              "name": "conf_nginx_ecdh_curve",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "key-agree"
+                ]
+              },
+              "shortDescription": {
+                "text": "ECDH (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+              },
+              "help": {
+                "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
+                "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "conf.nginx.protocols-legacy",
+              "name": "conf_nginx_protocols_legacy",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "broken",
+                  "protocol"
+                ]
+              },
+              "shortDescription": {
+                "text": "TLS 1.1 (broken)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+              },
+              "help": {
+                "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
+                "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "conf.nginx.protocols-no13",
+              "name": "conf_nginx_protocols_no13",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "protocol"
+                ]
+              },
+              "shortDescription": {
+                "text": "TLS 1.2 (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "Exposes classical algorithms; post-quantum support depends on the linked OpenSSL (3.5+) and library release — verify before relying on it. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "Exposes classical algorithms; post-quantum support depends on the linked OpenSSL (3.5+) and library release — verify before relying on it. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "dep.library",
+              "name": "dep_library",
+              "properties": {
+                "precision": "medium",
+                "security-severity": "3.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "signature"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "Bouncy Castle 1.79+ implements final FIPS 203/204/205 (ML-KEM, ML-DSA, SLH-DSA); older releases only have pre-standard Kyber/Dilithium. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "Bouncy Castle 1.79+ implements final FIPS 203/204/205 (ML-KEM, ML-DSA, SLH-DSA); older releases only have pre-standard Kyber/Dilithium. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "dep.library-upgrade",
+              "name": "dep_library_upgrade",
+              "properties": {
+                "precision": "medium",
+                "security-severity": "3.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "signature"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve Diffie-Hellman is broken by Shor's algorithm. Traffic recorded today can be decrypted once a CRQC exists (harvest now, decrypt later)."
+              },
+              "help": {
+                "markdown": "JDK 24+ adds ML-KEM (JEP 496) and ML-DSA (JEP 497); JDK 27 enables hybrid X25519MLKEM768 TLS by default (JEP 527). Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
+                "text": "JDK 24+ adds ML-KEM (JEP 496) and ML-DSA (JEP 497); JDK 27 enables hybrid X25519MLKEM768 TLS by default (JEP 527). Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "dep.runtime-outdated",
+              "name": "dep_runtime_outdated",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "key-agree"
+                ]
+              },
+              "shortDescription": {
+                "text": "ECDH (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve key pair (usage not determined). All classical elliptic curves are broken by Shor's algorithm."
+              },
+              "help": {
+                "markdown": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly.",
+                "text": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "java.jca.keypairgenerator",
+              "name": "java_jca_keypairgenerator",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "unknown"
+                ]
+              },
+              "shortDescription": {
+                "text": "EC (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "ECDSA relies on the elliptic-curve discrete logarithm problem, which Shor's algorithm breaks. Forged signatures become possible once a CRQC exists (\"trust now, forge later\")."
+              },
+              "help": {
+                "markdown": "Plan the move to ML-DSA-65 (FIPS 204), or composite ML-DSA + ECDSA certificates during the transition. Long-lived trust anchors and firmware/code signing should be prioritised (SLH-DSA, LMS/XMSS).",
+                "text": "Plan the move to ML-DSA-65 (FIPS 204), or composite ML-DSA + ECDSA certificates during the transition. Long-lived trust anchors and firmware/code signing should be prioritised (SLH-DSA, LMS/XMSS)."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "java.jca.signature",
+              "name": "java_jca_signature",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "signature"
+                ]
+              },
+              "shortDescription": {
+                "text": "ECDSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+              },
+              "help": {
+                "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
+                "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "java.jsse.sslcontext-legacy",
+              "name": "java_jsse_sslcontext_legacy",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "broken",
+                  "protocol"
+                ]
+              },
+              "shortDescription": {
+                "text": "TLS 1.1 (broken)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "js.jwt.algorithm",
+              "name": "js_jwt_algorithm",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "signature"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve Diffie-Hellman is broken by Shor's algorithm. Traffic recorded today can be decrypted once a CRQC exists (harvest now, decrypt later)."
+              },
+              "help": {
+                "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
+                "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "js.node.ecdh",
+              "name": "js_node_ecdh",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "key-agree"
+                ]
+              },
+              "shortDescription": {
+                "text": "ECDH P-256 (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+              },
+              "help": {
+                "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
+                "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "js.node.tls-minversion",
+              "name": "js_node_tls_minversion",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "broken",
+                  "protocol"
+                ]
+              },
+              "shortDescription": {
+                "text": "TLS 1.0 (broken)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "MD5 is collision-broken; it must not be used for signatures, certificates or integrity."
+              },
+              "help": {
+                "markdown": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding.",
+                "text": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "js.node.weak-hash",
+              "name": "js_node_weak_hash",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "broken",
+                  "hash"
+                ]
+              },
+              "shortDescription": {
+                "text": "MD5 (broken)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve key pair (usage not determined). All classical elliptic curves are broken by Shor's algorithm."
+              },
+              "help": {
+                "markdown": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly.",
+                "text": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.cryptography.ec-keygen",
+              "name": "py_cryptography_ec_keygen",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "unknown"
+                ]
+              },
+              "shortDescription": {
+                "text": "EC P-256 (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve Diffie-Hellman is broken by Shor's algorithm. Traffic recorded today can be decrypted once a CRQC exists (harvest now, decrypt later)."
+              },
+              "help": {
+                "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
+                "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.cryptography.ecdh",
+              "name": "py_cryptography_ecdh",
+              "properties": {
+                "precision": "high",
+                "security-severity": "9.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "key-agree"
+                ]
+              },
+              "shortDescription": {
+                "text": "ECDH (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.cryptography.rsa-keygen",
+              "name": "py_cryptography_rsa_keygen",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "unknown"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA-2048 (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.cryptography.rsa-padding",
+              "name": "py_cryptography_rsa_padding",
+              "properties": {
+                "precision": "medium",
+                "security-severity": "9.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "pke"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.cryptography.rsa-pss",
+              "name": "py_cryptography_rsa_pss",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "signature"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "SHA-1 is collision-broken (SHAttered, 2017) and disallowed for digital signatures."
+              },
+              "help": {
+                "markdown": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out.",
+                "text": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.cryptography.weak-hash",
+              "name": "py_cryptography_weak_hash",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "broken",
+                  "hash"
+                ]
+              },
+              "shortDescription": {
+                "text": "SHA-1 (broken)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "SHA-1 is collision-broken (SHAttered, 2017) and disallowed for digital signatures."
+              },
+              "help": {
+                "markdown": "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding. Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out.",
+                "text": "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding. Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "py.hashlib.weak",
+              "name": "py_hashlib_weak",
+              "properties": {
+                "precision": "medium",
+                "security-severity": "8.0",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "broken",
+                  "hash"
+                ]
+              },
+              "shortDescription": {
+                "text": "SHA-1 (broken)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+              },
+              "help": {
+                "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
+                "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "tf.aws.lb-ssl-policy",
+              "name": "tf_aws_lb_ssl_policy",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "protocol"
+                ]
+              },
+              "shortDescription": {
+                "text": "TLS (vulnerable)"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "RSA relies on integer factorisation, which Shor's algorithm solves efficiently on a cryptographically relevant quantum computer (CRQC). All key sizes are affected."
+              },
+              "help": {
+                "markdown": "tls_private_key stores the private key unencrypted in Terraform state. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+                "text": "tls_private_key stores the private key unencrypted in Terraform state. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/rules.md",
+              "id": "tf.tls.private-key",
+              "name": "tf_tls_private_key",
+              "properties": {
+                "precision": "high",
+                "security-severity": "5.5",
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "unknown"
+                ]
+              },
+              "shortDescription": {
+                "text": "RSA-2048 (vulnerable)"
+              }
+            }
+          ],
+          "semanticVersion": "0.1.0",
+          "version": "0.1.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

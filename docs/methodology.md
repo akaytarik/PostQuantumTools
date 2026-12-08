@@ -1,0 +1,127 @@
+# Methodology
+
+This page explains how `pqtools` decides what a finding is, how urgent it is and
+how the readiness score is computed. All numbers below come from
+`src/risk/mod.rs` and `kb/`.
+
+## 1. Classification
+
+Every algorithm in [`kb/algorithms.toml`](../kb/algorithms.toml) has a
+**quantum status**:
+
+| Status | Meaning | Examples |
+|---|---|---|
+| `broken` | insecure today, without a quantum computer | MD5, SHA-1 signatures, DES/3DES, RC4, RSA-1024, DH-1024, SSL 3.0, TLS 1.0/1.1 |
+| `vulnerable` | secure classically, broken by Shor's algorithm | RSA, DSA, DH, ECDH, ECDSA, EdDSA, X25519 at any size |
+| `weak` | Grover halves the security level, or below a profile minimum | AES-128 under CNSA 2.0, SHA-256 under CNSA 2.0, ML-KEM-512 under a profile that wants ML-KEM-768 |
+| `hybrid` | classical and post-quantum combined | X25519MLKEM768, composite ML-DSA certificates |
+| `safe` | standardised post-quantum or adequate symmetric | ML-KEM, ML-DSA, SLH-DSA, LMS/XMSS, AES-256, SHA-384 |
+
+Key sizes, curves and hash names captured by a rule refine the status (an RSA
+key of 1024 bits is `broken`, 2048 bits `vulnerable`). The compliance profile
+then applies its minimums (`min_aes_bits`, `min_hash_bits`, `min_mlkem`,
+`min_mldsa`).
+
+## 2. Harvest now, decrypt later (HNDL)
+
+A finding is **HNDL-exposed** when it protects confidentiality with
+quantum-vulnerable key establishment: ECDH, DH, X25519, RSA key transport, TLS
+groups, SSH key exchange, IPsec proposals, WireGuard peers without a
+pre-shared key. Ciphertext recorded today can be decrypted once a
+cryptographically relevant quantum computer (CRQC) exists.
+
+**Mosca's theorem** decides whether the data is at risk:
+
+```
+x = shelf life of the data (years it must stay secret)
+y = migration time (years)
+z = years until a CRQC
+at risk  ⇔  x + y > z
+```
+
+Defaults: CRQC in 2033, migration 3 years, shelf life 5 years. Override them in
+`.pqtools.toml` and per asset class (`[[risk.assets]]` by path glob). Try it
+with `pqtools mosca --shelf-life 10 --migration 4 --crqc-year 2032`.
+
+## 3. Risk score (0–100)
+
+| Base | |
+|---|---|
+| broken public-key | 88 |
+| broken protocol (TLS 1.0/1.1, SSL) | 70 |
+| broken hash / cipher / MAC | 58 |
+| vulnerable + HNDL | 70 |
+| vulnerable signature | 50 |
+| other vulnerable | 58 |
+| weak | 25 |
+| unknown | 15 |
+| hybrid / safe | 0 |
+
+| Modifier | |
+|---|---|
+| network endpoint | +12 |
+| configuration or infrastructure | +6 |
+| dependency (indirect) | −30 |
+| CA certificate | +10 |
+| certificate expires after the deadline | +8 |
+| test code | −25 |
+| medium / low confidence | −5 / −15 |
+| HNDL and Mosca says "at risk" | +8 |
+| asset criticality critical / high / low | +12 / +6 / −10 |
+
+Severity follows the score: critical ≥ 85, high ≥ 65, medium ≥ 40, low ≥ 15,
+otherwise info. Positive findings (hybrid or safe crypto already in place) are
+always `info`.
+
+## 4. Deadlines
+
+Each profile in `src/kb/profiles.rs` defines three dates. A finding gets:
+
+- **today** when it is `broken`,
+- the **key-establishment deadline** when it is HNDL-exposed,
+- the **signature deadline** for signatures and certificates,
+- the **final deadline** for everything else.
+
+| Profile | Key establishment | Signatures | Everything |
+|---|---|---|---|
+| `nist` (NIST IR 8547 final) | 2030-12-31 | 2030-12-31 | 2035-12-31 |
+| `cnsa2` (NSA CNSA 2.0) | 2030-12-31 | 2030-12-31 | 2033-12-31 |
+| `eu` (NIS CG roadmap) | 2030-12-31 | 2035-12-31 | 2035-12-31 |
+| `us-federal` (EO 14412) | 2030-12-31 | 2031-12-31 | 2035-12-31 |
+| `uk` (NCSC) | 2031-12-31 | 2035-12-31 | 2035-12-31 |
+| `au` (ASD ISM) | 2030-12-31 | 2030-12-31 | 2030-12-31 |
+| `ca` (CCCS) | 2031-12-31 | 2035-12-31 | 2035-12-31 |
+| `tr` (recommended, EU-aligned) | 2030-12-31 | 2035-12-31 | 2035-12-31 |
+
+## 5. Readiness score
+
+Findings are sorted into five areas. Each area's score is the weighted share of
+its items that are already post-quantum ready; the overall score is the
+weighted average of the areas that have items.
+
+| Area | Weight | Counts as ready |
+|---|---|---|
+| Key exchange | 35 | hybrid or PQ key establishment |
+| Signatures | 20 | PQ or hybrid signatures and certificates |
+| Crypto hygiene | 20 | nothing broken (no MD5, SHA-1, 3DES, TLS 1.0 …) |
+| Network endpoints | 15 | endpoint negotiates hybrid ML-KEM |
+| Symmetric and hashes | 10 | meets the profile's AES/SHA minimums |
+
+Test code weighs ×0.25, low-confidence matches ×0.5, broken findings ×2.
+Grades: A ≥ 85, B ≥ 70, C ≥ 55, D ≥ 40, E ≥ 25, F below. Findings suppressed
+by a `--baseline` still count towards readiness; findings ignored by policy do
+not.
+
+## 6. Migration waves
+
+`pqtools plan` groups actionable findings by rule, algorithm and replacement
+and orders them in five waves:
+
+1. **Broken cryptography**: exploitable today, fix first.
+2. **Enablers**: upgrade libraries and runtimes that ship ML-KEM / ML-DSA.
+3. **Key exchange**: hybrid ML-KEM everywhere data is in transit (HNDL).
+4. **Signatures and PKI**: ML-DSA / SLH-DSA, CA and code-signing roll-out.
+5. **Hygiene**: weak-but-not-urgent items up to the profile minimums.
+
+Effort is S/M/L from the category (configuration and dependency changes are
+small, code and PKI changes medium) and grows with the number of files.

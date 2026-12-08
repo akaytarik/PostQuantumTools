@@ -1,0 +1,710 @@
+{
+  "bomFormat": "CycloneDX",
+  "components": [
+    {
+      "bom-ref": "crypto/algorithm/ec",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "unknown"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "KeyPairGenerator kpg = KeyPairGenerator.getInstance(\"EC\");",
+            "line": 12,
+            "location": "services/auth/src/main/java/com/example/auth/TokenSigner.java",
+            "offset": 32
+          }
+        ]
+      },
+      "name": "EC",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/ec-p-256",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "classicalSecurityLevel": 128,
+          "cryptoFunctions": [
+            "keygen"
+          ],
+          "curve": "P-256",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "P-256",
+          "primitive": "unknown"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "private = ec.generate_private_key(ec.SECP256R1())",
+            "line": 29,
+            "location": "services/payments/signing.py",
+            "offset": 15
+          }
+        ]
+      },
+      "name": "EC P-256",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/ecdh",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "keyderive",
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "key-agree"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "return private.exchange(ec.ECDH(), peer_public_key)",
+            "line": 30,
+            "location": "services/payments/signing.py",
+            "offset": 29
+          },
+          {
+            "additionalContext": "ssl_ecdh_curve prime256v1:secp384r1;",
+            "line": 7,
+            "location": "deploy/nginx/site.conf",
+            "offset": 5
+          },
+          {
+            "additionalContext": "FROM eclipse-temurin:17-jre",
+            "line": 1,
+            "location": "services/auth/Dockerfile"
+          },
+          {
+            "additionalContext": "<maven.compiler.release>17</maven.compiler.release>",
+            "line": 7,
+            "location": "services/auth/pom.xml"
+          },
+          {
+            "additionalContext": "\"engines\": { \"node\": \">=18\" },",
+            "line": 5,
+            "location": "services/web/package.json"
+          }
+        ]
+      },
+      "name": "ECDH",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "X25519MLKEM768 / ML-KEM-768"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/ecdh-p-256",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "classicalSecurityLevel": 128,
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "curve": "P-256",
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "P-256",
+          "primitive": "key-agree"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "const ecdh = crypto.createECDH(\"prime256v1\");",
+            "line": 6,
+            "location": "services/web/src/session.ts",
+            "offset": 23
+          }
+        ]
+      },
+      "name": "ECDH P-256",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "X25519MLKEM768 / ML-KEM-768"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/ecdsa",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "sign"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "signature"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "Signature sig = Signature.getInstance(\"SHA256withECDSA\");",
+            "line": 18,
+            "location": "services/auth/src/main/java/com/example/auth/TokenSigner.java",
+            "offset": 25
+          }
+        ]
+      },
+      "name": "ECDSA",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "ML-DSA-65 (FIPS 204)"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/md5",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "hash"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "return crypto.createHash(\"md5\").update(body).digest(\"hex\");",
+            "line": 16,
+            "location": "services/web/src/session.ts",
+            "offset": 17
+          }
+        ]
+      },
+      "name": "MD5",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "broken"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "SHA-256 / SHA-384"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/rsa",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "encrypt",
+            "keyderive",
+            "sign",
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "pke"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None),",
+            "line": 24,
+            "location": "services/payments/signing.py",
+            "offset": 9
+          },
+          {
+            "additionalContext": "ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:AES256-SHA;",
+            "line": 8,
+            "location": "deploy/nginx/site.conf",
+            "offset": 5
+          },
+          {
+            "additionalContext": "padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH),",
+            "line": 15,
+            "location": "services/payments/signing.py",
+            "offset": 9
+          },
+          {
+            "additionalContext": "return jwt.sign({ sub: userId }, privateKey, { algorithm: \"RS256\" });",
+            "line": 12,
+            "location": "services/web/src/session.ts",
+            "offset": 50
+          },
+          {
+            "additionalContext": "cryptography==41.0.7",
+            "line": 1,
+            "location": "services/payments/requirements.txt"
+          },
+          {
+            "additionalContext": "pyjwt[crypto]==2.8.0",
+            "line": 2,
+            "location": "services/payments/requirements.txt"
+          },
+          {
+            "additionalContext": "<artifactId>bcprov-jdk15on</artifactId>",
+            "line": 13,
+            "location": "services/auth/pom.xml"
+          },
+          {
+            "additionalContext": "\"jsonwebtoken\": \"^9.0.2\",",
+            "line": 7,
+            "location": "services/web/package.json"
+          },
+          {
+            "additionalContext": "\"node-forge\": \"^1.3.1\",",
+            "line": 8,
+            "location": "services/web/package.json"
+          }
+        ]
+      },
+      "name": "RSA",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/rsa-2048",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "classicalSecurityLevel": 112,
+          "cryptoFunctions": [
+            "keygen",
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "2048",
+          "primitive": "unknown"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "return rsa.generate_private_key(public_exponent=65537, key_size=2048)",
+            "line": 9,
+            "location": "services/payments/signing.py",
+            "offset": 12
+          },
+          {
+            "additionalContext": "-----BEGIN CERTIFICATE-----",
+            "line": 1,
+            "location": "certs/shop.crt"
+          },
+          {
+            "additionalContext": "resource \"tls_private_key\" \"api\" {",
+            "line": 1,
+            "location": "deploy/terraform/main.tf",
+            "offset": 1
+          }
+        ]
+      },
+      "name": "RSA-2048",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/sha-1",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "hash"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None),",
+            "line": 24,
+            "location": "services/payments/signing.py",
+            "offset": 39
+          },
+          {
+            "additionalContext": "return hashlib.sha1(data).hexdigest()",
+            "line": 34,
+            "location": "services/payments/signing.py",
+            "offset": 12
+          }
+        ]
+      },
+      "name": "SHA-1",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "broken"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "SHA-256 / SHA-384"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/tls",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "primitive": "other"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "ssl_policy        = \"ELBSecurityPolicy-2016-08\"",
+            "line": 10,
+            "location": "deploy/terraform/main.tf",
+            "offset": 3
+          }
+        ]
+      },
+      "name": "TLS",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "TLS 1.3 + X25519MLKEM768"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/tls-1.0",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "1.0",
+          "primitive": "other"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "export const tlsOptions = { minVersion: \"TLSv1\" as const };",
+            "line": 19,
+            "location": "services/web/src/session.ts",
+            "offset": 29
+          }
+        ]
+      },
+      "name": "TLS 1.0",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "broken"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "TLS 1.3 + X25519MLKEM768"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/tls-1.1",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "1.1",
+          "primitive": "other"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "ssl_protocols TLSv1.1 TLSv1.2;",
+            "line": 6,
+            "location": "deploy/nginx/site.conf",
+            "offset": 5
+          },
+          {
+            "additionalContext": "return SSLContext.getInstance(\"TLSv1.1\");",
+            "line": 25,
+            "location": "services/auth/src/main/java/com/example/auth/TokenSigner.java",
+            "offset": 16
+          }
+        ]
+      },
+      "name": "TLS 1.1",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "broken"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "TLS 1.3 + X25519MLKEM768"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/algorithm/tls-1.2",
+      "cryptoProperties": {
+        "algorithmProperties": {
+          "cryptoFunctions": [
+            "other"
+          ],
+          "executionEnvironment": "software-plain-ram",
+          "implementationPlatform": "unknown",
+          "nistQuantumSecurityLevel": 0,
+          "parameterSetIdentifier": "1.2",
+          "primitive": "other"
+        },
+        "assetType": "algorithm"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "ssl_protocols TLSv1.1 TLSv1.2;",
+            "line": 6,
+            "location": "deploy/nginx/site.conf",
+            "offset": 5
+          }
+        ]
+      },
+      "name": "TLS 1.2",
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "TLS 1.3 + X25519MLKEM768"
+        }
+      ],
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "crypto/certificate/4436e9a572cecc4bf9ca2a0842a9c005c488944e5384b0ee0975292fb890ec05",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "certificateExtension": "pem",
+          "certificateFormat": "pem",
+          "issuerName": "CN=shop.example.com, O=Example Demo",
+          "notValidAfter": "2031-12-07",
+          "notValidBefore": "2026-12-08",
+          "signatureAlgorithmRef": "crypto/algorithm/rsa",
+          "subjectName": "CN=shop.example.com, O=Example Demo",
+          "subjectPublicKeyRef": "crypto/algorithm/rsa-2048"
+        }
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "additionalContext": "-----BEGIN CERTIFICATE-----",
+            "line": 1,
+            "location": "certs/shop.crt"
+          }
+        ]
+      },
+      "name": "CN=shop.example.com, O=Example Demo",
+      "type": "cryptographic-asset"
+    },
+    {
+      "bom-ref": "pkg/maven:org.bouncycastle:bcprov-jdk15on",
+      "name": "org.bouncycastle:bcprov-jdk15on",
+      "properties": [
+        {
+          "name": "pqtools:pqc_support",
+          "value": "none"
+        }
+      ],
+      "purl": "pkg:maven/org.bouncycastle/bcprov-jdk15on@1.70",
+      "type": "library",
+      "version": "1.70"
+    },
+    {
+      "bom-ref": "pkg/pypi:cryptography",
+      "name": "cryptography",
+      "properties": [
+        {
+          "name": "pqtools:pqc_support",
+          "value": "none"
+        }
+      ],
+      "purl": "pkg:pypi/cryptography@41.0.7",
+      "type": "library",
+      "version": "41.0.7"
+    },
+    {
+      "bom-ref": "pkg/pypi:pyjwt",
+      "name": "pyjwt",
+      "properties": [
+        {
+          "name": "pqtools:pqc_support",
+          "value": "none"
+        }
+      ],
+      "purl": "pkg:pypi/pyjwt@2.8.0",
+      "type": "library",
+      "version": "2.8.0"
+    },
+    {
+      "bom-ref": "pkg/npm:jsonwebtoken",
+      "name": "jsonwebtoken",
+      "properties": [
+        {
+          "name": "pqtools:pqc_support",
+          "value": "none"
+        }
+      ],
+      "purl": "pkg:npm/jsonwebtoken@9.0.2",
+      "type": "library",
+      "version": "^9.0.2"
+    },
+    {
+      "bom-ref": "pkg/npm:node-forge",
+      "name": "node-forge",
+      "properties": [
+        {
+          "name": "pqtools:pqc_support",
+          "value": "none"
+        }
+      ],
+      "purl": "pkg:npm/node-forge@1.3.1",
+      "type": "library",
+      "version": "^1.3.1"
+    }
+  ],
+  "metadata": {
+    "properties": [
+      {
+        "name": "pqtools:readiness_score",
+        "value": "16"
+      },
+      {
+        "name": "pqtools:grade",
+        "value": "F"
+      },
+      {
+        "name": "pqtools:profile",
+        "value": "nist"
+      }
+    ],
+    "timestamp": "2026-12-08T18:59:10.736397356Z",
+    "tools": {
+      "components": [
+        {
+          "name": "pqtools",
+          "type": "application",
+          "version": "0.1.0"
+        }
+      ]
+    }
+  },
+  "serialNumber": "urn:uuid:05de87bf-a93b-41ec-8464-d9559a700797",
+  "specVersion": "1.6",
+  "version": 1
+}

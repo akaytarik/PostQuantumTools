@@ -1,0 +1,21 @@
+[risk]
+profile = "nist"
+crqc_year = 2033
+migration_years = 3
+shelf_life = 5
+
+# Payment data must stay confidential for 10 years.
+[[risk.assets]]
+name = "Payments"
+path = "services/payments/**"
+shelf_life = 10
+criticality = "critical"
+
+[policy]
+fail_on = "high"
+
+[[policy.ignore]]
+rule = "py.hashlib"
+path = "tests/**"
+reason = "MD5 used as a non-security cache key in tests"
+until = "2027-06-30"

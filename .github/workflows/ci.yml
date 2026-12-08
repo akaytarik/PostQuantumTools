@@ -41,7 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Scan the example project
         run: |
-          cargo run --quiet -- scan examples/vulnerable-app --color never \
+          cargo run --quiet -- scan examples/vulnerable-app --color never --fail-on never \
             -o out/report.html -o out/report.sarif -o out/report.cdx.json -o out/report.json
           cargo run --quiet -- plan out/report.json -f markdown >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

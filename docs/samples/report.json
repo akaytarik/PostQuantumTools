@@ -1,0 +1,1159 @@
+{
+  "schema_version": "1",
+  "tool": {
+    "name": "pqtools",
+    "version": "0.1.0"
+  },
+  "scan": {
+    "started_at": "2026-12-08T18:59:09.058248188Z",
+    "finished_at": "2026-12-08T18:59:10.736397356Z",
+    "duration_ms": 1678,
+    "targets": [
+      "examples/vulnerable-app"
+    ],
+    "profile": "nist",
+    "lang": "en",
+    "files_scanned": 13,
+    "files_skipped": 0,
+    "bytes_scanned": 6263,
+    "scanners": [
+      "source",
+      "keys",
+      "config",
+      "deps"
+    ]
+  },
+  "summary": {
+    "readiness_score": 16,
+    "grade": "F",
+    "total_findings": 30,
+    "suppressed": 1,
+    "by_severity": {
+      "critical": 2,
+      "high": 11,
+      "low": 5,
+      "medium": 11
+    },
+    "by_status": {
+      "broken": 6,
+      "vulnerable": 23
+    },
+    "by_category": {
+      "certificate": 1,
+      "code": 14,
+      "config": 4,
+      "dependency": 8,
+      "infrastructure": 2
+    },
+    "by_algorithm": {
+      "EC": 1,
+      "EC P-256": 1,
+      "ECDH": 5,
+      "ECDH P-256": 1,
+      "ECDSA": 1,
+      "MD5": 1,
+      "RSA": 9,
+      "RSA-2048": 3,
+      "SHA-1": 2,
+      "TLS": 1,
+      "TLS 1.0": 1,
+      "TLS 1.1": 2,
+      "TLS 1.2": 1
+    },
+    "hndl_exposed": 8,
+    "dimensions": [
+      {
+        "id": "key-exchange",
+        "score": 0,
+        "weight": 35,
+        "total": 12,
+        "ready": 0
+      },
+      {
+        "id": "signatures",
+        "score": 0,
+        "weight": 20,
+        "total": 9,
+        "ready": 0
+      },
+      {
+        "id": "hygiene",
+        "score": 66,
+        "weight": 20,
+        "total": 35,
+        "ready": 23
+      },
+      {
+        "id": "symmetric",
+        "score": 0,
+        "weight": 10,
+        "total": 6,
+        "ready": 0
+      },
+      {
+        "id": "network",
+        "weight": 15,
+        "total": 0,
+        "ready": 0
+      }
+    ],
+    "next_deadline": "2026-12-08"
+  },
+  "findings": [
+    {
+      "id": "1f5e0f40c8808c546351",
+      "rule_id": "py.cryptography.ecdh",
+      "category": "code",
+      "title": "ECDH key agreement (pyca/cryptography)",
+      "algorithm": {
+        "id": "ecdh",
+        "name": "ECDH"
+      },
+      "primitive": "key-agree",
+      "operation": "key-agreement",
+      "status": "vulnerable",
+      "severity": "critical",
+      "score": 90,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 30,
+        "column": 29,
+        "snippet": "return private.exchange(ec.ECDH(), peer_public_key)"
+      },
+      "context": {
+        "api": "pyca/cryptography",
+        "asset_class": "Payments",
+        "language": "python",
+        "mosca_margin_years": "6"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "X25519MLKEM768 / ML-KEM-768",
+      "remediation": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+    },
+    {
+      "id": "a2258051ac61c583021d",
+      "rule_id": "py.cryptography.rsa-padding",
+      "category": "code",
+      "title": "RSA encryption (pyca/cryptography)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "pke",
+      "operation": "encrypt",
+      "status": "vulnerable",
+      "severity": "critical",
+      "score": 85,
+      "confidence": "medium",
+      "hndl": true,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 24,
+        "column": 9,
+        "snippet": "padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None),"
+      },
+      "context": {
+        "api": "pyca/cryptography",
+        "asset_class": "Payments",
+        "language": "python",
+        "mosca_margin_years": "6"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "f1350f2e82721ce63570",
+      "rule_id": "conf.nginx.ecdh-curve",
+      "category": "config",
+      "title": "nginx ssl_ecdh_curve has no hybrid post-quantum group (prime256v1:secp384r1)",
+      "algorithm": {
+        "id": "ecdh",
+        "name": "ECDH"
+      },
+      "primitive": "key-agree",
+      "operation": "configuration",
+      "status": "vulnerable",
+      "severity": "high",
+      "score": 84,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "deploy/nginx/site.conf",
+        "line": 7,
+        "column": 5,
+        "snippet": "ssl_ecdh_curve prime256v1:secp384r1;"
+      },
+      "context": {
+        "api": "nginx",
+        "language": "conf",
+        "list": "prime256v1:secp384r1",
+        "mosca_margin_years": "1"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "X25519MLKEM768 / ML-KEM-768",
+      "remediation": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+    },
+    {
+      "id": "0286c91dc75782ac8867",
+      "rule_id": "conf.ciphers.static-rsa",
+      "category": "config",
+      "title": "Static RSA key exchange cipher suite enabled (AES256-SHA) — no forward secrecy, harvest-now-decrypt-later exposed",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "pke",
+      "operation": "key-agreement",
+      "status": "vulnerable",
+      "severity": "high",
+      "score": 84,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "deploy/nginx/site.conf",
+        "line": 8,
+        "column": 5,
+        "snippet": "ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:AES256-SHA;"
+      },
+      "context": {
+        "language": "conf",
+        "mosca_margin_years": "1",
+        "suite": "AES256-SHA"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "4bbfa3384df6fd572a9f",
+      "rule_id": "js.node.ecdh",
+      "category": "code",
+      "title": "ECDH P-256 key agreement (node:crypto)",
+      "algorithm": {
+        "id": "ecdh",
+        "name": "ECDH P-256",
+        "param": "P-256",
+        "bits": 256
+      },
+      "primitive": "key-agree",
+      "operation": "key-agreement",
+      "status": "vulnerable",
+      "severity": "high",
+      "score": 78,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "services/web/src/session.ts",
+        "line": 6,
+        "column": 23,
+        "snippet": "const ecdh = crypto.createECDH(\"prime256v1\");"
+      },
+      "context": {
+        "api": "node:crypto",
+        "classical_bits": "128",
+        "language": "typescript",
+        "mosca_margin_years": "1"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "X25519MLKEM768 / ML-KEM-768",
+      "remediation": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+    },
+    {
+      "id": "732c59b9e257f4109ad0",
+      "rule_id": "conf.nginx.protocols-legacy",
+      "category": "config",
+      "title": "TLS 1.1 configured (nginx)",
+      "algorithm": {
+        "id": "tls",
+        "name": "TLS 1.1",
+        "param": "1.1"
+      },
+      "primitive": "protocol",
+      "operation": "configuration",
+      "status": "broken",
+      "severity": "high",
+      "score": 76,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "deploy/nginx/site.conf",
+        "line": 6,
+        "column": 5,
+        "snippet": "ssl_protocols TLSv1.1 TLSv1.2;"
+      },
+      "context": {
+        "api": "nginx",
+        "language": "conf"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "TLS 1.3 + X25519MLKEM768",
+      "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+    },
+    {
+      "id": "a92b335c0e55c90120ae",
+      "rule_id": "java.jsse.sslcontext-legacy",
+      "category": "code",
+      "title": "TLS 1.1 configured (JSSE SSLContext)",
+      "algorithm": {
+        "id": "tls",
+        "name": "TLS 1.1",
+        "param": "1.1"
+      },
+      "primitive": "protocol",
+      "operation": "configuration",
+      "status": "broken",
+      "severity": "high",
+      "score": 70,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/auth/src/main/java/com/example/auth/TokenSigner.java",
+        "line": 25,
+        "column": 16,
+        "snippet": "return SSLContext.getInstance(\"TLSv1.1\");"
+      },
+      "context": {
+        "api": "JSSE SSLContext",
+        "language": "java"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "TLS 1.3 + X25519MLKEM768",
+      "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+    },
+    {
+      "id": "ae9cde68d0a0536c238e",
+      "rule_id": "py.cryptography.weak-hash",
+      "category": "code",
+      "title": "SHA-1 hash (pyca/cryptography)",
+      "algorithm": {
+        "id": "sha1",
+        "name": "SHA-1"
+      },
+      "primitive": "hash",
+      "operation": "digest",
+      "status": "broken",
+      "severity": "high",
+      "score": 70,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 24,
+        "column": 39,
+        "snippet": "padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None),"
+      },
+      "context": {
+        "api": "pyca/cryptography",
+        "asset_class": "Payments",
+        "language": "python"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "SHA-256 / SHA-384",
+      "remediation": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
+    },
+    {
+      "id": "61899d52b33c61452650",
+      "rule_id": "py.cryptography.ec-keygen",
+      "category": "code",
+      "title": "EC P-256 key generation (pyca/cryptography)",
+      "algorithm": {
+        "id": "ecc",
+        "name": "EC P-256",
+        "param": "P-256",
+        "bits": 256
+      },
+      "primitive": "unknown",
+      "operation": "keygen",
+      "status": "vulnerable",
+      "severity": "high",
+      "score": 70,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 29,
+        "column": 15,
+        "snippet": "private = ec.generate_private_key(ec.SECP256R1())"
+      },
+      "context": {
+        "api": "pyca/cryptography",
+        "asset_class": "Payments",
+        "classical_bits": "128",
+        "language": "python"
+      },
+      "deadline": "2035-12-31",
+      "replacement": "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)",
+      "remediation": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
+    },
+    {
+      "id": "40d4ec749f3d44491a90",
+      "rule_id": "py.cryptography.rsa-keygen",
+      "category": "code",
+      "title": "RSA-2048 key generation (pyca/cryptography)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA-2048",
+        "bits": 2048
+      },
+      "primitive": "unknown",
+      "operation": "keygen",
+      "status": "vulnerable",
+      "severity": "high",
+      "score": 70,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 9,
+        "column": 12,
+        "snippet": "return rsa.generate_private_key(public_exponent=65537, key_size=2048)"
+      },
+      "context": {
+        "api": "pyca/cryptography",
+        "asset_class": "Payments",
+        "classical_bits": "112",
+        "language": "python"
+      },
+      "deadline": "2035-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "aedd5595a23280496855",
+      "rule_id": "js.node.tls-minversion",
+      "category": "code",
+      "title": "TLS 1.0 configured (node:tls)",
+      "algorithm": {
+        "id": "tls",
+        "name": "TLS 1.0",
+        "param": "1.0"
+      },
+      "primitive": "protocol",
+      "operation": "configuration",
+      "status": "broken",
+      "severity": "high",
+      "score": 70,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/web/src/session.ts",
+        "line": 19,
+        "column": 29,
+        "snippet": "export const tlsOptions = { minVersion: \"TLSv1\" as const };"
+      },
+      "context": {
+        "api": "node:tls",
+        "language": "typescript"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "TLS 1.3 + X25519MLKEM768",
+      "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+    },
+    {
+      "id": "1649346d335adfe633b4",
+      "rule_id": "cert.public-key",
+      "category": "certificate",
+      "title": "Certificate shop.example.com has a RSA-2048 public key (valid until 2031-12-07)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA-2048",
+        "bits": 2048
+      },
+      "primitive": "signature",
+      "operation": "certificate",
+      "status": "vulnerable",
+      "severity": "high",
+      "score": 68,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "certs/shop.crt",
+        "line": 1,
+        "snippet": "-----BEGIN CERTIFICATE-----"
+      },
+      "context": {
+        "ca": "true",
+        "classical_bits": "112",
+        "expires_after_deadline": "true",
+        "issuer": "shop.example.com",
+        "not_after": "2031-12-07",
+        "self_signed": "true",
+        "subject": "shop.example.com"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
+      "asset": "4436e9a572cecc4bf9ca2a0842a9c005c488944e5384b0ee0975292fb890ec05"
+    },
+    {
+      "id": "ca1b5e3c29704fef5e5c",
+      "rule_id": "py.hashlib.weak",
+      "category": "code",
+      "title": "SHA-1 hash (hashlib)",
+      "algorithm": {
+        "id": "sha1",
+        "name": "SHA-1"
+      },
+      "primitive": "hash",
+      "operation": "digest",
+      "status": "broken",
+      "severity": "high",
+      "score": 65,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 34,
+        "column": 12,
+        "snippet": "return hashlib.sha1(data).hexdigest()"
+      },
+      "context": {
+        "api": "hashlib",
+        "asset_class": "Payments",
+        "language": "python"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "SHA-256 / SHA-384",
+      "remediation": "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding. Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
+    },
+    {
+      "id": "cc60c0e1b56dc528f47b",
+      "rule_id": "conf.nginx.protocols-no13",
+      "category": "config",
+      "title": "nginx ssl_protocols excludes TLS 1.3 (TLSv1.1 TLSv1.2) — no post-quantum key exchange possible",
+      "algorithm": {
+        "id": "tls",
+        "name": "TLS 1.2",
+        "param": "1.2"
+      },
+      "primitive": "protocol",
+      "operation": "configuration",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 64,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "deploy/nginx/site.conf",
+        "line": 6,
+        "column": 5,
+        "snippet": "ssl_protocols TLSv1.1 TLSv1.2;"
+      },
+      "context": {
+        "api": "nginx",
+        "language": "conf",
+        "list": "TLSv1.1 TLSv1.2"
+      },
+      "deadline": "2035-12-31",
+      "replacement": "TLS 1.3 + X25519MLKEM768",
+      "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+    },
+    {
+      "id": "dcaf35a071035651d8c6",
+      "rule_id": "tf.tls.private-key",
+      "category": "infrastructure",
+      "title": "RSA-2048 key generation (terraform tls_private_key)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA-2048",
+        "bits": 2048
+      },
+      "primitive": "unknown",
+      "operation": "keygen",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 64,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "deploy/terraform/main.tf",
+        "line": 1,
+        "column": 1,
+        "snippet": "resource \"tls_private_key\" \"api\" {"
+      },
+      "context": {
+        "api": "terraform tls_private_key",
+        "classical_bits": "112",
+        "language": "terraform"
+      },
+      "tags": [
+        "secret-in-state"
+      ],
+      "deadline": "2035-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "tls_private_key stores the private key unencrypted in Terraform state. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "7301a53be85d176bd0b7",
+      "rule_id": "tf.aws.lb-ssl-policy",
+      "category": "infrastructure",
+      "title": "Load balancer TLS policy ELBSecurityPolicy-2016-08 has no hybrid post-quantum key exchange (use an ELBSecurityPolicy-TLS13-*-PQ-* policy)",
+      "algorithm": {
+        "id": "tls",
+        "name": "TLS"
+      },
+      "primitive": "protocol",
+      "operation": "configuration",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 64,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "deploy/terraform/main.tf",
+        "line": 10,
+        "column": 3,
+        "snippet": "ssl_policy        = \"ELBSecurityPolicy-2016-08\""
+      },
+      "context": {
+        "api": "AWS ELB",
+        "language": "terraform",
+        "policy": "ELBSecurityPolicy-2016-08"
+      },
+      "deadline": "2035-12-31",
+      "replacement": "TLS 1.3 + X25519MLKEM768",
+      "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+    },
+    {
+      "id": "415025f46324f2b1fd1d",
+      "rule_id": "py.cryptography.rsa-pss",
+      "category": "code",
+      "title": "RSA signature (pyca/cryptography)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "sign",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 62,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/signing.py",
+        "line": 15,
+        "column": 9,
+        "snippet": "padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.MAX_LENGTH),"
+      },
+      "context": {
+        "api": "pyca/cryptography",
+        "asset_class": "Payments",
+        "language": "python"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "ce1de74a61b6cecec7b8",
+      "rule_id": "java.jca.keypairgenerator",
+      "category": "code",
+      "title": "EC key generation (JCA KeyPairGenerator)",
+      "algorithm": {
+        "id": "ecc",
+        "name": "EC"
+      },
+      "primitive": "unknown",
+      "operation": "keygen",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 58,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/auth/src/main/java/com/example/auth/TokenSigner.java",
+        "line": 12,
+        "column": 32,
+        "snippet": "KeyPairGenerator kpg = KeyPairGenerator.getInstance(\"EC\");"
+      },
+      "context": {
+        "api": "JCA KeyPairGenerator",
+        "language": "java"
+      },
+      "deadline": "2035-12-31",
+      "replacement": "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)",
+      "remediation": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
+    },
+    {
+      "id": "0d01dd65ca36560af39c",
+      "rule_id": "js.node.weak-hash",
+      "category": "code",
+      "title": "MD5 hash (node:crypto)",
+      "algorithm": {
+        "id": "md5",
+        "name": "MD5"
+      },
+      "primitive": "hash",
+      "operation": "digest",
+      "status": "broken",
+      "severity": "medium",
+      "score": 58,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/web/src/session.ts",
+        "line": 16,
+        "column": 17,
+        "snippet": "return crypto.createHash(\"md5\").update(body).digest(\"hex\");"
+      },
+      "context": {
+        "api": "node:crypto",
+        "language": "typescript"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "SHA-256 / SHA-384",
+      "remediation": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding."
+    },
+    {
+      "id": "79d2a6765bf6ba7f9a40",
+      "rule_id": "java.jca.signature",
+      "category": "code",
+      "title": "ECDSA signature (JCA Signature)",
+      "algorithm": {
+        "id": "ecdsa",
+        "name": "ECDSA"
+      },
+      "primitive": "signature",
+      "operation": "sign",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 50,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/auth/src/main/java/com/example/auth/TokenSigner.java",
+        "line": 18,
+        "column": 25,
+        "snippet": "Signature sig = Signature.getInstance(\"SHA256withECDSA\");"
+      },
+      "context": {
+        "api": "JCA Signature",
+        "language": "java"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-DSA-65 (FIPS 204)",
+      "remediation": "Plan the move to ML-DSA-65 (FIPS 204), or composite ML-DSA + ECDSA certificates during the transition. Long-lived trust anchors and firmware/code signing should be prioritised (SLH-DSA, LMS/XMSS)."
+    },
+    {
+      "id": "80c8f4ffeb2ce8c461b6",
+      "rule_id": "js.jwt.algorithm",
+      "category": "code",
+      "title": "RSA signature (jsonwebtoken / jose)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "sign",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 50,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "services/web/src/session.ts",
+        "line": 12,
+        "column": 50,
+        "snippet": "return jwt.sign({ sub: userId }, privateKey, { algorithm: \"RS256\" });"
+      },
+      "context": {
+        "api": "jsonwebtoken / jose",
+        "language": "typescript"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "93623efdf9335e81c3df",
+      "rule_id": "dep.runtime-outdated",
+      "category": "dependency",
+      "title": "Java 17-jre predates built-in post-quantum support (needs 24+)",
+      "algorithm": {
+        "id": "ecdh",
+        "name": "ECDH"
+      },
+      "primitive": "key-agree",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 48,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "services/auth/Dockerfile",
+        "line": 1,
+        "snippet": "FROM eclipse-temurin:17-jre"
+      },
+      "context": {
+        "min": "24",
+        "mosca_margin_years": "1",
+        "runtime": "Java",
+        "version": "17-jre"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "X25519MLKEM768 / ML-KEM-768",
+      "remediation": "JDK 24+ adds ML-KEM (JEP 496) and ML-DSA (JEP 497); JDK 27 enables hybrid X25519MLKEM768 TLS by default (JEP 527). Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+    },
+    {
+      "id": "0ce7d0ef1641c0012c9d",
+      "rule_id": "dep.runtime-outdated",
+      "category": "dependency",
+      "title": "Java 17 predates built-in post-quantum support (needs 24+)",
+      "algorithm": {
+        "id": "ecdh",
+        "name": "ECDH"
+      },
+      "primitive": "key-agree",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 48,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "services/auth/pom.xml",
+        "line": 7,
+        "snippet": "<maven.compiler.release>17</maven.compiler.release>"
+      },
+      "context": {
+        "min": "24",
+        "mosca_margin_years": "1",
+        "runtime": "Java",
+        "version": "17"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "X25519MLKEM768 / ML-KEM-768",
+      "remediation": "JDK 24+ adds ML-KEM (JEP 496) and ML-DSA (JEP 497); JDK 27 enables hybrid X25519MLKEM768 TLS by default (JEP 527). Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+    },
+    {
+      "id": "6ee14e02800421d9bb61",
+      "rule_id": "dep.runtime-outdated",
+      "category": "dependency",
+      "title": "Node.js >=18 predates built-in post-quantum support (needs 24.7+)",
+      "algorithm": {
+        "id": "ecdh",
+        "name": "ECDH"
+      },
+      "primitive": "key-agree",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 48,
+      "confidence": "high",
+      "hndl": true,
+      "location": {
+        "path": "services/web/package.json",
+        "line": 5,
+        "snippet": "\"engines\": { \"node\": \">=18\" },"
+      },
+      "context": {
+        "min": "24.7",
+        "mosca_margin_years": "1",
+        "runtime": "Node.js",
+        "version": ">=18"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "X25519MLKEM768 / ML-KEM-768",
+      "remediation": "Node.js 24.7+ exposes ML-KEM and ML-DSA in node:crypto. Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
+    },
+    {
+      "id": "4c765648417faf3a64f4",
+      "rule_id": "py.hashlib.weak",
+      "category": "code",
+      "title": "MD5 hash (hashlib)",
+      "algorithm": {
+        "id": "md5",
+        "name": "MD5"
+      },
+      "primitive": "hash",
+      "operation": "digest",
+      "status": "broken",
+      "severity": "low",
+      "score": 28,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "tests/test_cache.py",
+        "line": 5,
+        "column": 12,
+        "snippet": "assert hashlib.md5(b\"k\").hexdigest()"
+      },
+      "context": {
+        "api": "hashlib",
+        "language": "python",
+        "test": "true"
+      },
+      "deadline": "2026-12-08",
+      "replacement": "SHA-256 / SHA-384",
+      "remediation": "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding. Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding.",
+      "suppressed": "policy: MD5 used as a non-security cache key in tests"
+    },
+    {
+      "id": "2cd26305dbffc26b4dbb",
+      "rule_id": "dep.library",
+      "category": "dependency",
+      "title": "cryptography 41.0.7: crypto library without post-quantum algorithms (pypi)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "low",
+      "score": 27,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/requirements.txt",
+        "line": 1,
+        "snippet": "cryptography==41.0.7"
+      },
+      "context": {
+        "asset_class": "Payments",
+        "ecosystem": "pypi",
+        "package": "cryptography",
+        "pqc_support": "none",
+        "version": "41.0.7"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "Exposes classical algorithms; post-quantum support depends on the linked OpenSSL (3.5+) and library release — verify before relying on it. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "0d465b4a2c8accad436b",
+      "rule_id": "dep.library",
+      "category": "dependency",
+      "title": "pyjwt 2.8.0: crypto library without post-quantum algorithms (pypi)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "low",
+      "score": 27,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "services/payments/requirements.txt",
+        "line": 2,
+        "snippet": "pyjwt[crypto]==2.8.0"
+      },
+      "context": {
+        "asset_class": "Payments",
+        "ecosystem": "pypi",
+        "package": "pyjwt",
+        "pqc_support": "none",
+        "version": "2.8.0"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "Classical public-key cryptography only. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "194dab06fdb6731c4797",
+      "rule_id": "dep.library-upgrade",
+      "category": "dependency",
+      "title": "org.bouncycastle:bcprov-jdk15on 1.70: upgrade to 1.79+ for standardised post-quantum algorithms",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "low",
+      "score": 15,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "services/auth/pom.xml",
+        "line": 13,
+        "snippet": "<artifactId>bcprov-jdk15on</artifactId>"
+      },
+      "context": {
+        "ecosystem": "maven",
+        "package": "org.bouncycastle:bcprov-jdk15on",
+        "pq_since": "1.79",
+        "pqc_support": "none",
+        "version": "1.70"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "Bouncy Castle 1.79+ implements final FIPS 203/204/205 (ML-KEM, ML-DSA, SLH-DSA); older releases only have pre-standard Kyber/Dilithium. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "6c7c8190ff822cbd73a7",
+      "rule_id": "dep.library",
+      "category": "dependency",
+      "title": "jsonwebtoken ^9.0.2: crypto library without post-quantum algorithms (npm)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "low",
+      "score": 15,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "services/web/package.json",
+        "line": 7,
+        "snippet": "\"jsonwebtoken\": \"^9.0.2\","
+      },
+      "context": {
+        "ecosystem": "npm",
+        "package": "jsonwebtoken",
+        "pqc_support": "none",
+        "version": "^9.0.2"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "JWT/JOSE signatures use RS*/PS*/ES*/EdDSA; plan for ML-DSA JOSE algorithms once standardised. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    },
+    {
+      "id": "6046b4cea68a18f062be",
+      "rule_id": "dep.library",
+      "category": "dependency",
+      "title": "node-forge ^1.3.1: crypto library without post-quantum algorithms (npm)",
+      "algorithm": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "primitive": "signature",
+      "operation": "dependency",
+      "status": "vulnerable",
+      "severity": "low",
+      "score": 15,
+      "confidence": "medium",
+      "hndl": false,
+      "location": {
+        "path": "services/web/package.json",
+        "line": 8,
+        "snippet": "\"node-forge\": \"^1.3.1\","
+      },
+      "context": {
+        "ecosystem": "npm",
+        "package": "node-forge",
+        "pqc_support": "none",
+        "version": "^1.3.1"
+      },
+      "deadline": "2030-12-31",
+      "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
+      "remediation": "Pure-JavaScript RSA/X.509; no post-quantum algorithms. For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
+    }
+  ],
+  "certificates": [
+    {
+      "id": "4436e9a572cecc4bf9ca2a0842a9c005c488944e5384b0ee0975292fb890ec05",
+      "subject": "CN=shop.example.com, O=Example Demo",
+      "issuer": "CN=shop.example.com, O=Example Demo",
+      "serial": "7e:79:d0:63:5e:f5:2a:65:b5:83:4c:2d:d5:db:2a:f6:cf:ec:20:d9",
+      "not_before": "2026-12-08",
+      "not_after": "2031-12-07",
+      "public_key": {
+        "id": "rsa",
+        "name": "RSA-2048",
+        "bits": 2048
+      },
+      "signature": {
+        "id": "rsa",
+        "name": "RSA"
+      },
+      "signature_hash": "sha256",
+      "is_ca": true,
+      "self_signed": true,
+      "san": [
+        "shop.example.com"
+      ],
+      "format": "pem",
+      "locations": [
+        {
+          "path": "certs/shop.crt",
+          "line": 1,
+          "snippet": "-----BEGIN CERTIFICATE-----"
+        }
+      ]
+    }
+  ],
+  "keys": [],
+  "libraries": [
+    {
+      "id": "maven:org.bouncycastle:bcprov-jdk15on",
+      "ecosystem": "maven",
+      "name": "org.bouncycastle:bcprov-jdk15on",
+      "version": "1.70",
+      "purl": "pkg:maven/org.bouncycastle/bcprov-jdk15on@1.70",
+      "pqc_support": "none",
+      "algorithms": [
+        "rsa",
+        "ecc",
+        "ml-kem",
+        "ml-dsa"
+      ],
+      "manifest": "services/auth/pom.xml"
+    },
+    {
+      "id": "pypi:cryptography",
+      "ecosystem": "pypi",
+      "name": "cryptography",
+      "version": "41.0.7",
+      "purl": "pkg:pypi/cryptography@41.0.7",
+      "pqc_support": "none",
+      "algorithms": [
+        "rsa",
+        "ecc"
+      ],
+      "manifest": "services/payments/requirements.txt"
+    },
+    {
+      "id": "pypi:pyjwt",
+      "ecosystem": "pypi",
+      "name": "pyjwt",
+      "version": "2.8.0",
+      "purl": "pkg:pypi/pyjwt@2.8.0",
+      "pqc_support": "none",
+      "algorithms": [
+        "rsa",
+        "ecdsa"
+      ],
+      "manifest": "services/payments/requirements.txt"
+    },
+    {
+      "id": "npm:jsonwebtoken",
+      "ecosystem": "npm",
+      "name": "jsonwebtoken",
+      "version": "^9.0.2",
+      "purl": "pkg:npm/jsonwebtoken@9.0.2",
+      "pqc_support": "none",
+      "algorithms": [
+        "rsa",
+        "ecdsa"
+      ],
+      "manifest": "services/web/package.json"
+    },
+    {
+      "id": "npm:node-forge",
+      "ecosystem": "npm",
+      "name": "node-forge",
+      "version": "^1.3.1",
+      "purl": "pkg:npm/node-forge@1.3.1",
+      "pqc_support": "none",
+      "algorithms": [
+        "rsa"
+      ],
+      "manifest": "services/web/package.json"
+    }
+  ],
+  "endpoints": [],
+  "issues": []
+}
