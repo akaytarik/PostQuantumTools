@@ -1,0 +1,2 @@
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.enabled_protocols: ["TLSv1.1", "TLSv1.2"]

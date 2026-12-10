@@ -1,0 +1,54 @@
+# Solidity / EVM smart contracts: ecrecover and ECDSA libraries (secp256k1), P-256 verification
+# (RIP-7212 / EIP-7951), BN254 (alt_bn128) and BLS12-381 (EIP-2537) precompiles.
+languages = ["solidity"]
+
+[[rule]]
+id = "sol.ecrecover"
+pattern = '''\becrecover\s*\('''
+algorithm = "ecdsa"
+param = "secp256k1"
+operation = "verify"
+api = "Solidity ecrecover"
+confidence = "high"
+title.en = "ecrecover: ECDSA secp256k1 signature verification"
+title.tr = "ecrecover: ECDSA secp256k1 imza doğrulaması"
+note.en = "Every EOA signature, permit (EIP-2612) and meta-transaction verified with ecrecover can be forged once secp256k1 falls. Verify through an abstraction (ERC-1271 / account abstraction) so a post-quantum signature scheme can be plugged in later."
+note.tr = "ecrecover ile doğrulanan her EOA imzası, permit (EIP-2612) ve meta işlem secp256k1 kırıldığında taklit edilebilir. İleride post-kuantum bir imza şemasının takılabilmesi için doğrulamayı bir soyutlama (ERC-1271 / hesap soyutlaması) üzerinden yapın."
+
+[[rule]]
+id = "sol.ecdsa-library"
+pattern = '''\b(?:ECDSA|SignatureChecker|ECDSAUpgradeable)\s*\.\s*(?:recover|tryRecover|isValidSignatureNow|recoverCalldata)\b'''
+algorithm = "ecdsa"
+param = "secp256k1"
+operation = "verify"
+api = "OpenZeppelin ECDSA"
+confidence = "high"
+title.en = "OpenZeppelin ECDSA signature recovery (secp256k1)"
+title.tr = "OpenZeppelin ECDSA imza kurtarma (secp256k1)"
+
+[[rule]]
+id = "sol.p256-verify"
+pattern = '''\b(?:P256\s*\.\s*verify(?:Native|Solidity)?|P256Verifier|P256VERIFY)\b|\bstaticcall\s*\([^;]*?\baddress\s*\(\s*0x0*100\s*\)'''
+algorithm = "ecdsa"
+param = "P-256"
+operation = "verify"
+api = "P-256 precompile (RIP-7212 / EIP-7951)"
+confidence = "high"
+title.en = "ECDSA P-256 verification (passkey / secp256r1 precompile)"
+title.tr = "ECDSA P-256 doğrulaması (passkey / secp256r1 ön derlemesi)"
+
+[[rule]]
+id = "sol.bn254"
+pattern = '''\b(?:Pairing\s*\.\s*pairing\w*|alt_bn128\w*|BN254\w*|bn256\w*|ecPairing|ecMul|ecAdd)\b|\bstaticcall\s*\(\s*(?:sub\s*\(\s*)?gas\s*\(\s*\)[^,]*,\s*(?:0x0?[678]|[678])\s*,|\baddress\s*\(\s*0x0*[678]\s*\)\s*\.\s*staticcall\b'''
+algorithm = "bn254"
+operation = "verify"
+api = "BN254 precompiles 0x06–0x08 (Groth16 / PLONK verifiers)"
+confidence = "high"
+
+[[rule]]
+id = "sol.bls12-381"
+pattern = '''\b(?:BLS12_?381\w*|BLS12_(?:G1ADD|G1MSM|G2ADD|G2MSM|PAIRING_CHECK|MAP_FP_TO_G1|MAP_FP2_TO_G2)|bls12381\w*)\b|\bstaticcall\s*\(\s*(?:sub\s*\(\s*)?gas\s*\(\s*\)[^,]*,\s*0x0?(?:b|c|d|e|f|10|11)\s*,|\baddress\s*\(\s*0x0*(?:b|c|d|e|f|10|11)\s*\)\s*\.\s*staticcall\b'''
+algorithm = "bls12-381"
+operation = "verify"
+api = "BLS12-381 precompiles (EIP-2537)"
+confidence = "high"

@@ -1,0 +1,46 @@
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: public
+spec:
+  servers:
+    - port: {number: 443, name: https, protocol: HTTPS}
+      tls:
+        mode: SIMPLE
+        credentialName: public-cert
+        minProtocolVersion: TLSV1_1
+        cipherSuites:
+          - ECDHE-RSA-AES256-GCM-SHA384
+          - AES256-SHA
+    - port: {number: 8443, name: legacy, protocol: HTTPS}
+      tls:
+        mode: SIMPLE
+        credentialName: legacy-cert
+        maxProtocolVersion: TLSV1_2
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: payments
+spec:
+  host: payments.internal.svc.cluster.local
+  trafficPolicy:
+    tls:
+      mode: DISABLE
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+spec:
+  mtls:
+    mode: PERMISSIVE
+---
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+spec:
+  meshConfig:
+    tlsDefaults:
+      ecdhCurves:
+        - X25519
+        - P-256

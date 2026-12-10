@@ -1,5 +1,6 @@
 # Server configuration: nginx, Apache httpd, HAProxy, OpenSSL config, OpenVPN, Postfix, Dovecot,
-# Envoy, Traefik, Caddy, Spring Boot, Tomcat, Kafka, Elasticsearch, MySQL/MariaDB, PostgreSQL.
+# Envoy, Traefik, Caddy, Spring Boot, Tomcat, Kafka, Elasticsearch/OpenSearch, MySQL/MariaDB,
+# PostgreSQL, Redis/Valkey, MongoDB, RabbitMQ, etcd, HashiCorp Vault.
 languages = ["conf", "ini", "yaml", "properties", "xml", "toml", "json"]
 
 # --- TLS key exchange groups -------------------------------------------------------------
@@ -417,3 +418,102 @@ title.en = "Dovecot ssl_curve_list has no hybrid post-quantum group ({list})"
 title.tr = "Dovecot ssl_curve_list hibrit post-kuantum grup içermiyor ({list})"
 note.en = "The list is handed to OpenSSL. With OpenSSL 3.5 or later, put X25519MLKEM768 first and confirm with: openssl s_client -groups X25519MLKEM768 -connect host:993"
 note.tr = "Liste OpenSSL'e iletilir. OpenSSL 3.5 veya üstüyle X25519MLKEM768'i başa koyun ve şununla doğrulayın: openssl s_client -groups X25519MLKEM768 -connect host:993"
+
+# --- Redis, MongoDB, RabbitMQ, etcd, HashiCorp Vault, OpenSearch -------------------------
+[[rule]]
+id = "conf.redis.tls-protocols"
+pattern = '''^\s*tls-protocols\s+["']?(?:[^\n"']*?\s)?(?P<alg>TLSv1\.1|TLSv1)(?:[\s"']|$)'''
+languages = ["conf"]
+requires = '''(?m)^\s*tls-(?:port|cert-file|key-file|replication|cluster)\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "Redis / Valkey"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.mongodb.disabled-protocols-none"
+pattern = '''(?:\bdisabledProtocols\s*:\s*["']?|--tlsDisabledProtocols[=\s]+["']?|--sslDisabledProtocols[=\s]+["']?)(?P<list>none)\b'''
+languages = ["yaml", "conf", "shell", "dockerfile"]
+algorithm = "tls"
+param = "1.0"
+operation = "configuration"
+api = "MongoDB"
+status = "weak"
+confidence = "high"
+title.en = "MongoDB re-enables TLS 1.0 and 1.1 (disabledProtocols: none)"
+title.tr = "MongoDB TLS 1.0 ve 1.1'i yeniden açıyor (disabledProtocols: none)"
+note.en = "MongoDB disables TLS 1.0 by default when TLS 1.1+ is available; 'none' turns every legacy protocol back on. Disable TLS1_0,TLS1_1 and allow TLS 1.3 so a hybrid ML-KEM group can be negotiated once the OpenSSL underneath supports it."
+note.tr = "MongoDB, TLS 1.1+ mevcutsa TLS 1.0'ı varsayılan olarak kapatır; 'none' tüm eski protokolleri yeniden açar. TLS1_0,TLS1_1'i kapatın ve alttaki OpenSSL desteklediğinde hibrit ML-KEM grubunun seçilebilmesi için TLS 1.3'e izin verin."
+
+[[rule]]
+id = "conf.mongodb.cipher-config"
+pattern = '''\b(?:tlsCipherConfig|opensslCipherConfig)\b\s*[:=]\s*["']?[^\n"']*?(?:^|[:,\s"'])(?P<alg>3DES|DES-CBC3-SHA|RC4(?:-[\w-]+)?|NULL-[\w-]+|EXP-[\w-]+)(?:[:,\s"']|$)'''
+languages = ["yaml", "conf", "shell"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "MongoDB"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.rabbitmq.tls-versions"
+pattern = '''\b(?:ssl_options|management\.ssl|web_stomp\.ssl|web_mqtt\.ssl|stomp\.ssl_options|mqtt\.ssl_options)\.versions\.\d+\s*=\s*(?P<alg>tlsv1\.1|tlsv1)\s*$'''
+languages = ["conf", "ini"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "RabbitMQ"
+confidence = "high"
+
+[[rule]]
+id = "conf.rabbitmq.erlang-versions"
+pattern = '''\{\s*versions\s*,\s*\[[^\]]*?'(?P<alg>tlsv1\.1|tlsv1)'[^\]]*\]'''
+languages = ["xml", "conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "RabbitMQ / Erlang ssl"
+confidence = "high"
+
+[[rule]]
+id = "conf.etcd.tls-min-version"
+pattern = '''(?:--|\b)tls-min-version\s*[=:\s]\s*["']?(?P<alg>TLS1\.0|TLS1\.1)\b'''
+languages = ["yaml", "shell", "conf", "dockerfile"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "etcd"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.vault.tls-min-version"
+pattern = '''\btls_min_version["']?\s*[=:]\s*["'](?P<alg>tls10|tls11)["']'''
+languages = ["terraform", "json"]
+requires = '''\blistener\b'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "HashiCorp Vault"
+confidence = "high"
+
+[[rule]]
+id = "conf.vault.tls-max-version"
+pattern = '''\btls_max_version["']?\s*[=:]\s*["'](?P<ver>tls12|tls11|tls10)["']'''
+languages = ["terraform", "json"]
+requires = '''\blistener\b'''
+algorithm = "tls"
+param = "1.2"
+operation = "configuration"
+api = "HashiCorp Vault"
+status = "vulnerable"
+confidence = "high"
+title.en = "Vault listener capped at {ver} — hybrid post-quantum key exchange impossible"
+title.tr = "Vault dinleyicisi {ver} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "conf.opensearch.enabled-protocols"
+pattern = '''\bplugins\.security\.ssl\.(?:http|transport)\.enabled_protocols\s*:\s*(?:[^\n]*?[,\s\["'])?(?P<alg>TLSv1\.1|TLSv1|SSLv3)(?:[,\s\]"']|$)'''
+languages = ["yaml"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "OpenSearch"
+case_sensitive = true
+confidence = "high"

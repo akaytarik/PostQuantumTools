@@ -13,7 +13,7 @@ case_sensitive = true
 [[rule]]
 id = "generic.tls-suite"
 pattern = '''\b(?P<alg>TLS_(?:RSA|DHE?_RSA|DHE?_DSS|ECDHE?_RSA|ECDHE?_ECDSA|RSA_PSK|DHE_PSK|ECDHE_PSK)_WITH_\w+)\b'''
-languages = ["code", "conf", "yaml", "json", "properties", "xml", "ini", "toml"]
+languages = ["code", "conf", "yaml", "json", "properties", "xml", "ini", "toml", "terraform", "bicep", "shell", "dockerfile"]
 algorithm = "{alg}"
 operation = "negotiation"
 category = "config"
@@ -264,3 +264,114 @@ case_sensitive = true
 confidence = "high"
 title.en = "WebAuthn / passkey credential algorithm {alg}"
 title.tr = "WebAuthn / passkey kimlik bilgisi algoritması {alg}"
+
+# --- Web3 libraries outside Solidity (JavaScript, TypeScript, Python, Go, Rust) -----------------
+[[rule]]
+id = "web3.noble-curves"
+pattern = '''@noble/(?:curves/(?P<alg>secp256k1|bls12-381|bn254|p256|ed25519)|(?P<alg2>secp256k1)\b)'''
+languages = ["javascript", "typescript"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "@noble/curves"
+confidence = "high"
+
+[[rule]]
+id = "web3.ethers-signatures"
+pattern = '''\b(?:ethers\.)?(?:utils\.)?(?:verifyMessage|verifyTypedData|recoverAddress|recoverPublicKey|SigningKey)\b|\bsecp256k1\.(?:sign|verify|ecdsaSign|ecdsaVerify|ecdsaRecover|recover)\b'''
+languages = ["javascript", "typescript"]
+requires = '''\bethers\b|secp256k1|\bviem\b'''
+algorithm = "ecdsa"
+param = "secp256k1"
+operation = "verify"
+api = "ethers / secp256k1"
+confidence = "medium"
+title.en = "Ethereum ECDSA secp256k1 signature handling"
+title.tr = "Ethereum ECDSA secp256k1 imza işleme"
+
+[[rule]]
+id = "web3.python-secp256k1"
+pattern = '''\b(?:coincurve\.(?:PrivateKey|PublicKey)|eth_keys\.keys\.(?:PrivateKey|PublicKey|ecdsa_sign|ecdsa_verify)|Account\.(?:sign_message|recover_message|sign_transaction)|ecdsa\.SECP256k1)\b'''
+languages = ["python"]
+algorithm = "ecdsa"
+param = "secp256k1"
+operation = "sign"
+api = "coincurve / eth_account / eth_keys"
+confidence = "high"
+title.en = "Ethereum ECDSA secp256k1 signing"
+title.tr = "Ethereum ECDSA secp256k1 imzalama"
+
+[[rule]]
+id = "web3.python-pairings"
+pattern = '''\bpy_ecc\.(?P<alg>bls12_381|bn128|optimized_bls12_381|optimized_bn128|bls)\b'''
+languages = ["python"]
+algorithm = "{alg}"
+operation = "verify"
+api = "py_ecc"
+confidence = "high"
+
+[[rule]]
+id = "web3.go-ethereum-crypto"
+pattern = '''\bcrypto\.(?:Sign|Ecrecover|SigToPub|VerifySignature|GenerateKey|ToECDSA)\s*\('''
+languages = ["go"]
+requires = '''github\.com/ethereum/go-ethereum/crypto'''
+algorithm = "ecdsa"
+param = "secp256k1"
+operation = "sign"
+api = "go-ethereum/crypto"
+confidence = "high"
+title.en = "go-ethereum secp256k1 ECDSA"
+title.tr = "go-ethereum secp256k1 ECDSA"
+
+[[rule]]
+id = "web3.rust-curves"
+pattern = '''\b(?P<alg>k256|bls12_381|blst|ark_bn254|ark_bls12_381|secp256k1)::'''
+languages = ["rust"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Rust curve crates"
+confidence = "high"
+
+# --- Crypto agility: hard-coded pins and fixed-size signature / key buffers -------------------
+[[rule]]
+id = "agility.spki-pin"
+pattern = '''(?:["']sha256/|\bpin-sha256\s*=\s*["']|<pin\s+digest\s*=\s*["']SHA-256["']\s*>\s*)(?P<pin>[A-Za-z0-9+/]{43}=)'''
+algorithm = "crypto-agility"
+operation = "configuration"
+category = "code"
+status = "weak"
+confidence = "high"
+case_sensitive = true
+tags = ["crypto-agility"]
+title.en = "Hard-coded public-key pin (sha256/{pin})"
+title.tr = "Koda gömülü açık anahtar pin'i (sha256/{pin})"
+note.en = "A pin on today's RSA/ECDSA key breaks every client when the server moves to an ML-DSA or composite certificate. Ship a backup pin for the new chain, prefer pinning a CA set, and make pins updatable without a release."
+note.tr = "Bugünün RSA/ECDSA anahtarına konan pin, sunucu ML-DSA veya kompozit sertifikaya geçtiğinde tüm istemcileri bozar. Yeni zincir için yedek pin ekleyin, bir CA kümesine pin'lemeyi tercih edin ve pin'leri yeni sürüm gerektirmeden güncellenebilir yapın."
+
+[[rule]]
+id = "agility.certificate-pinner"
+pattern = '''(?P<api>\b(?:CertificatePinner\.Builder|PinnedCertificates?|NSPinnedDomains|NSPinnedLeafIdentities|NSPinnedCAIdentities|kTSKPublicKeyHashes|TrustKit|ServerCertificatePinning)|<pin-set)\b'''
+algorithm = "crypto-agility"
+operation = "configuration"
+category = "code"
+status = "weak"
+confidence = "medium"
+case_sensitive = true
+tags = ["crypto-agility"]
+title.en = "Certificate pinning ({api}) — plan pins for the post-quantum certificate chain"
+title.tr = "Sertifika pin'leme ({api}) — post-kuantum sertifika zinciri için pin'leri planlayın"
+
+[[rule]]
+id = "agility.fixed-signature-buffer"
+pattern = '''\b(?P<name>(?:sig|signature|pubkey|pub_key|publicKey|public_key|pk|sigBytes|signatureBytes)\w*)\s*(?:\[\s*(?P<len>32|33|64|65|71|72|96|128|256|384|512)\s*\]|:\s*\[u8;\s*(?P<len2>32|33|64|65|71|72|96|128|256|384|512)\s*\]|=\s*new\s+byte\s*\[\s*(?P<len3>32|33|64|65|71|72|96|128|256|384|512)\s*\]|\s+\[(?P<len4>32|33|64|65|71|72|96|128|256|384|512)\]byte\b)'''
+languages = ["c", "cpp", "objc", "rust", "java", "kotlin", "csharp", "go", "swift", "dart"]
+algorithm = "crypto-agility"
+operation = "configuration"
+category = "code"
+status = "weak"
+confidence = "low"
+case_sensitive = true
+tags = ["crypto-agility"]
+title.en = "Fixed-size signature/key buffer ({name}) — too small for ML-DSA/ML-KEM"
+title.tr = "Sabit boyutlu imza/anahtar arabelleği ({name}) — ML-DSA/ML-KEM için çok küçük"
+note.en = "ML-DSA-65 signatures are 3,309 bytes and public keys 1,952 bytes; ML-KEM-768 public keys are 1,184 bytes. Size buffers from the algorithm (or use growable buffers) so a new algorithm does not need a code change."
+note.tr = "ML-DSA-65 imzaları 3.309 bayt, açık anahtarları 1.952 bayttır; ML-KEM-768 açık anahtarları 1.184 bayttır. Yeni bir algoritmanın kod değişikliği gerektirmemesi için arabellek boyutlarını algoritmadan türetin (veya büyüyebilen arabellekler kullanın)."

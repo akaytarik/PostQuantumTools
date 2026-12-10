@@ -22,10 +22,12 @@ pub enum Language {
     Swift,
     Dart,
     Elixir,
+    Solidity,
     Shell,
     PowerShell,
     Dockerfile,
     Terraform,
+    Bicep,
     Yaml,
     Json,
     Toml,
@@ -56,10 +58,12 @@ impl Language {
             Language::Swift => "swift",
             Language::Dart => "dart",
             Language::Elixir => "elixir",
+            Language::Solidity => "solidity",
             Language::Shell => "shell",
             Language::PowerShell => "powershell",
             Language::Dockerfile => "dockerfile",
             Language::Terraform => "terraform",
+            Language::Bicep => "bicep",
             Language::Yaml => "yaml",
             Language::Json => "json",
             Language::Toml => "toml",
@@ -82,6 +86,7 @@ impl Language {
                 | Language::PowerShell
                 | Language::Dockerfile
                 | Language::Terraform
+                | Language::Bicep
                 | Language::Yaml
                 | Language::Json
                 | Language::Toml
@@ -96,7 +101,11 @@ impl Language {
     pub fn is_infra(self) -> bool {
         matches!(
             self,
-            Language::Terraform | Language::Yaml | Language::Json | Language::Dockerfile
+            Language::Terraform
+                | Language::Bicep
+                | Language::Yaml
+                | Language::Json
+                | Language::Dockerfile
         )
     }
 }
@@ -120,10 +129,12 @@ pub const ALL: &[Language] = &[
     Language::Swift,
     Language::Dart,
     Language::Elixir,
+    Language::Solidity,
     Language::Shell,
     Language::PowerShell,
     Language::Dockerfile,
     Language::Terraform,
+    Language::Bicep,
     Language::Yaml,
     Language::Json,
     Language::Toml,
@@ -178,9 +189,11 @@ pub fn detect(path: &Path) -> Option<Language> {
         "swift" => Language::Swift,
         "dart" => Language::Dart,
         "ex" | "exs" => Language::Elixir,
+        "sol" => Language::Solidity,
         "sh" | "bash" | "zsh" | "ksh" | "mk" => Language::Shell,
         "ps1" | "psm1" => Language::PowerShell,
         "tf" | "hcl" | "tfvars" => Language::Terraform,
+        "bicep" | "bicepparam" => Language::Bicep,
         "yml" | "yaml" => Language::Yaml,
         "json" => Language::Json,
         "toml" => Language::Toml,

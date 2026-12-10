@@ -1,0 +1,13 @@
+# Helm values for cilium/cilium
+kubeProxyReplacement: true
+encryption:
+  enabled: true
+  nodeEncryption: true
+  type: wireguard
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cilium-config
+data:
+  enable-wireguard: "true"

@@ -1,0 +1,21 @@
+- hosts: web
+  tasks:
+    - name: Server key
+      community.crypto.openssl_privatekey:
+        path: /etc/ssl/private/web.key
+        type: RSA
+        size: 2048
+    - name: Default key (RSA-4096)
+      community.crypto.openssl_privatekey:
+        path: /etc/ssl/private/default.key
+    - name: Deploy key
+      community.crypto.openssh_keypair:
+        path: /home/deploy/.ssh/id_rsa
+        type: rsa
+        size: 3072
+    - name: Self-signed certificate
+      community.crypto.x509_certificate:
+        path: /etc/ssl/certs/web.crt
+        privatekey_path: /etc/ssl/private/web.key
+        provider: selfsigned
+        selfsigned_digest: sha1

@@ -1,0 +1,6 @@
+name: etcd-0
+data-dir: /var/lib/etcd
+client-transport-security:
+  cert-file: /etc/etcd/server.crt
+  key-file: /etc/etcd/server.key
+tls-min-version: 'TLS1.0'

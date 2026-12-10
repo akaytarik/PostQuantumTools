@@ -116,7 +116,7 @@ const RESERVED: &[&str] = &["alg", "param", "bits", "curve", "hash"];
 
 fn default_category(lang: Language) -> Category {
     match lang {
-        Language::Terraform | Language::Dockerfile => Category::Infrastructure,
+        Language::Terraform | Language::Bicep | Language::Dockerfile => Category::Infrastructure,
         l if l.is_code() => Category::Code,
         _ => Category::Config,
     }

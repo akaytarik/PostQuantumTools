@@ -92,7 +92,7 @@ status = "vulnerable"
 aliases = [
   "ec", "ecc", "ecpublickey", "elliptic", "ec-hsm", "kty-ec", "ellipticcurve",
   "openssl_keytype_ec", "evp_pkey_ec", "ckk_ec", "ksecattrkeytypeec", "ksecattrkeytypeecsecprimerandom",
-  "secp256r1@P-256", "secp384r1@P-384", "secp521r1@P-521", "prime256v1@P-256", "secp256k1@secp256k1",
+  "secp256r1@P-256", "secp384r1@P-384", "secp521r1@P-521", "prime256v1@P-256", "secp256k1@secp256k1", "k256@secp256k1",
   "nistp256@P-256", "nistp384@P-384", "nistp521@P-521", "p-256@P-256", "p-384@P-384", "p-521@P-521",
   "brainpoolp256r1@brainpoolP256r1", "brainpoolp384r1@brainpoolP384r1", "brainpoolp512r1@brainpoolP512r1",
   "ec_prime256v1@P-256", "ec_secp384r1@P-384", "ec_secp521r1@P-521",
@@ -249,6 +249,48 @@ remediation.tr = "Tabi olduğunuz mevzuatta kabul gören post-kuantum bir altern
 # ---------------------------------------------------------------------------
 # NIST post-quantum standards
 # ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "gost"
+name = "GOST R 34.10-2012"
+family = "GOST"
+primitives = ["signature", "key-agree"]
+status = "vulnerable"
+aliases = ["gost", "gost2012", "gost2001", "gostr3410", "gostr3410-2012", "gostr34102012", "gost3410", "gost2012_256@256", "gost2012_512@512", "gost3410-2012-256@256", "gost3410-2012-512@512", "gostr3410-2012-256@256", "gostr3410-2012-512@512", "vko", "vko_gostr3410_2012", "id-tc26-gost3410-12-256@256", "id-tc26-gost3410-12-512@512"]
+replacement.en = "ML-DSA-65 / ML-KEM-768 (or the national post-quantum successor where GOST is mandated)"
+replacement.tr = "ML-DSA-65 / ML-KEM-768 (GOST zorunluysa ulusal post-kuantum halefi)"
+summary.en = "GOST R 34.10-2012 signatures and VKO key agreement are elliptic-curve schemes and fall to Shor's algorithm like ECDSA/ECDH."
+summary.tr = "GOST R 34.10-2012 imzaları ve VKO anahtar anlaşması eliptik eğri şemalarıdır; ECDSA/ECDH gibi Shor algoritmasıyla kırılır."
+remediation.en = "Inventory GOST usage separately (often mandated by regulation) and plan the move to a post-quantum signature/KEM accepted by the same regulator."
+remediation.tr = "GOST kullanımını ayrıca envanterleyin (çoğu zaman mevzuat gereğidir) ve aynı düzenleyicinin kabul ettiği bir post-kuantum imza/KEM'e geçişi planlayın."
+
+[[algorithm]]
+id = "bls12-381"
+name = "BLS12-381"
+family = "Pairing"
+primitives = ["signature"]
+status = "vulnerable"
+aliases = ["bls12-381", "bls12381", "bls12_381", "bls", "blssignature", "blst", "bls12381g1", "bls12381g2", "bls_sig", "bls12_381_g1", "bls12_381_g2", "optimized_bls12_381", "ark_bls12_381", "blsct"]
+replacement.en = "ML-DSA / SLH-DSA (no drop-in aggregate-signature replacement yet)"
+replacement.tr = "ML-DSA / SLH-DSA (henüz doğrudan bir toplu imza alternatifi yok)"
+summary.en = "BLS12-381 is a pairing-friendly elliptic curve used for BLS aggregate signatures (Ethereum consensus, Zcash, Filecoin, drand). Pairings rely on discrete logarithms and are broken by Shor's algorithm."
+summary.tr = "BLS12-381, BLS toplu imzaları için kullanılan eşleme dostu bir eliptik eğridir (Ethereum mutabakatı, Zcash, Filecoin, drand). Eşlemeler ayrık logaritmaya dayanır ve Shor algoritmasıyla kırılır."
+remediation.en = "Track the protocol's post-quantum roadmap; isolate signature verification behind an interface so a hash-based or lattice scheme can be added."
+remediation.tr = "Protokolün post-kuantum yol haritasını takip edin; imza doğrulamayı bir arayüzün arkasına alarak hash tabanlı veya kafes tabanlı bir şemanın eklenebilmesini sağlayın."
+
+[[algorithm]]
+id = "bn254"
+name = "BN254 (alt_bn128)"
+family = "Pairing"
+primitives = ["signature", "other"]
+status = "vulnerable"
+aliases = ["bn254", "bn256", "alt_bn128", "altbn128", "bn128", "bn254g1", "bn254g2", "ecpairing", "ecpairingbn254", "optimized_bn128", "ark_bn254", "bn254_g1"]
+replacement.en = "Post-quantum proof systems (e.g. hash-based STARKs) / ML-DSA"
+replacement.tr = "Post-kuantum ispat sistemleri (ör. hash tabanlı STARK'lar) / ML-DSA"
+summary.en = "BN254 (alt_bn128) is the pairing curve behind Ethereum's precompiles 0x06–0x08 and most Groth16/PLONK zk-SNARKs. Its classical security is already below 128 bits and Shor's algorithm breaks it."
+summary.tr = "BN254 (alt_bn128), Ethereum'un 0x06–0x08 ön derlemelerinin ve çoğu Groth16/PLONK zk-SNARK'ının arkasındaki eşleme eğrisidir. Klasik güvenliği zaten 128 bitin altındadır ve Shor algoritması onu kırar."
+remediation.en = "Plan the move to hash-based proof systems (STARKs) or post-quantum verification; avoid new long-lived commitments that depend on BN254."
+remediation.tr = "Hash tabanlı ispat sistemlerine (STARK) veya post-kuantum doğrulamaya geçişi planlayın; BN254'e bağlı yeni uzun ömürlü taahhütlerden kaçının."
 
 [[algorithm]]
 id = "ml-kem"
@@ -547,6 +589,34 @@ remediation.en = "Hybrid post-quantum key exchange — keep; prefer mlkem768x255
 remediation.tr = "Hibrit post-kuantum anahtar değişimi — koruyun; mümkünse mlkem768x25519-sha256 tercih edin."
 
 [[algorithm]]
+id = "hpke"
+name = "HPKE (DHKEM)"
+family = "HPKE"
+primitives = ["kem", "pke"]
+status = "vulnerable"
+aliases = ["hpke", "dhkem", "dhkem-x25519", "dhkem_x25519_hkdf_sha256", "dhkem-p256", "dhkem_p256_hkdf_sha256", "dhkem_p384_hkdf_sha384", "dhkem_x448_hkdf_sha512", "hpke-base", "hpkesuite"]
+replacement.en = "HPKE with ML-KEM-768 or X-Wing (draft-ietf-hpke-pq)"
+replacement.tr = "ML-KEM-768 veya X-Wing ile HPKE (draft-ietf-hpke-pq)"
+summary.en = "HPKE (RFC 9180, used by MLS, ECH, OHTTP) is as strong as its KEM: the classical DHKEMs (X25519, P-256, P-384, X448) are broken by Shor's algorithm and recorded ciphertexts are exposed to harvest-now-decrypt-later."
+summary.tr = "HPKE (RFC 9180; MLS, ECH, OHTTP tarafından kullanılır) KEM'i kadar güçlüdür: klasik DHKEM'ler (X25519, P-256, P-384, X448) Shor algoritmasıyla kırılır ve kaydedilmiş şifreli metinler şimdi topla-sonra çöz riskine açıktır."
+remediation.en = "Switch the HPKE KEM to ML-KEM-768 or the X-Wing hybrid once your library supports draft-ietf-hpke-pq; keep the AEAD and KDF."
+remediation.tr = "Kütüphaneniz draft-ietf-hpke-pq'yu desteklediğinde HPKE KEM'ini ML-KEM-768'e veya X-Wing hibritine çevirin; AEAD ve KDF'yi koruyun."
+
+[[algorithm]]
+id = "crypto-agility"
+name = "Hard-coded crypto"
+family = "Crypto agility"
+primitives = ["other"]
+status = "weak"
+aliases = ["crypto-agility", "certificate-pinning", "public-key-pinning", "spki-pin"]
+replacement.en = "Pin a CA/intermediate set with backup pins, delivered by remote configuration; size buffers for ML-DSA/ML-KEM"
+replacement.tr = "Yedek pin'lerle bir CA/ara sertifika kümesine pin'leyin ve uzaktan yapılandırmayla dağıtın; arabellekleri ML-DSA/ML-KEM boyutuna göre ayarlayın"
+summary.en = "Hard-coded certificate or public-key pins and fixed-size signature/key buffers tie the software to today's RSA/ECDSA keys. Moving to ML-DSA certificates (1.3–2.6 KB public keys, 2.4–4.6 KB signatures) then needs an app release instead of a configuration change."
+summary.tr = "Koda gömülü sertifika/açık anahtar pin'leri ve sabit boyutlu imza/anahtar arabellekleri yazılımı bugünün RSA/ECDSA anahtarlarına bağlar. ML-DSA sertifikalarına (1,3–2,6 KB açık anahtar, 2,4–4,6 KB imza) geçiş bu durumda yapılandırma değişikliği yerine yeni bir uygulama sürümü gerektirir."
+remediation.en = "Make the pin set remotely updatable and include a backup pin for the post-quantum (or composite) certificate chain; derive buffer sizes from the algorithm instead of constants such as 64 or 256."
+remediation.tr = "Pin kümesini uzaktan güncellenebilir yapın ve post-kuantum (veya kompozit) sertifika zinciri için yedek pin ekleyin; arabellek boyutlarını 64 veya 256 gibi sabitler yerine algoritmadan türetin."
+
+[[algorithm]]
 id = "x-wing"
 name = "X-Wing"
 family = "Hybrid KEM"
@@ -622,6 +692,19 @@ summary.en = "ChaCha20-Poly1305 uses 256-bit keys and remains secure against qua
 summary.tr = "ChaCha20-Poly1305 256 bit anahtar kullanır ve kuantum saldırganlarına karşı güvenli kalır."
 remediation.en = "No quantum migration needed."
 remediation.tr = "Kuantum geçişi gerekmez."
+
+[[algorithm]]
+id = "kuznyechik"
+name = "Kuznyechik / Magma (GOST)"
+family = "GOST"
+primitives = ["block-cipher"]
+status = "safe"
+aliases = ["kuznyechik", "grasshopper", "gost28147", "gost28147-89", "magma", "gost3412-2015", "kuznyechik-mgm", "kuznyechik-ctr-acpkm"]
+replacement = ""
+summary.en = "Kuznyechik (GOST R 34.12-2015, 256-bit key) is not threatened by Grover; Magma / GOST 28147-89 has a 64-bit block and should be retired for bulk data."
+summary.tr = "Kuznyechik (GOST R 34.12-2015, 256 bit anahtar) Grover tehdidi altında değildir; Magma / GOST 28147-89 64 bitlik bloğa sahiptir ve büyük veri için emekliye ayrılmalıdır."
+remediation.en = "No quantum migration needed for Kuznyechik; replace Magma for high-volume encryption."
+remediation.tr = "Kuznyechik için kuantum geçişi gerekmez; yüksek hacimli şifrelemede Magma'yı değiştirin."
 
 [[algorithm]]
 id = "3des"
@@ -789,7 +872,7 @@ name = "MD2"
 family = "MD"
 primitives = ["hash"]
 status = "broken"
-aliases = ["md2"]
+aliases = ["md2", "md2withrsa", "md2withrsaencryption"]
 replacement = "SHA-256"
 summary.en = "MD2 is broken (preimage and collision attacks) and was withdrawn decades ago; it still appears in old certificates and HSM code."
 summary.tr = "MD2 kırılmıştır (ön görüntü ve çakışma saldırıları) ve onlarca yıl önce kullanımdan kalkmıştır; eski sertifikalarda ve HSM kodunda hâlâ görülür."
@@ -842,16 +925,98 @@ remediation.tr = "Kuantum geçişi gerekmez."
 
 [[algorithm]]
 id = "blake2"
-name = "BLAKE2/3"
+name = "BLAKE2"
 family = "BLAKE"
 primitives = ["hash"]
 status = "safe"
-aliases = ["blake2", "blake2b", "blake2s", "blake3", "blake2b-512", "blake2s-256", "crypto_generichash"]
+aliases = ["blake2", "blake2b", "blake2s", "blake2b-512", "blake2s-256", "crypto_generichash"]
 replacement = ""
-summary.en = "BLAKE2/BLAKE3 remain secure against quantum attackers."
-summary.tr = "BLAKE2/BLAKE3 kuantum saldırganlarına karşı güvenli kalır."
+summary.en = "BLAKE2 remains secure against quantum attackers."
+summary.tr = "BLAKE2 kuantum saldırganlarına karşı güvenli kalır."
 remediation.en = "No quantum migration needed (not FIPS-approved)."
 remediation.tr = "Kuantum geçişi gerekmez (FIPS onaylı değildir)."
+
+[[algorithm]]
+id = "blake3"
+name = "BLAKE3"
+family = "BLAKE"
+primitives = ["hash", "kdf", "mac"]
+status = "safe"
+aliases = ["blake3", "blake3hasher", "blake3_hash", "blake3-256@256"]
+replacement = ""
+summary.en = "BLAKE3 (256-bit output, keyed mode and KDF) remains secure against quantum attackers: Grover only halves preimage security."
+summary.tr = "BLAKE3 (256 bit çıktı, anahtarlı mod ve KDF) kuantum saldırganlarına karşı güvenli kalır: Grover yalnızca ön görüntü güvenliğini yarıya indirir."
+remediation.en = "No quantum migration needed (not FIPS-approved; use SHA-2/SHA-3 where FIPS 140 is required)."
+remediation.tr = "Kuantum geçişi gerekmez (FIPS onaylı değildir; FIPS 140 gereken yerde SHA-2/SHA-3 kullanın)."
+
+[[algorithm]]
+id = "streebog"
+name = "Streebog (GOST R 34.11-2012)"
+family = "GOST"
+primitives = ["hash"]
+status = "safe"
+aliases = ["streebog", "streebog256@256", "streebog512@512", "gostr3411-2012-256@256", "gostr3411-2012-512@512", "gost34112012256@256", "gost34112012512@512", "md_gost12_256@256", "md_gost12_512@512"]
+replacement = ""
+summary.en = "Streebog is the Russian national hash function (GOST R 34.11-2012); with 256/512-bit output it is not threatened by Grover."
+summary.tr = "Streebog, Rusya'nın ulusal özet fonksiyonudur (GOST R 34.11-2012); 256/512 bit çıktısıyla Grover tehdidi altında değildir."
+remediation.en = "No quantum migration needed; outside the GOST ecosystem prefer SHA-2/SHA-3."
+remediation.tr = "Kuantum geçişi gerekmez; GOST ekosistemi dışında SHA-2/SHA-3 tercih edin."
+
+# ---------------------------------------------------------------------------
+# Password hashing and key derivation
+# ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "pbkdf2"
+name = "PBKDF2"
+family = "KDF"
+primitives = ["kdf"]
+status = "safe"
+aliases = ["pbkdf2", "pbkdf2hmac", "pbkdf2_hmac", "pbkdf2withhmacsha256", "pbkdf2withhmacsha512", "pbkdf2withhmacsha1", "rfc2898derivebytes", "pbkdf2_sha256", "pbkdf2-sha256", "pkcs5_pbkdf2_hmac", "ccrypto_pbkdf2", "cckeyderivationpbkdf"]
+replacement = ""
+summary.en = "PBKDF2 (RFC 8018, SP 800-132) is a symmetric construction; Grover gives at most a quadratic speed-up against the password search, so it stays usable with a strong PRF (HMAC-SHA-256/512) and a high iteration count."
+summary.tr = "PBKDF2 (RFC 8018, SP 800-132) simetrik bir yapıdır; Grover parola aramasında en fazla karesel hızlanma sağlar, bu yüzden güçlü bir PRF (HMAC-SHA-256/512) ve yüksek iterasyon sayısıyla kullanılabilir kalır."
+remediation.en = "No quantum migration needed. Use HMAC-SHA-256 or SHA-512 (not SHA-1) and at least 600,000 iterations (OWASP 2023) — or move password storage to Argon2id."
+remediation.tr = "Kuantum geçişi gerekmez. HMAC-SHA-256 veya SHA-512 (SHA-1 değil) ve en az 600.000 iterasyon kullanın (OWASP 2023) — ya da parola saklamayı Argon2id'ye taşıyın."
+
+[[algorithm]]
+id = "argon2"
+name = "Argon2"
+family = "KDF"
+primitives = ["kdf"]
+status = "safe"
+aliases = ["argon2", "argon2id", "argon2i", "argon2d", "argon2passwordhasher", "passwordhasher", "argon2_hash", "password_argon2id", "password_argon2i", "crypto_pwhash"]
+replacement = ""
+summary.en = "Argon2 (RFC 9106) is a memory-hard password hash; quantum computers do not meaningfully weaken it."
+summary.tr = "Argon2 (RFC 9106) bellek-yoğun bir parola özet fonksiyonudur; kuantum bilgisayarlar onu anlamlı ölçüde zayıflatmaz."
+remediation.en = "No quantum migration needed; prefer Argon2id with RFC 9106 parameters."
+remediation.tr = "Kuantum geçişi gerekmez; RFC 9106 parametreleriyle Argon2id tercih edin."
+
+[[algorithm]]
+id = "scrypt"
+name = "scrypt"
+family = "KDF"
+primitives = ["kdf"]
+status = "safe"
+aliases = ["scrypt", "scryptkdf", "hashlib.scrypt", "crypto_pwhash_scryptsalsa208sha256"]
+replacement = ""
+summary.en = "scrypt (RFC 7914) is a memory-hard KDF; quantum computers do not meaningfully weaken it."
+summary.tr = "scrypt (RFC 7914) bellek-yoğun bir KDF'dir; kuantum bilgisayarlar onu anlamlı ölçüde zayıflatmaz."
+remediation.en = "No quantum migration needed; use N ≥ 2^17, r = 8, p = 1 or move to Argon2id."
+remediation.tr = "Kuantum geçişi gerekmez; N ≥ 2^17, r = 8, p = 1 kullanın ya da Argon2id'ye geçin."
+
+[[algorithm]]
+id = "bcrypt"
+name = "bcrypt"
+family = "KDF"
+primitives = ["kdf"]
+status = "safe"
+aliases = ["bcrypt", "bcryptpasswordencoder", "password_bcrypt", "bcrypt_sha256", "blowfish_crypt"]
+replacement = ""
+summary.en = "bcrypt is a symmetric password hash based on Blowfish; quantum computers do not meaningfully weaken it, but it truncates passwords at 72 bytes."
+summary.tr = "bcrypt, Blowfish tabanlı simetrik bir parola özet fonksiyonudur; kuantum bilgisayarlar onu anlamlı ölçüde zayıflatmaz ancak parolaları 72 baytta keser."
+remediation.en = "No quantum migration needed; use cost ≥ 12, or Argon2id for new systems."
+remediation.tr = "Kuantum geçişi gerekmez; maliyet ≥ 12 kullanın ya da yeni sistemlerde Argon2id tercih edin."
 
 [[algorithm]]
 id = "ripemd160"
@@ -882,6 +1047,20 @@ remediation.tr = "Hash fonksiyonunun kendisi için kuantum geçişi gerekmez."
 # ---------------------------------------------------------------------------
 # Protocols
 # ---------------------------------------------------------------------------
+
+[[algorithm]]
+id = "plaintext"
+name = "No encryption (plaintext)"
+family = "None"
+primitives = ["protocol"]
+status = "broken"
+aliases = ["plaintext", "cleartext", "tls_plaintext", "no-tls", "notls"]
+replacement.en = "TLS 1.3 (with X25519MLKEM768 where supported) or mutual TLS"
+replacement.tr = "TLS 1.3 (desteklenen yerde X25519MLKEM768 ile) veya karşılıklı TLS"
+summary.en = "Traffic is accepted or sent without encryption, so it can be read and changed today, without any quantum computer."
+summary.tr = "Trafik şifrelenmeden kabul ediliyor veya gönderiliyor; herhangi bir kuantum bilgisayara gerek kalmadan bugün okunabilir ve değiştirilebilir."
+remediation.en = "Require TLS (or mTLS inside a service mesh) for every listener and client; only then does a post-quantum key exchange become possible."
+remediation.tr = "Her dinleyici ve istemci için TLS (servis ağı içinde mTLS) zorunlu kılın; post-kuantum anahtar değişimi ancak bundan sonra mümkün olur."
 
 [[algorithm]]
 id = "ssl"

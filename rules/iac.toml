@@ -1,4 +1,5 @@
-# Infrastructure as Code: Terraform/OpenTofu (AWS, GCP, Azure, tls provider), CloudFormation, Kubernetes, cert-manager, Helm values
+# Infrastructure as Code: Terraform/OpenTofu (AWS, GCP, Azure, tls provider), CloudFormation, Bicep, Kubernetes,
+# cert-manager, Helm values, Istio, Envoy Gateway, Cilium, Docker Compose, Ansible
 languages = ["terraform"]
 
 # --- hashicorp/tls provider ---------------------------------------------------------
@@ -184,3 +185,419 @@ status = "vulnerable"
 confidence = "high"
 title.en = "Load balancer TLS policy {policy} has no hybrid post-quantum key exchange"
 title.tr = "Yük dengeleyici TLS politikası {policy} hibrit post-kuantum anahtar değişimi içermiyor"
+
+# --- Service mesh and gateways: Istio, Envoy Gateway, Cilium (Kubernetes YAML) ----------------
+[[rule]]
+id = "k8s.istio.min-protocol"
+pattern = '''\bminProtocolVersion:\s*["']?(?P<alg>TLSV1_0|TLSV1_1)\b'''
+languages = ["yaml"]
+requires = '''istio\.io|\bkind:\s*(?:Gateway|MeshConfig)\b|\bmeshConfig:'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "Istio"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "k8s.istio.max-protocol"
+pattern = '''\bmaxProtocolVersion:\s*["']?(?P<ver>TLSV1_2|TLSV1_1|TLSV1_0)\b'''
+languages = ["yaml"]
+requires = '''istio\.io'''
+algorithm = "tls"
+param = "1.2"
+operation = "configuration"
+api = "Istio"
+category = "infrastructure"
+status = "vulnerable"
+case_sensitive = true
+confidence = "high"
+title.en = "Istio Gateway capped at {ver} — hybrid post-quantum key exchange impossible"
+title.tr = "Istio Gateway {ver} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "k8s.istio.cipher-suites-static-rsa"
+pattern = '''\bcipherSuites:\s*(?:\[(?:[^\]\n]*?[,\s"'])?|(?:\n\s*-\s*["']?[\w-]+["']?)*\n\s*-\s*["']?)(?P<suite>AES(?:128|256)(?:-GCM)?-SHA(?:256|384)?)(?:["'\s,\]]|$)'''
+languages = ["yaml"]
+requires = '''istio\.io|\bmeshConfig:'''
+algorithm = "rsa"
+operation = "key-agreement"
+primitive = "pke"
+api = "Istio"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+title.en = "Istio allows a static RSA key exchange cipher suite ({suite}) — harvest-now-decrypt-later exposed"
+title.tr = "Istio statik RSA anahtar değişimli şifre takımına izin veriyor ({suite}) — şimdi topla-sonra çöz riskine açık"
+
+[[rule]]
+id = "k8s.mesh.ecdh-curves"
+pattern = '''\becdhCurves:\s*(?P<list>\[[^\]]*\]|(?:\n\s*-\s*["']?[\w-]+["']?)+)'''
+languages = ["yaml"]
+requires = '''istio\.io|gateway\.envoyproxy\.io|\bmeshConfig:'''
+algorithm = "ecdh"
+operation = "configuration"
+api = "Istio / Envoy Gateway"
+category = "infrastructure"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "Mesh/gateway ecdhCurves has no hybrid post-quantum group"
+title.tr = "Servis ağı/geçit ecdhCurves hibrit post-kuantum grup içermiyor"
+note.en = "Envoy (and therefore Istio and Envoy Gateway) built on BoringSSL supports X25519MLKEM768; list it first, e.g. [X25519MLKEM768, X25519, P-256]."
+note.tr = "BoringSSL üzerine kurulu Envoy (dolayısıyla Istio ve Envoy Gateway) X25519MLKEM768'i destekler; listenin başına koyun, ör. [X25519MLKEM768, X25519, P-256]."
+
+[[rule]]
+id = "k8s.istio.destination-rule-disable"
+pattern = '''\btls:\s*\n\s+mode:\s*["']?(?P<mode>DISABLE)\b'''
+languages = ["yaml"]
+requires = '''\bkind:\s*DestinationRule\b'''
+algorithm = "plaintext"
+operation = "configuration"
+api = "Istio DestinationRule"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+title.en = "Istio DestinationRule disables TLS to the upstream (tls.mode: DISABLE)"
+title.tr = "Istio DestinationRule üst akışa TLS'i kapatıyor (tls.mode: DISABLE)"
+
+[[rule]]
+id = "k8s.istio.peer-authentication"
+pattern = '''\bmtls:\s*\n\s+mode:\s*["']?(?P<mode>DISABLE|PERMISSIVE)\b'''
+languages = ["yaml"]
+requires = '''\bkind:\s*PeerAuthentication\b'''
+algorithm = "plaintext"
+operation = "configuration"
+api = "Istio PeerAuthentication"
+category = "infrastructure"
+status = "weak"
+case_sensitive = true
+confidence = "high"
+title.en = "Istio PeerAuthentication accepts plaintext traffic (mtls.mode: {mode})"
+title.tr = "Istio PeerAuthentication şifresiz trafiği kabul ediyor (mtls.mode: {mode})"
+note.en = "PERMISSIVE is a migration setting; switch to STRICT so every workload connection uses mutual TLS (and, with a post-quantum enabled proxy, a hybrid key exchange)."
+note.tr = "PERMISSIVE bir geçiş ayarıdır; her iş yükü bağlantısının karşılıklı TLS (ve post-kuantum destekli bir proxy ile hibrit anahtar değişimi) kullanması için STRICT'e geçin."
+
+[[rule]]
+id = "k8s.envoy-gateway.min-version"
+pattern = '''\bminVersion:\s*["'](?P<param>1\.0|1\.1)["']'''
+languages = ["yaml"]
+requires = '''gateway\.envoyproxy\.io'''
+algorithm = "tls"
+operation = "configuration"
+api = "Envoy Gateway"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "k8s.envoy-gateway.max-version"
+pattern = '''\bmaxVersion:\s*["'](?P<ver>1\.2|1\.1|1\.0)["']'''
+languages = ["yaml"]
+requires = '''gateway\.envoyproxy\.io'''
+algorithm = "tls"
+param = "1.2"
+operation = "configuration"
+api = "Envoy Gateway"
+category = "infrastructure"
+status = "vulnerable"
+confidence = "high"
+title.en = "Envoy Gateway capped at TLS {ver} — hybrid post-quantum key exchange impossible"
+title.tr = "Envoy Gateway TLS {ver} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "k8s.cilium.wireguard"
+pattern = '''\bencryption:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+type:\s*["']?(?P<kind>wireguard)\b'''
+languages = ["yaml"]
+algorithm = "x25519"
+operation = "key-agreement"
+api = "Cilium transparent encryption"
+category = "infrastructure"
+status = "vulnerable"
+confidence = "high"
+title.en = "Cilium WireGuard encryption uses X25519 key agreement without a pre-shared key"
+title.tr = "Cilium WireGuard şifrelemesi ön paylaşımlı anahtar olmadan X25519 anahtar anlaşması kullanıyor"
+note.en = "Node-to-node traffic recorded today can be decrypted once X25519 falls. Plan for a post-quantum capable mode (e.g. IPsec with ML-KEM once offered, or a PSK layer) and keep the recording window short by rotating keys."
+note.tr = "Bugün kaydedilen düğümler arası trafik X25519 kırıldığında çözülebilir. Post-kuantum destekli bir moda (ör. sunulduğunda ML-KEM'li IPsec veya bir PSK katmanı) geçişi planlayın ve anahtarları döndürerek kayıt penceresini kısa tutun."
+
+[[rule]]
+id = "k8s.cilium.wireguard-flag"
+pattern = '''(?:--enable-wireguard(?:=true)?\b|\benable-wireguard:\s*["']?true\b)'''
+languages = ["yaml", "shell"]
+algorithm = "x25519"
+operation = "key-agreement"
+api = "Cilium transparent encryption"
+category = "infrastructure"
+status = "vulnerable"
+confidence = "medium"
+title.en = "Cilium WireGuard encryption uses X25519 key agreement without a pre-shared key"
+title.tr = "Cilium WireGuard şifrelemesi ön paylaşımlı anahtar olmadan X25519 anahtar anlaşması kullanıyor"
+
+# --- AWS: API Gateway, RDS, MSK, CloudFront ------------------------------------------------
+[[rule]]
+id = "tf.aws.apigw-security-policy"
+pattern = '''\bsecurity_policy\s*=\s*"(?P<alg>TLS_1_0)"'''
+requires = '''aws_api_gateway_domain_name|aws_apigatewayv2_domain_name'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "AWS API Gateway"
+category = "infrastructure"
+confidence = "high"
+note.en = "Use SecurityPolicy_TLS13_1_3_2025_09 (regional) or a TLS 1.2+ policy; API Gateway's TLS 1.3 policies are the path to hybrid post-quantum key exchange."
+note.tr = "SecurityPolicy_TLS13_1_3_2025_09 (bölgesel) veya TLS 1.2+ bir politika kullanın; API Gateway'in TLS 1.3 politikaları hibrit post-kuantum anahtar değişiminin yoludur."
+
+[[rule]]
+id = "cfn.apigw-security-policy"
+pattern = '''\bSecurityPolicy["']?\s*:\s*["']?(?P<alg>TLS_1_0)\b'''
+languages = ["yaml", "json"]
+requires = '''AWS::ApiGateway(?:V2)?::DomainName'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "AWS API Gateway"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "tf.aws.rds-ca-rsa"
+pattern = '''\b(?:ca_cert_identifier|CACertificateIdentifier)["']?\s*[=:]\s*["']?(?P<ca>rds-ca-(?:2019|rsa(?P<bits>2048|4096)-g1))\b'''
+languages = ["terraform", "yaml", "json"]
+algorithm = "rsa"
+operation = "certificate"
+api = "AWS RDS"
+category = "infrastructure"
+confidence = "high"
+title.en = "RDS server certificate chain is RSA ({ca})"
+title.tr = "RDS sunucu sertifika zinciri RSA ({ca})"
+note.en = "rds-ca-2019 expired in 2024; rds-ca-rsa2048-g1/rsa4096-g1 and rds-ca-ecc384-g1 are all classical. Track AWS for a post-quantum RDS CA and keep client trust stores updatable."
+note.tr = "rds-ca-2019'un süresi 2024'te doldu; rds-ca-rsa2048-g1/rsa4096-g1 ve rds-ca-ecc384-g1 klasik algoritmalardır. Post-kuantum bir RDS CA için AWS'yi takip edin ve istemci güven depolarını güncellenebilir tutun."
+
+[[rule]]
+id = "tf.aws.rds-ca-ecc"
+pattern = '''\b(?:ca_cert_identifier|CACertificateIdentifier)["']?\s*[=:]\s*["']?rds-ca-ecc384-g1\b'''
+languages = ["terraform", "yaml", "json"]
+algorithm = "ecdsa"
+param = "P-384"
+operation = "certificate"
+api = "AWS RDS"
+category = "infrastructure"
+confidence = "high"
+title.en = "RDS server certificate chain is ECDSA P-384 (rds-ca-ecc384-g1)"
+title.tr = "RDS sunucu sertifika zinciri ECDSA P-384 (rds-ca-ecc384-g1)"
+
+[[rule]]
+id = "tf.aws.msk-plaintext"
+pattern = '''\b(?:client_broker|ClientBroker)["']?\s*[=:]\s*["']?(?P<mode>PLAINTEXT|TLS_PLAINTEXT)\b'''
+languages = ["terraform", "yaml", "json"]
+algorithm = "plaintext"
+operation = "configuration"
+api = "AWS MSK"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+title.en = "MSK accepts plaintext client connections (client_broker = {mode})"
+title.tr = "MSK şifresiz istemci bağlantılarını kabul ediyor (client_broker = {mode})"
+
+[[rule]]
+id = "tf.aws.cloudfront-pq"
+pattern = '''\bresource\s+"aws_cloudfront_distribution"'''
+algorithm = "x25519mlkem768"
+operation = "configuration"
+api = "AWS CloudFront"
+category = "infrastructure"
+status = "hybrid"
+confidence = "medium"
+title.en = "CloudFront negotiates hybrid X25519MLKEM768 with viewers"
+title.tr = "CloudFront izleyicilerle hibrit X25519MLKEM768 anlaşması yapıyor"
+note.en = "Since September 2025 every CloudFront security policy offers X25519MLKEM768 to viewers that support it. The origin connection is separate: check the origin's TLS stack and origin_ssl_protocols."
+note.tr = "Eylül 2025'ten beri her CloudFront güvenlik politikası, destekleyen izleyicilere X25519MLKEM768 sunar. Kaynak (origin) bağlantısı ayrıdır: kaynağın TLS yığınını ve origin_ssl_protocols ayarını kontrol edin."
+
+[[rule]]
+id = "tf.aws.cloudfront-origin-protocols"
+pattern = '''\borigin_ssl_protocols\s*=\s*\[[^\]]*?"(?P<alg>SSLv3|TLSv1|TLSv1\.1)"'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "AWS CloudFront origin"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+
+# --- GCP SSL policy profiles -------------------------------------------------------------
+[[rule]]
+id = "tf.gcp.ssl-policy-compatible"
+pattern = '''\bprofile\s*=\s*"(?P<profile>COMPATIBLE)"'''
+requires = '''google_compute_ssl_policy'''
+algorithm = "rsa"
+operation = "key-agreement"
+primitive = "pke"
+api = "Google Cloud SSL policy"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+title.en = "GCP SSL policy profile COMPATIBLE allows static RSA key exchange and 3DES"
+title.tr = "GCP SSL politika profili COMPATIBLE statik RSA anahtar değişimine ve 3DES'e izin veriyor"
+note.en = "Use MODERN or RESTRICTED with min_tls_version = \"TLS_1_2\": both drop TLS_RSA_* suites, and TLS 1.3 is where Google front ends negotiate hybrid ML-KEM."
+note.tr = "min_tls_version = \"TLS_1_2\" ile MODERN veya RESTRICTED kullanın: ikisi de TLS_RSA_* takımlarını kaldırır ve Google ön uçları hibrit ML-KEM'i TLS 1.3'te anlaşır."
+
+[[rule]]
+id = "tf.gcp.ssl-policy-default-min"
+pattern = '''\bresource\s+"google_compute_ssl_policy"\s+"[^"]+"\s*\{(?P<body>[^}]*)\}'''
+algorithm = "tls"
+param = "1.0"
+operation = "configuration"
+api = "Google Cloud SSL policy"
+category = "infrastructure"
+absent = { group = "body", pattern = '''\bmin_tls_version\b''' }
+confidence = "medium"
+title.en = "GCP SSL policy without min_tls_version defaults to TLS 1.0"
+title.tr = "min_tls_version belirtilmeyen GCP SSL politikası varsayılan olarak TLS 1.0'a izin veriyor"
+
+# --- Azure: Application Gateway, Front Door (Terraform and Bicep) ----------------------------
+[[rule]]
+id = "azure.appgw-ssl-policy-2015"
+pattern = '''\b(?:policy_name|policyName)["']?\s*[=:]\s*["']AppGwSslPolicy20150501["']'''
+languages = ["terraform", "bicep", "json"]
+algorithm = "tls"
+param = "1.0"
+operation = "configuration"
+api = "Azure Application Gateway"
+category = "infrastructure"
+confidence = "high"
+title.en = "Application Gateway policy AppGwSslPolicy20150501 allows TLS 1.0 and static RSA suites"
+title.tr = "Application Gateway politikası AppGwSslPolicy20150501 TLS 1.0'a ve statik RSA takımlarına izin veriyor"
+note.en = "Move to AppGwSslPolicy20220101S (TLS 1.2+, TLS 1.3); Microsoft retires the 2015/2017 predefined policies."
+note.tr = "AppGwSslPolicy20220101S'e (TLS 1.2+, TLS 1.3) geçin; Microsoft 2015/2017 hazır politikalarını kullanımdan kaldırıyor."
+
+[[rule]]
+id = "azure.appgw-ssl-policy-2017"
+pattern = '''\b(?:policy_name|policyName)["']?\s*[=:]\s*["']AppGwSslPolicy20170401["']'''
+languages = ["terraform", "bicep", "json"]
+algorithm = "tls"
+param = "1.1"
+operation = "configuration"
+api = "Azure Application Gateway"
+category = "infrastructure"
+confidence = "high"
+title.en = "Application Gateway policy AppGwSslPolicy20170401 allows TLS 1.1"
+title.tr = "Application Gateway politikası AppGwSslPolicy20170401 TLS 1.1'e izin veriyor"
+
+[[rule]]
+id = "tf.azure.frontdoor-min-tls"
+pattern = '''\bminimum_tls_version\s*=\s*"(?P<alg>TLS10)"'''
+algorithm = "{alg}"
+operation = "configuration"
+api = "Azure Front Door / CDN"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "bicep.min-tls"
+pattern = '''\b(?:minimumTlsVersion|minimalTlsVersion)["']?\s*:\s*["'](?P<alg>TLS1_0|TLS1_1|TLS10)["']'''
+languages = ["bicep", "json"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Azure (Bicep / ARM)"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "bicep.app-service-min-tls"
+pattern = '''\b(?:minTlsVersion|scmMinTlsVersion)["']?\s*:\s*["'](?P<param>1\.0|1\.1)["']'''
+languages = ["bicep", "json"]
+algorithm = "tls"
+operation = "configuration"
+api = "Azure App Service (Bicep / ARM)"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "bicep.keyvault-key"
+pattern = '''\bkty\s*:\s*'(?P<alg>RSA|RSA-HSM|EC|EC-HSM)'(?:[^}]*?\bkeySize\s*:\s*(?P<bits>\d+))?(?:[^}]*?\bcurveName\s*:\s*'(?P<curve>[\w-]+)')?'''
+languages = ["bicep"]
+requires = '''Microsoft\.KeyVault/vaults/keys|Microsoft\.KeyVault/managedHSMs/keys'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "Azure Key Vault"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+
+# --- Docker Compose and Ansible ------------------------------------------------------------
+[[rule]]
+id = "compose.node-tls-min"
+pattern = '''--tls-min-v(?P<param>1\.0|1\.1)\b'''
+languages = ["yaml", "dockerfile", "shell", "properties", "json"]
+algorithm = "tls"
+operation = "configuration"
+api = "Node.js (NODE_OPTIONS)"
+category = "infrastructure"
+confidence = "high"
+title.en = "Node.js started with --tls-min-v{param}"
+title.tr = "Node.js --tls-min-v{param} ile başlatılıyor"
+
+[[rule]]
+id = "compose.node-tls-max"
+pattern = '''--tls-max-v1\.2\b'''
+languages = ["yaml", "dockerfile", "shell", "properties", "json"]
+algorithm = "tls"
+param = "1.2"
+operation = "configuration"
+api = "Node.js (NODE_OPTIONS)"
+category = "infrastructure"
+status = "vulnerable"
+confidence = "high"
+title.en = "Node.js capped at TLS 1.2 (--tls-max-v1.2) — hybrid post-quantum key exchange impossible"
+title.tr = "Node.js TLS 1.2 ile sınırlandırılmış (--tls-max-v1.2) — hibrit post-kuantum anahtar değişimi mümkün değil"
+
+[[rule]]
+id = "compose.jvm-tls-protocols"
+pattern = '''-D(?:jdk\.tls\.client\.protocols|https\.protocols|jdk\.tls\.server\.protocols)=["']?(?:[^\s"',]*,)*(?P<alg>TLSv1\.1|TLSv1|SSLv3)(?:[,\s"']|$)'''
+languages = ["yaml", "dockerfile", "shell", "properties", "json"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "JVM (JAVA_TOOL_OPTIONS)"
+category = "infrastructure"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "ansible.openssl-privatekey"
+pattern = '''\b(?:community\.crypto\.)?openssl_privatekey(?:_pipe)?:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+type:\s*["']?(?P<alg>RSA|DSA|ECC|Ed25519|Ed448|X25519|X448)\b["']?(?:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
+languages = ["yaml"]
+algorithm = "{alg}"
+operation = "keygen"
+api = "Ansible community.crypto"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "ansible.openssl-privatekey-default"
+pattern = '''\b(?:community\.crypto\.)?openssl_privatekey(?:_pipe)?:\s*\n(?P<body>(?:[ \t]+[\w-]+:.*\n?)*)'''
+languages = ["yaml"]
+algorithm = "rsa"
+operation = "keygen"
+api = "Ansible community.crypto"
+category = "infrastructure"
+absent = { group = "body", pattern = '''^\s+type:''' }
+confidence = "medium"
+note.en = "community.crypto.openssl_privatekey generates RSA-4096 keys when type is not set."
+note.tr = "community.crypto.openssl_privatekey, type belirtilmezse RSA-4096 anahtar üretir."
+
+[[rule]]
+id = "ansible.openssh-keypair"
+pattern = '''\b(?:community\.crypto\.)?openssh_keypair:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+type:\s*["']?(?P<alg>rsa|dsa|ecdsa|ed25519)\b["']?(?:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
+languages = ["yaml"]
+algorithm = "{alg}"
+operation = "keygen"
+api = "Ansible community.crypto"
+category = "infrastructure"
+confidence = "high"
+
+[[rule]]
+id = "ansible.x509-digest"
+pattern = '''\b(?:selfsigned_digest|ownca_digest|digest):\s*["']?(?P<alg>sha1|md5)\b'''
+languages = ["yaml"]
+requires = '''(?:community\.crypto\.)?(?:x509_certificate|openssl_csr)'''
+algorithm = "{alg}"
+operation = "certificate"
+api = "Ansible community.crypto"
+category = "infrastructure"
+confidence = "high"

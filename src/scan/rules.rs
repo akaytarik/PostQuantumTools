@@ -26,6 +26,7 @@ pub static BUILTIN_PACKS: &[(&str, &str)] = &[
     ("swift", include_str!("../../rules/swift.toml")),
     ("elixir", include_str!("../../rules/elixir.toml")),
     ("dart", include_str!("../../rules/dart.toml")),
+    ("solidity", include_str!("../../rules/solidity.toml")),
     ("generic", include_str!("../../rules/generic.toml")),
     ("shell", include_str!("../../rules/shell.toml")),
     ("iac", include_str!("../../rules/iac.toml")),

@@ -548,7 +548,7 @@ fn every_rule_has_a_positive_fixture() {
         .map(|f| f.rule_id.split('#').next().unwrap_or(""))
         .collect();
     let packs: BTreeSet<&str> = rules.rules.iter().map(|r| r.pack.as_str()).collect();
-    assert_eq!(packs.len(), 16, "{packs:?}");
+    assert_eq!(packs.len(), 17, "{packs:?}");
     let missing: Vec<String> = rules
         .rules
         .iter()

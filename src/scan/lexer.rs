@@ -58,7 +58,7 @@ fn syntax(lang: Language) -> Option<Syntax> {
     use Language::*;
     let c_block = Some(("/*", "*/"));
     Some(match lang {
-        C | Cpp | ObjC | Java | Kotlin | Scala | Groovy | CSharp | Swift | Dart => {
+        C | Cpp | ObjC | Java | Kotlin | Scala | Groovy | CSharp | Swift | Dart | Solidity => {
             let mut s = syn(&["//"], c_block);
             s.triple_quotes =
                 matches!(lang, Kotlin | Scala | Groovy | Swift | Java | Dart | CSharp);
@@ -110,6 +110,12 @@ fn syntax(lang: Language) -> Option<Syntax> {
             s
         }
         Terraform => syn(&["#", "//"], c_block),
+        // Bicep: `//` and `/* */` comments, strings in single quotes, `'''` multi-line strings.
+        Bicep => {
+            let mut s = syn(&["//"], c_block);
+            s.triple_quotes = true;
+            s
+        }
         Xml => syn(&[], Some(("<!--", "-->"))),
         Json => return None,
     })

@@ -290,6 +290,42 @@ title.tr = "Android Keystore simetrik anahtarı ECB kipine izin veriyor"
 note.en = "ECB has no IV and leaks plaintext structure. Use BLOCK_MODE_GCM with a fresh IV per message."
 note.tr = "ECB'de IV yoktur ve açık metnin yapısı sızar. Her mesaj için yeni IV ile BLOCK_MODE_GCM kullanın."
 
+[[rule]]
+id = "android.keystore.ec-spec"
+pattern = '''\.setAlgorithmParameterSpec\s*\(\s*(?:new\s+)?ECGenParameterSpec\s*\(\s*"(?P<curve>[\w-]+)"'''
+algorithm = "ecc"
+operation = "keygen"
+api = "Android Keystore (KeyGenParameterSpec)"
+requires = '''KeyGenParameterSpec'''
+case_sensitive = true
+confidence = "high"
+title.en = "Android Keystore EC key on {param}"
+title.tr = "{param} üzerinde Android Keystore EC anahtarı"
+
+[[rule]]
+id = "android.keystore.rsa-spec"
+pattern = '''\.setAlgorithmParameterSpec\s*\(\s*(?:new\s+)?RSAKeyGenParameterSpec\s*\(\s*(?P<bits>\d+)'''
+algorithm = "rsa"
+operation = "keygen"
+api = "Android Keystore (KeyGenParameterSpec)"
+requires = '''KeyGenParameterSpec'''
+case_sensitive = true
+confidence = "high"
+title.en = "Android Keystore RSA-{bits} key"
+title.tr = "Android Keystore RSA-{bits} anahtarı"
+
+[[rule]]
+id = "android.keystore.keysize"
+pattern = '''KeyGenParameterSpec\.Builder\s*\([^\n;]*?(?:\n\s*\.[^\n;]*?)*?\.setKeySize\s*\(\s*(?P<bits>1024|2048|3072|4096)\s*\)'''
+algorithm = "rsa"
+operation = "keygen"
+api = "Android Keystore (KeyGenParameterSpec)"
+requires = '''KEY_ALGORITHM_RSA\b|"RSA"'''
+case_sensitive = true
+confidence = "medium"
+title.en = "Android Keystore RSA-{bits} key"
+title.tr = "Android Keystore RSA-{bits} anahtarı"
+
 # --- XML Signature / Encryption APIs (javax.xml.crypto, Apache Santuario, OpenSAML) -------------
 [[rule]]
 id = "java.xmldsig.signature-method"

@@ -1,0 +1,15 @@
+services:
+  api:
+    image: node:22
+    environment:
+      NODE_OPTIONS: "--tls-min-v1.0 --tls-max-v1.2"
+  billing:
+    image: eclipse-temurin:21
+    environment:
+      JAVA_TOOL_OPTIONS: "-Djdk.tls.client.protocols=TLSv1.1,TLSv1.2"
+  mongo:
+    image: mongo:7
+    command: mongod --tlsMode requireTLS --tlsCertificateKeyFile /etc/tls/mongo.pem --tlsDisabledProtocols none
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.17
+    command: etcd --tls-min-version=TLS1.1 --cipher-suites TLS_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
