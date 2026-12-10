@@ -37,9 +37,9 @@ $ pqtools scan examples/vulnerable-app
 | **Images** | `pqtools scan app.tar`, `pqtools scan ./bin` | the OpenSSL, GnuTLS, NSS, OpenSSH, Go … versions inside container images and compiled programs, installed packages, and Go build settings that switch ML-KEM off; distribution files nobody changed are set apart |
 | **Probe** | `pqtools probe tls\|ssh <host>`, `scan --probe-tls <host>` | whether a live endpoint negotiates hybrid ML-KEM key exchange (X25519MLKEM768, mlkem768x25519-sha256 …), whether it survives a real browser-size post-quantum ClientHello, its certificate chain, legacy versions and Terrapin exposure |
 | **Assess** | built into every scan | risk score per finding, harvest-now-decrypt-later exposure (Mosca's theorem), deadline from the chosen compliance profile, readiness score A–F |
-| **Report** | `-o report.html -o cbom.cdx.json -o results.sarif` | HTML dashboard, CycloneDX 1.6 CBOM, SARIF for code scanning, Markdown, CSV, JSON |
+| **Report** | `-o report.html -o cbom.cdx.json -o results.sarif` | HTML dashboard (light/dark theme, filters by severity, status, category and HNDL, expandable findings with the code and its context, a suppressed/baseline tab, a Mosca what-if slider for the CRQC year, CSV/JSON export of what the filters show — all offline in one file), CycloneDX 1.6 CBOM, SARIF for code scanning, Markdown, CSV, JSON |
 | **Enrich** | `pqtools cbom enrich sbom.cdx.json --scan report.json` | adds the cryptographic inventory to an SBOM from Syft, Trivy or cdxgen without losing anything in it |
-| **Plan** | `pqtools plan <path\|report.json>` | five migration waves with grouped work items, effort estimates and the readiness score after each wave |
+| **Plan** | `pqtools plan <path\|report.json>` | five migration waves with grouped work items, effort estimates, the readiness score after each wave, the size and bandwidth impact of each change (signatures, keys, ciphertexts, TLS key shares, JWT and cookie limits) and a before → after example in the finding's language or server configuration |
 | **Fix** | `pqtools fix <path>` | a reviewable patch for server and TLS configuration: hybrid ML-KEM groups, TLS 1.3, post-quantum SSH key exchange, no legacy ciphers; `--apply` writes it, `--check` gates CI |
 | **Measure** | `pqtools sniff capture.pcapng`, `pqtools sniff zeek/` | what share of the sessions and bytes on your network already use post-quantum key exchange, how much can be recorded today and decrypted later, and whether the server or the client is to blame for each classical session — from a packet capture or Zeek logs, without sending a packet |
 | **Route** | automatic with a `CODEOWNERS` file, `--owner @org/team` | every finding assigned to the team that owns the file (GitHub and GitLab syntax), open work per team in every report, and one team's own report, plan, fix or CI gate in a monorepo |
@@ -47,6 +47,9 @@ $ pqtools scan examples/vulnerable-app
 | **Explain** | `pqtools explain <rule\|finding\|algorithm>` | what a rule finds, why it matters, how to fix it and the exact change `pqtools fix` makes |
 | **Track** | `pqtools diff base.json head.json`, `--baseline` | new / fixed findings per pull request; fail only on new debt |
 | **Combine** | `pqtools merge a.json b.json -o all.json -o all.html` | one deduplicated, re-scored report across repositories and probes (`scan --project <name>` keeps identical paths of different repositories apart) |
+| **Review changes** | `pqtools scan . --changed-since origin/main` | only the files a branch or pull request touches (staged, unstaged and untracked files included) |
+| **Extend** | `pqtools validate-rules rules/` | checks your own rule packs and runs the `# expect:` / `# ok:` samples written next to each rule |
+| **Shell** | `pqtools completions bash\|zsh\|fish\|powershell` | tab completion for every command and option |
 
 `pqtools plan` orders the work in five waves and simulates the readiness score
 after each one; ⚙ marks the items `pqtools fix` can do for you:
@@ -55,12 +58,19 @@ after each one; ⚙ marks the items `pqtools fix` can do for you:
 
 ### Coverage
 
-- **Source code:** 332 rules in 16 packs: Python, Java/Kotlin (JCA, Bouncy
-  Castle, Android Keystore, XML Signature), Go, JavaScript/TypeScript, C/C++
-  (OpenSSL, Windows CNG and CryptoAPI, PKCS#11), C#, Rust, PHP, Ruby, Swift,
-  Dart/Flutter, Elixir, shell, plus generic patterns (JWT/JOSE, SAML and XML
-  Signature/Encryption algorithm URIs, WebAuthn/passkey COSE algorithms,
-  PKCS#11 HSM mechanisms). Comments are stripped before matching; key sizes,
+- **Source code:** 390 rules in 17 packs: Python, Java/Kotlin (JCA, Bouncy
+  Castle, Android Keystore `KeyGenParameterSpec`, XML Signature), Go,
+  JavaScript/TypeScript, C/C++ (OpenSSL, Windows CNG and CryptoAPI, PKCS#11),
+  C#, Rust, PHP, Ruby, Swift, Dart/Flutter, Elixir, Solidity (`ecrecover`,
+  OpenZeppelin ECDSA, the P-256, BN254 and BLS12-381 precompiles), shell, plus
+  generic patterns (JWT/JOSE, SAML and XML Signature/Encryption algorithm URIs,
+  WebAuthn/passkey COSE algorithms, PKCS#11 HSM mechanisms, Web3 libraries
+  such as ethers, noble-curves, go-ethereum and k256/arkworks).
+- **Crypto agility:** certificate and public-key pinning (OkHttp
+  `CertificatePinner`, Android `<pin-set>`, `NSPinnedDomains`, HPKP-style
+  `sha256/…` pins) and fixed-size signature or key buffers, tagged
+  `crypto-agility`: they break when certificates move to ML-DSA, whose
+  signatures are 2.4–4.6 KB. Comments are stripped before matching; key sizes,
   curves and hash names are captured from the call.
 - **Certificates and keys:** X.509 (PEM/DER, chains, CSRs), PKCS#1/#8, SEC1,
   OpenSSH, PuTTY, OpenPGP (armored and binary), JWK/JWKS, JKS/JCEKS, PKCS#7/CMS
@@ -75,9 +85,15 @@ after each one; ⚙ marks the items `pqtools fix` can do for you:
   (pre-shared keys), strongSwan/IPsec (ML-KEM `ke1_` proposals), Spring, Tomcat,
   Postfix, Dovecot, PostgreSQL (`ssl_groups`, `ssl_min_protocol_version`, MD5
   passwords, `pg_hba.conf`), MySQL/MariaDB (`tls_version`,
-  `mysql_native_password`), Kafka, Elasticsearch, Terraform (AWS/GCP/Azure TLS
-  policies, `tls_private_key`, AWS HTTPS/TLS listeners without a policy),
-  Kubernetes cert-manager and ingress-nginx, CloudFormation.
+  `mysql_native_password`), Kafka, Elasticsearch/OpenSearch, Redis, MongoDB,
+  RabbitMQ (including Erlang `advanced.config`), etcd, HashiCorp Vault;
+  Terraform (AWS API Gateway, RDS CA, MSK, CloudFront post-quantum TLS and
+  origin protocols, GCP SSL policy profiles, Azure Application Gateway and
+  Front Door, `tls_private_key`, AWS HTTPS/TLS listeners without a policy),
+  Azure Bicep, CloudFormation, Kubernetes cert-manager and ingress-nginx,
+  Istio (`minProtocolVersion`, cipher suites, mTLS `DISABLE`), Envoy Gateway,
+  Cilium WireGuard encryption, Docker Compose (Node.js and JVM TLS options) and
+  Ansible (`community.crypto` keys and certificates).
 - **Dependencies:** npm, PyPI, Go modules, Cargo, Maven, Gradle (including
   version catalogs), NuGet, RubyGems, Composer, SwiftPM, Hex, pub, CMake,
   Conan and vcpkg manifests, lockfiles (`package-lock.json`, `yarn.lock`,
@@ -363,13 +379,44 @@ pqtools scan . --probe-tls example.com -o report.json
 pqtools merge repo-a.json repo-b.json -o all.json -o dashboard.html -o cbom.cdx.json
 pqtools report all.json --owner @org/payments -o payments.html   # one team's view
 pqtools exposure . -f markdown -o EXPOSURE.md  # CRQC timeline model
+pqtools scan . --changed-since origin/main     # only what a branch changed
+pqtools validate-rules my-rules/               # test your own rule packs
 pqtools news                                   # latest PQC developments
 pqtools --lang tr scan .                       # Turkish output
 ```
 
 `--profile` selects the deadlines used for scoring: `nist` (NIST IR 8547),
-`cnsa2`, `eu`, `us-federal` (EO 14412), `uk`, `au`, `ca`, `tr`. Run
-`pqtools profiles` for the dates.
+`cnsa2`, `eu`, `us-federal` (EO 14412), `uk`, `au`, `ca`, `bsi` (BSI
+TR-02102: classical key agreement until 2031, hybrid ML-KEM required), `anssi`
+(sensitive systems by 2030, hybridisation mandatory), `pci` (PCI DSS 4.0
+requirement 12.3.3 inventory), `tr`, or `custom`. Under `bsi` and `anssi`,
+stand-alone ML-KEM and ML-DSA are reported as weak until they run in a hybrid.
+Run `pqtools profiles` for the dates. Your own deadlines and minimum
+parameter sets go in `.pqtools.toml`:
+
+```toml
+[risk]
+profile = "custom"
+
+[risk.custom_profile]
+base = "nist"                  # inherit everything not set here
+name = "Acme Bank PQC policy"
+kex_deadline = "2029-06-30"
+signature_deadline = "2031-12-31"
+final_deadline = "2032-12-31"
+min_mlkem = 1024               # 512, 768 or 1024
+min_mldsa = 87                 # 44, 65 or 87
+hybrid_required = true
+```
+
+The definition is stored in the JSON report, so `pqtools report`, `plan` and
+`merge` reproduce the same assessment without the configuration file.
+
+Shell completion:
+
+```bash
+pqtools completions bash > ~/.local/share/bash-completion/completions/pqtools
+```
 
 ## CI
 
@@ -381,13 +428,20 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v4
-  - uses: akaytarik/PostQuantumTools@main
+    with:
+      fetch-depth: 0             # for changed-since
+  - uses: akaytarik/PostQuantumTools@v0.1.0
     with:
       fail-on: high
       profile: nist
+      changed-since: ${{ github.event.pull_request.base.sha }}
 ```
 
-The action writes the Markdown report to the job summary, uploads SARIF to code
+Until the first release is published, use `@main`. Pinned to a release tag, the action downloads that release's binary for the
+runner and checks it against the release's `SHA256SUMS` before running it;
+when no binary fits (or the check fails) it builds the tag with `cargo
+install`. Pinned to a branch or commit, it builds its own checkout. The action
+writes the Markdown report to the job summary, uploads SARIF to code
 scanning and exposes `readiness`, `grade` and `findings` outputs. See
 [docs/ci.md](docs/ci.md) for baselines, pull-request diffs, `pqtools fix
 --check` as a configuration gate, per-team gates with `--owner`, GitLab and
@@ -459,5 +513,15 @@ it prints.
 
 ## License
 
-Not yet chosen. Until a license is added, all rights are reserved by the
-authors.
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
+  <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in the work by you, as defined in the Apache-2.0
+license, shall be dual licensed as above, without any additional terms or
+conditions.

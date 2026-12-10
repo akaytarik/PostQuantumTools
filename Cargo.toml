@@ -6,9 +6,10 @@ rust-version = "1.88"
 description = "Post-quantum cryptography migration toolkit: discover, assess and plan the move to PQC"
 repository = "https://github.com/akaytarik/PostQuantumTools"
 readme = "README.md"
+license = "MIT OR Apache-2.0"
 keywords = ["post-quantum", "cryptography", "cbom", "pqc", "security"]
 categories = ["command-line-utilities", "cryptography"]
-include = ["src/**/*", "kb/**/*", "rules/**/*", "locales/**/*", "templates/**/*", "Cargo.toml", "README.md"]
+include = ["/src/**/*", "/kb/**/*", "/rules/**/*", "/locales/**/*", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [[bin]]
 name = "pqtools"

@@ -1,9 +1,18 @@
 # syntax=docker/dockerfile:1
 # Build:  docker build -t pqtools .
 # Run:    docker run --rm -v "$PWD:/src:ro" pqtools scan /src
+#
+# The dependencies are compiled in their own layer, from Cargo.toml and
+# Cargo.lock alone, so changing the sources rebuilds only pqtools itself.
 FROM rust:1-slim-bookworm AS build
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
+RUN mkdir src \
+ && echo 'fn main() {}' > src/main.rs \
+ && touch src/lib.rs \
+ && cargo build --release --locked \
+ && cargo clean --release --package pqtools \
+ && rm -rf src
 COPY src ./src
 COPY kb ./kb
 COPY rules ./rules
@@ -11,6 +20,7 @@ COPY locales ./locales
 RUN cargo build --release --locked && strip target/release/pqtools
 
 FROM debian:bookworm-slim
+COPY LICENSE-MIT LICENSE-APACHE /usr/share/doc/pqtools/
 RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin pqtools
 COPY --from=build /app/target/release/pqtools /usr/local/bin/pqtools
 USER 10001

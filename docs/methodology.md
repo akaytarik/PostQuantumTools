@@ -100,7 +100,22 @@ Each profile in `src/kb/profiles.rs` defines three dates. A finding gets:
 | `uk` (NCSC) | 2031-12-31 | 2035-12-31 | 2035-12-31 |
 | `au` (ASD ISM) | 2030-12-31 | 2030-12-31 | 2030-12-31 |
 | `ca` (CCCS) | 2031-12-31 | 2035-12-31 | 2035-12-31 |
+| `bsi` (BSI TR-02102-1, 2026) | 2031-12-31 | 2035-12-31 | 2035-12-31 |
+| `anssi` (ANSSI) | 2030-12-31 | 2030-12-31 | 2030-12-31 |
+| `pci` (PCI DSS 4.0) | 2030-12-31 | 2035-12-31 | 2035-12-31 |
 | `tr` (recommended, EU-aligned) | 2030-12-31 | 2035-12-31 | 2035-12-31 |
+| `custom` (`[risk.custom_profile]`) | your dates | your dates | your dates |
+
+`bsi` and `anssi` require hybrids: a stand-alone ML-KEM or ML-DSA finding is
+reported as `weak` (with the reason in `profile_requires`) until it is
+combined with a classical algorithm; hash-based signatures (SLH-DSA, LMS,
+XMSS) are exempt. `pci` has no post-quantum deadline of its own: PCI DSS 4.0
+requirement 12.3.3 (in force since 31 March 2025) asks for a yearly inventory
+of cipher suites and protocols, which this report is, so the NIST dates are
+used. A `custom` profile starts from `base` (default `nist`) and overrides any
+of the three deadlines, the minimum AES and hash sizes, the minimum ML-KEM and
+ML-DSA parameter sets and `hybrid_required`; deadlines must not come after
+`final_deadline`. Its definition is written into the JSON report.
 
 ## 5. Readiness score
 
@@ -145,3 +160,22 @@ and orders them in five waves:
 
 Effort is S/M/L from the category (configuration and dependency changes are
 small, code and PKI changes medium) and grows with the number of files.
+
+Each work item also carries:
+
+- **Size impact** — the bytes a change adds, for the profile's target
+  parameter sets (at least ML-KEM-768 and ML-DSA-65; ML-KEM-1024/ML-DSA-87 or
+  SecP384r1MLKEM1024 under `cnsa2` or a stricter custom profile): signature
+  and public-key sizes (Ed25519 64 B → ML-DSA-65 3,309 B), KEM ciphertexts,
+  and the TLS ClientHello/ServerHello key shares (X25519 32 B →
+  X25519MLKEM768 1,216/1,120 B). Warnings point at what usually breaks: JWTs
+  in cookies (4 KB) and headers (8 KB), certificate chains, database columns,
+  fixed buffers, middleboxes that drop a ClientHello split across two TCP
+  segments. Dependency upgrades have no size line.
+- **Before → After** — the finding's own line (the highest-scoring finding
+  with a snippet) and the replacement for its language or server: Python
+  (liboqs), Java (JDK 24 JEP 496/497, JDK 26 JEP 527 for TLS), Go
+  (`crypto/mlkem`, `tls.X25519MLKEM768`, CIRCL ML-DSA), Node.js 24.7, C/C++
+  (OpenSSL 3.5 EVP), .NET 10, Rust (aws-lc-rs, rustls), nginx, Apache,
+  HAProxy, OpenSSL, Envoy, PostgreSQL 18 and OpenSSH. The Markdown plan has
+  them in a "Size impact and code examples" section per wave.

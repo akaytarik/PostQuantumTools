@@ -33,8 +33,8 @@ $ pqtools --lang tr scan examples/vulnerable-app
 | **İmajlar** | `pqtools scan uygulama.tar`, `pqtools scan ./bin` | konteyner imajlarının ve derlenmiş programların içindeki OpenSSL, GnuTLS, NSS, OpenSSH, Go … sürümleri, kurulu paketler ve ML-KEM'i kapatan Go derleme ayarları; kimsenin değiştirmediği dağıtım dosyaları ayrı tutulur |
 | **Uç nokta testi** | `pqtools probe tls\|ssh <sunucu>` | canlı bir sunucunun hibrit ML-KEM anahtar değişimi (X25519MLKEM768, mlkem768x25519-sha256 …) yapıp yapmadığı, tarayıcıların gönderdiği gerçek boyutlu post-kuantum ClientHello'yu kaldırıp kaldırmadığı ve hibrit anahtar anlaşmasının gerçekten doğrulanıp doğrulanmadığı (ML-KEM decapsulation, TLS 1.3 anahtar takvimi, sunucunun `Finished` mesajı) |
 | **Değerlendirme** | her taramada | bulgu başına risk puanı, "şimdi topla, sonra çöz" (HNDL) maruziyeti (Mosca teoremi), seçilen uyum profiline göre son tarih, A–F hazırlık notu |
-| **Rapor** | `-o rapor.html -o cbom.cdx.json -o sonuc.sarif` | HTML panosu, CycloneDX 1.6 CBOM, kod taraması için SARIF, Markdown, CSV, JSON |
-| **Plan** | `pqtools plan <yol\|rapor.json>` | gruplanmış iş kalemleri, efor tahminleri ve her dalgadan sonraki hazırlık puanıyla beş geçiş dalgası |
+| **Rapor** | `-o rapor.html -o cbom.cdx.json -o sonuc.sarif` | HTML panosu (açık/koyu tema; önem, durum, kategori ve HNDL filtreleri; kodu ve bağlamıyla açılabilen bulgu satırları; bastırılan/temel çizgi sekmesi; CRQC yılı için Mosca senaryo kaydırıcısı; filtrelenen tablonun CSV/JSON olarak indirilmesi — hepsi tek dosyada, çevrimdışı), CycloneDX 1.6 CBOM, kod taraması için SARIF, Markdown, CSV, JSON |
+| **Plan** | `pqtools plan <yol\|rapor.json>` | gruplanmış iş kalemleri, efor tahminleri ve her dalgadan sonraki hazırlık puanıyla beş geçiş dalgası; her değişikliğin boyut ve bant genişliği etkisi (imza, anahtar, şifreli metin, TLS anahtar payı, JWT ve çerez sınırları) ve bulgunun dilinde ya da sunucu yapılandırmasında "Önce → Sonra" örneği |
 | **Düzeltme** | `pqtools fix <yol>` | sunucu ve TLS yapılandırması için gözden geçirilebilir yama: hibrit ML-KEM grupları, TLS 1.3, post-kuantum SSH anahtar değişimi, eski şifrelerin kaldırılması; `--apply` yazar, `--check` CI'da kapı görevi görür |
 | **Ölçüm** | `pqtools sniff kayit.pcapng`, `pqtools sniff zeek/` | ağınızdaki oturumların ve baytların ne kadarının post-kuantum anahtar değişimi kullandığı, bugün kaydedilip yarın çözülebilecek trafik miktarı ve her klasik oturumda kusurun sunucuda mı istemcide mi olduğu; paket kaydından veya Zeek loglarından, tek paket göndermeden |
 | **Yönlendirme** | `CODEOWNERS` dosyasıyla otomatik, `--owner @kurum/ekip` | her bulgu dosyanın sahibi olan ekibe atanır (GitHub ve GitLab sözdizimi); her raporda ekip başına açık iş; monorepo'da her ekibe kendi raporu, planı, düzeltmesi ve CI kapısı |
@@ -42,6 +42,9 @@ $ pqtools --lang tr scan examples/vulnerable-app
 | **Açıklama** | `pqtools explain <kural\|bulgu\|algoritma>` | bir kuralın neyi bulduğu, neden önemli olduğu, nasıl düzeltileceği ve `pqtools fix`'in yapacağı değişikliğin kendisi |
 | **Takip** | `pqtools diff eski.json yeni.json`, `--baseline` | pull request başına yeni / düzeltilen bulgular; yalnızca yeni borçta başarısız olur |
 | **Birleştirme** | `pqtools merge a.json b.json -o hepsi.json -o hepsi.html` | depolar ve uç nokta testleri genelinde tekilleştirilmiş, yeniden puanlanmış tek rapor |
+| **Değişiklik incelemesi** | `pqtools scan . --changed-since origin/main` | yalnızca bir dalın veya pull request'in değiştirdiği dosyalar (hazırlanmış, hazırlanmamış ve izlenmeyen dosyalar dahil) |
+| **Genişletme** | `pqtools validate-rules kurallar/` | kendi kural paketlerinizi denetler, her kuralın yanına yazılan `# expect:` / `# ok:` örneklerini çalıştırır |
+| **Kabuk** | `pqtools completions bash\|zsh\|fish\|powershell` | tüm komut ve seçenekler için sekme tamamlama |
 
 `pqtools plan` işi beş dalgaya böler ve her dalgadan sonraki hazırlık puanını
 hesaplar. ⚙ işareti `pqtools fix`'in sizin yerinize yapabileceği işleri
@@ -49,16 +52,26 @@ gösterir:
 
 ![Her dalgadan sonraki hazırlık puanıyla geçiş planı](docs/images/plan.tr.png)
 
-Kapsam: 16 paket halinde 332 kaynak kodu kuralı. Python, Java/Kotlin (JCA,
-Bouncy Castle, Android Keystore, XML imza), Go, JavaScript/TypeScript, C/C++
-(OpenSSL, Windows CNG ve CryptoAPI, PKCS#11), C#, Rust, PHP, Ruby, Swift,
-Dart/Flutter, Elixir ve shell kurallarının yanında JWT/JOSE, SAML ve XML
-imza/şifreleme algoritma URI'leri, WebAuthn/passkey COSE algoritmaları ve HSM
-(PKCS#11) mekanizmaları için genel kalıplar da var. X.509, PKCS#12, JKS,
+Kapsam: 17 paket halinde 390 kural. Python, Java/Kotlin (JCA, Bouncy Castle,
+Android Keystore `KeyGenParameterSpec`, XML imza), Go, JavaScript/TypeScript,
+C/C++ (OpenSSL, Windows CNG ve CryptoAPI, PKCS#11), C#, Rust, PHP, Ruby,
+Swift, Dart/Flutter, Elixir, Solidity (`ecrecover`, OpenZeppelin ECDSA,
+P-256, BN254 ve BLS12-381 ön derlemeleri) ve shell kurallarının yanında
+JWT/JOSE, SAML ve XML imza/şifreleme algoritma URI'leri, WebAuthn/passkey COSE
+algoritmaları, HSM (PKCS#11) mekanizmaları ve Web3 kütüphaneleri (ethers,
+noble-curves, go-ethereum, k256/arkworks) için genel kalıplar da var. Kripto
+çevikliği bulguları (`crypto-agility` etiketi): sertifika ve açık anahtar
+sabitleme (OkHttp `CertificatePinner`, Android `<pin-set>`,
+`NSPinnedDomains`, `sha256/…` pinleri) ve sabit boyutlu imza/anahtar
+tamponları; sertifikalar 2,4–4,6 KB imzalı ML-DSA'ya geçince kırılırlar. X.509, PKCS#12, JKS,
 OpenSSH ve PGP anahtar ve sertifikaları taranır. Taranan yapılandırmalar:
 nginx, Apache, HAProxy, OpenSSL, OpenSSH, OpenVPN, WireGuard, IPsec, Spring,
-Tomcat, Postfix, Dovecot, PostgreSQL, MySQL/MariaDB, Kafka, Elasticsearch,
-Terraform ve Kubernetes. npm, PyPI, Go, Cargo, Maven, Gradle, NuGet, pub ve
+Tomcat, Postfix, Dovecot, PostgreSQL, MySQL/MariaDB, Kafka,
+Elasticsearch/OpenSearch, Redis, MongoDB, RabbitMQ, etcd, HashiCorp Vault,
+Terraform (AWS API Gateway, RDS CA, MSK, CloudFront post-kuantum TLS, GCP SSL
+politikaları, Azure Application Gateway ve Front Door), Azure Bicep,
+CloudFormation, Kubernetes, Istio, Envoy Gateway, Cilium WireGuard, Docker
+Compose ve Ansible. npm, PyPI, Go, Cargo, Maven, Gradle, NuGet, pub ve
 diğer paket yöneticileri de kapsamda. Konteyner imajları (`docker save`, OCI),
 dpkg/apk paket veritabanları ve derlenmiş programlar (ELF, PE, Mach-O,
 WebAssembly; Go derleme bilgisi dahil) da taranır. Ayrıntılar için
@@ -291,12 +304,38 @@ pqtools probe tls ornek.com.tr:443                 # yalnızca test yetkiniz ola
 pqtools --lang tr report rapor.json --owner @kurum/odeme -o odeme.html   # bir ekibin görünümü
 pqtools --lang tr exposure . -f markdown -o MARUZIYET.md   # CRQC zaman çizelgesi modeli
 pqtools --lang tr news                             # son PQC gelişmeleri
+pqtools --lang tr scan . --changed-since origin/main   # yalnızca dalın değiştirdikleri
+pqtools --lang tr validate-rules kurallarim/       # kendi kural paketlerinizi test edin
+pqtools completions bash > ~/.local/share/bash-completion/completions/pqtools
 ```
 
 Dil, `--lang tr` ya da `PQTOOLS_LANG=tr` ortam değişkeniyle seçilir.
 `--profile tr` Türkiye için AB ile uyumlu önerilen takvimi kullanır:
-anahtar değişimi 2030, imzalar ve tümü 2035. `pqtools profiles` tüm
-profilleri listeler.
+anahtar değişimi 2030, imzalar ve tümü 2035. Diğer profiller: `nist`,
+`cnsa2`, `eu`, `us-federal`, `uk`, `au`, `ca`, `bsi` (BSI TR-02102: klasik
+anahtar anlaşması 2031'e kadar, hibrit ML-KEM zorunlu), `anssi` (hassas
+sistemler 2030'a kadar, hibritleme zorunlu), `pci` (PCI DSS 4.0 gereksinim
+12.3.3 envanteri) ve `custom`. `bsi` ve `anssi` altında tek başına ML-KEM ve
+ML-DSA, hibrit kullanılana kadar zayıf sayılır. `pqtools profiles` tüm
+profilleri listeler. Kurumunuzun kendi takvimi `.pqtools.toml` içine yazılır:
+
+```toml
+[risk]
+profile = "custom"
+
+[risk.custom_profile]
+base = "nist"                  # burada verilmeyen her şey bu profilden gelir
+name = "Örnek Banka PQC politikası"
+kex_deadline = "2029-06-30"
+signature_deadline = "2031-12-31"
+final_deadline = "2032-12-31"
+min_mlkem = 1024               # 512, 768 veya 1024
+min_mldsa = 87                 # 44, 65 veya 87
+hybrid_required = true
+```
+
+Tanım JSON raporuna kaydedilir; `pqtools report`, `plan` ve `merge`
+yapılandırma dosyası olmadan aynı değerlendirmeyi üretir.
 
 ## Neden şimdi? Aralık 2026
 
@@ -324,11 +363,21 @@ profilleri listeler.
 ## CI
 
 ```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0               # changed-since için
 - uses: akaytarik/PostQuantumTools@main
   with:
     fail-on: high
     lang: tr
+    changed-since: ${{ github.event.pull_request.base.sha }}
 ```
+
+Eylem bir sürüm etiketine sabitlendiğinde (`@v0.1.0`), çalıştırıcıya uygun
+hazır ikili dosyayı indirir ve çalıştırmadan önce sürümün `SHA256SUMS`
+dosyasıyla doğrular; uygun dosya yoksa ya da doğrulama başarısız olursa
+etiketi `cargo install` ile derler. Bir dala veya commit'e sabitlendiğinde
+kendi kaynağını derler.
 
 Yapılandırmanın post-kuantum ayarlardan geri kaymasını engellemek için
 `pqtools fix --check .` adımını ekleyin: bekleyen bir değişiklik varsa çıkış
@@ -362,4 +411,12 @@ kullanın.
 
 ## Lisans
 
-Henüz seçilmedi.
+İsteğinize göre şu iki lisanstan biriyle lisanslanmıştır:
+
+- Apache Lisansı, Sürüm 2.0 ([LICENSE-APACHE](LICENSE-APACHE) veya
+  <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT lisansı ([LICENSE-MIT](LICENSE-MIT) veya <https://opensource.org/licenses/MIT>)
+
+Aksini açıkça belirtmediğiniz sürece, Apache-2.0 lisansında tanımlandığı
+şekilde esere dahil edilmek üzere bilerek gönderdiğiniz her katkı, ek koşul
+olmaksızın yukarıdaki gibi çift lisanslı olur.

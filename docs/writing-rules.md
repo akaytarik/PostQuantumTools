@@ -2,7 +2,8 @@
 
 Source rules are TOML files. The built-in packs live in [`rules/`](../rules);
 add your own with `--rules path/to/pack.toml` (or a directory) or `[scan] rules`
-in `.pqtools.toml`. Check a pack with `pqtools rules --rules my-pack.toml`.
+in `.pqtools.toml`. Check a pack with `pqtools validate-rules my-pack.toml`
+(see [Testing your own pack](#testing-your-own-pack)).
 
 ```toml
 # Which languages the pack applies to (see `src/scan/lang.rs`).
@@ -21,6 +22,8 @@ confidence = "high"                           # high, medium, low
 title.en = "Legacy ACME signature ({alg})"
 title.tr = "Eski ACME imzası ({alg})"
 note.en = "Use acme_sign_mldsa() from acme-crypto 4.0."
+# expect: sig = acme_sign("RSA", key, body)
+# ok: sig = acme_sign_mldsa(key, body)
 ```
 
 ## Capture groups
@@ -78,6 +81,51 @@ configuration files). `cargo test --test rule_fixtures` then checks that:
 `PQTOOLS_DUMP=1 cargo test --test rule_fixtures -- --nocapture` prints every
 finding. While writing a pack, `pqtools scan <dir> --rules my-pack.toml
 --debug-unresolved` lists captures that did not resolve.
+
+## Testing your own pack
+
+Write samples next to each rule as comments, then run `pqtools validate-rules`
+on the pack (a file or a directory of `.toml` packs):
+
+```toml
+[[rule]]
+id = "acme.crypto.legacy-digest"
+languages = ["python", "go"]
+pattern = '''\bacme_crypto\.digest\(\s*["'](?P<alg>md5|sha1)["']'''
+algorithm = "{alg}"
+operation = "digest"
+# expect: h = acme_crypto.digest("md5", body)
+# expect[alg=sha1]: h = acme_crypto.digest('sha1', body)
+# expect[go]: h := acme_crypto.digest("md5", body)
+# ok: h = acme_crypto.digest("sha256", body)
+# ok: # acme_crypto.digest("md5", body) in a comment
+```
+
+- `# expect:` — the rule must report a finding, and its algorithm must resolve
+  in the knowledge base.
+- `# ok:` — the rule must not report an active finding (a `suppress` check may
+  still keep a suppressed one).
+- Options in brackets: a language (`[kotlin]` or `[lang=kotlin]`; default: the
+  rule's first language) and the algorithm the finding must resolve to
+  (`[alg=sha1]`). Combine them with a comma: `[go, alg=rsa]`.
+- `\n` in a sample is a line break, for rules that need an import
+  (`requires`) or span lines.
+
+```text
+$ pqtools validate-rules tests/fixtures/custom-rules
+tests/fixtures/custom-rules/acme.toml
+  ✓ acme.crypto.legacy-digest  2 expect · 2 ok  → md5, sha1
+  ✓ acme.crypto.rsa-keygen  2 expect · 1 ok  → rsa
+
+1 pack(s), 2 rule(s), 7 sample(s): 0 failed, 0 without samples.
+```
+
+Each rule runs on its own, so another rule of the pack cannot hide its
+finding. The command also flags ids that repeat a built-in rule or another
+pack, and packs whose TOML or regular expressions do not compile. It exits
+with 1 when anything fails (0 otherwise), so it fits a CI step;
+`-f json` prints a machine-readable result. Rules without any `# expect:`
+sample are listed as untested but do not fail.
 
 ## Explanations and fixes
 

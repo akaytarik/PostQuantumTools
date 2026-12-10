@@ -230,7 +230,7 @@ fn blocks(src: &str) -> (Vec<Block>, Vec<Issue>) {
     for (i, raw) in src.lines().enumerate() {
         let line = i + 1;
         let l = raw.trim();
-        if l == "[[rule]]" {
+        if l.split('#').next().unwrap_or("").replace(' ', "") == "[[rule]]" {
             out.push(Block {
                 line,
                 id: None,
@@ -243,8 +243,15 @@ fn blocks(src: &str) -> (Vec<Block>, Vec<Issue>) {
             && let Some(v) = l.strip_prefix("id")
             && let Some(v) = v.trim_start().strip_prefix('=')
         {
-            let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
-            b.id = Some(v.to_string());
+            // A basic or literal TOML string, maybe followed by a comment.
+            let v = v.trim();
+            let id = v
+                .chars()
+                .next()
+                .filter(|q| *q == '"' || *q == '\'')
+                .and_then(|q| v[1..].split(q).next())
+                .unwrap_or(v);
+            b.id = Some(id.to_string());
             continue;
         }
         let Some(comment) = l.strip_prefix('#') else {
@@ -415,10 +422,20 @@ pub fn validate(paths: &[PathBuf]) -> Result<Validation> {
                 }
             };
             let (blocks, sample_errors) = blocks(&src);
+            // `[[rule]]` tables keep their order, so the n-th header is the
+            // n-th rule; the id is the fallback should the counts differ.
+            let block_of = |i: usize, id: &str| -> Option<&Block> {
+                if blocks.len() == compiled.len() {
+                    blocks.get(i)
+                } else {
+                    blocks.iter().find(|b| b.id.as_deref() == Some(id))
+                }
+            };
             let mut results: Vec<RuleResult> = compiled
                 .iter()
-                .map(|r| {
-                    let block = blocks.iter().find(|b| b.id.as_deref() == Some(&r.id));
+                .enumerate()
+                .map(|(i, r)| {
+                    let block = block_of(i, &r.id);
                     let mut errors = Vec::new();
                     if builtin.contains(&r.id) {
                         errors.push(Issue::new("builtin_id", vec![("id", r.id.clone())]));
@@ -439,12 +456,18 @@ pub fn validate(paths: &[PathBuf]) -> Result<Validation> {
                 .collect();
             // Each rule is checked on its own, so another rule of the pack
             // cannot hide its finding.
-            for (rule, res) in compiled.into_iter().zip(results.iter_mut()) {
-                let samples: Vec<Sample> = blocks
-                    .iter()
-                    .find(|b| b.id.as_deref() == Some(&rule.id))
-                    .map(|b| b.samples.clone())
-                    .unwrap_or_default();
+            let samples_of: Vec<Vec<Sample>> = compiled
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    block_of(i, &r.id)
+                        .map(|b| b.samples.clone())
+                        .unwrap_or_default()
+                })
+                .collect();
+            for ((rule, res), samples) in
+                compiled.into_iter().zip(results.iter_mut()).zip(samples_of)
+            {
                 let set = RuleSet::from_rules(vec![rule])?;
                 let rule = &set.rules[0];
                 res.samples = samples.iter().map(|s| run_sample(&set, rule, s)).collect();
@@ -648,6 +671,19 @@ operation = "digest"
         assert!(text.contains("✗"));
         assert!(text.contains("yerleşik"), "{text}");
         assert!(!text.contains("built-in"), "{text}");
+    }
+
+    #[test]
+    fn ids_with_trailing_comments_keep_their_samples() {
+        let (b, errors) = blocks(
+            "[[rule]]  # first\nid = 'a.b'   # dotted\n# expect: x\n[[ rule ]]\nid = \"c\" # x\n# ok: y\n",
+        );
+        assert!(errors.is_empty());
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].id.as_deref(), Some("a.b"));
+        assert_eq!(b[0].samples.len(), 1);
+        assert_eq!(b[1].id.as_deref(), Some("c"));
+        assert_eq!(b[1].samples[0].kind, SampleKind::Ok);
     }
 
     #[test]

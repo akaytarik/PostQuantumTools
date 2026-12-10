@@ -17,7 +17,7 @@ jobs:
         uses: akaytarik/PostQuantumTools@main
         with:
           path: .
-          profile: nist          # nist, cnsa2, eu, us-federal, uk, au, ca, tr
+          profile: nist          # nist, cnsa2, eu, us-federal, uk, au, ca, bsi, anssi, pci, tr, custom
           fail-on: high          # critical, high, medium, low, never
           lang: en               # en, tr
       - uses: actions/upload-artifact@v4
@@ -27,12 +27,44 @@ jobs:
           path: ${{ steps.pq.outputs.report-dir }}
 ```
 
-Inputs: `path`, `profile`, `fail-on`, `baseline`, `sarif`, `lang`, `args`
-(extra `pqtools scan` arguments), `version` (`source` builds the action's own
-checkout; a tag such as `v0.1.0` installs that release with cargo).
+Inputs: `path`, `profile`, `fail-on`, `baseline`, `sarif`, `lang`,
+`changed-since`, `args` (extra `pqtools scan` arguments) and `version`.
+
+Installation: with `version` empty, an action pinned to a release tag
+(`uses: akaytarik/PostQuantumTools@v0.1.0`) downloads that release's binary
+for the runner (Linux x64 musl, Linux arm64, macOS arm64/x64, Windows x64),
+checks it against the release's `SHA256SUMS` and only then runs it. If the
+release has no binary for the runner, or the checksum does not match, the
+action warns and builds the tag with `cargo install --locked`. Pinned to a
+branch or commit (`@main`), or with `version: source`, it builds its own
+checkout. `version: v0.1.0` picks a release explicitly.
 
 Outputs: `readiness`, `grade`, `findings`, `report-dir` (holds `report.json`,
 `report.sarif`, `report.html`, `report.cdx.json`, `report.md`).
+
+## Scan only what a pull request changes
+
+`changed-since` (`scan --changed-since <ref>`) limits the scan to files that
+differ from a commit: modified, added, renamed or copied files, staged or not,
+plus untracked files that are not ignored. Deleted files are skipped. The
+checkout needs the history:
+
+```yaml
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: akaytarik/PostQuantumTools@main
+        with:
+          changed-since: ${{ github.event.pull_request.base.sha }}
+          fail-on: high
+```
+
+pqtools runs git with its file-system monitor, external diff drivers and text
+conversion turned off, so the scanned repository's own git configuration
+cannot make the scan run programs; references that start with `-` are
+refused. The report records the reference (`scan.changed_since`) and the
+dashboard shows it. Combine it with `--baseline` to see only new debt in the
+changed files.
 
 ## Fail only on new findings
 

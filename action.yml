@@ -10,7 +10,7 @@ inputs:
     description: "Files or directories to scan (space separated)."
     default: "."
   profile:
-    description: "Compliance profile: nist, cnsa2, eu, us-federal, uk, au, ca, tr."
+    description: "Compliance profile: nist, cnsa2, eu, us-federal, uk, au, ca, bsi, anssi, pci, tr, custom (custom needs [risk.custom_profile] in .pqtools.toml)."
     default: "nist"
   fail-on:
     description: "Fail when an active finding reaches this severity (critical, high, medium, low, never)."
@@ -24,12 +24,15 @@ inputs:
   lang:
     description: "Report language: en or tr."
     default: "en"
+  changed-since:
+    description: "Scan only files that differ from this git commit, branch or tag (e.g. the pull request base SHA); needs the history, e.g. actions/checkout with fetch-depth: 0."
+    default: ""
   args:
     description: "Extra arguments passed to `pqtools scan`."
     default: ""
   version:
-    description: "pqtools version to install (a release tag such as v0.1.0), or 'source' to build this action's checkout."
-    default: "source"
+    description: "pqtools release to install (a tag such as v0.1.0). Empty: the release this action is pinned to (uses: ...@v0.1.0), otherwise built from this action's checkout. 'source' always builds from the checkout. Release binaries are verified against the release's SHA256SUMS; when none fits the runner, the tag is built with cargo install."
+    default: ""
 
 outputs:
   readiness:
@@ -52,16 +55,53 @@ runs:
       shell: bash
       env:
         PQ_VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
         ACTION_PATH: ${{ github.action_path }}
+        PQ_REPO: akaytarik/PostQuantumTools
       run: |
         set -euo pipefail
-        if [ "$PQ_VERSION" = "source" ]; then
-          cargo install --locked --quiet --root "$RUNNER_TEMP/pqtools" --path "$ACTION_PATH"
-        else
-          cargo install --locked --quiet --root "$RUNNER_TEMP/pqtools" \
-            --git https://github.com/akaytarik/PostQuantumTools --tag "$PQ_VERSION" pqtools
+        root="$RUNNER_TEMP/pqtools"
+        mkdir -p "$root/bin"
+        echo "$root/bin" >> "$GITHUB_PATH"
+        tag="$PQ_VERSION"
+        if [ -z "$tag" ] && [[ "$ACTION_REF" =~ ^v[0-9] ]]; then tag="$ACTION_REF"; fi
+        if [ -z "$tag" ] || [ "$tag" = "source" ]; then
+          echo "Building pqtools from the action checkout"
+          cargo install --locked --quiet --root "$root" --path "$ACTION_PATH"
+          exit 0
         fi
-        echo "$RUNNER_TEMP/pqtools/bin" >> "$GITHUB_PATH"
+        if ! [[ "$tag" =~ ^v?[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+          echo "::error::version '$tag' is not a release tag"; exit 1
+        fi
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64) target=x86_64-unknown-linux-musl; ext=tar.gz ;;
+          Linux/ARM64) target=aarch64-unknown-linux-gnu; ext=tar.gz ;;
+          macOS/ARM64) target=aarch64-apple-darwin; ext=tar.gz ;;
+          macOS/X64) target=x86_64-apple-darwin; ext=tar.gz ;;
+          Windows/X64) target=x86_64-pc-windows-msvc; ext=zip ;;
+          *) target="" ;;
+        esac
+        sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+        prebuilt() {
+          [ -n "$target" ] || return 1
+          local name="pqtools-$tag-$target" dir; dir="$(mktemp -d)"
+          local base="https://github.com/$PQ_REPO/releases/download/$tag"
+          curl -fsSL --retry 3 -o "$dir/SHA256SUMS" "$base/SHA256SUMS" || return 1
+          curl -fsSL --retry 3 -o "$dir/$name.$ext" "$base/$name.$ext" || return 1
+          local want; want="$(awk -v f="$name.$ext" '$2 == f || $2 == "*" f { print $1 }' "$dir/SHA256SUMS")"
+          local got; got="$(sha256 "$dir/$name.$ext")"
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "::warning::$name.$ext does not match SHA256SUMS of $tag"; return 1
+          fi
+          if [ "$ext" = zip ]; then (cd "$dir" && 7z x -y "$name.zip" >/dev/null); else tar xzf "$dir/$name.$ext" -C "$dir"; fi
+          if [ -f "$dir/$name/pqtools.exe" ]; then cp "$dir/$name/pqtools.exe" "$root/bin/"; else install -m 0755 "$dir/$name/pqtools" "$root/bin/pqtools"; fi
+          echo "Installed the $tag release binary for $target (SHA-256 $got)"
+        }
+        if ! prebuilt; then
+          echo "No verified release binary for $RUNNER_OS/$RUNNER_ARCH: building $tag with cargo install"
+          cargo install --locked --quiet --root "$root" --git "https://github.com/$PQ_REPO" --tag "$tag" pqtools
+        fi
+        "$root/bin/pqtools" --version
 
     - name: Scan
       id: scan
@@ -73,12 +113,14 @@ runs:
         PQ_BASELINE: ${{ inputs.baseline }}
         PQ_LANG: ${{ inputs.lang }}
         PQ_ARGS: ${{ inputs.args }}
+        PQ_CHANGED_SINCE: ${{ inputs.changed-since }}
       run: |
         set -uo pipefail
         out="$RUNNER_TEMP/pqtools-report"
         mkdir -p "$out"
         extra=()
         if [ -n "$PQ_BASELINE" ]; then extra+=(--baseline "$PQ_BASELINE"); fi
+        if [ -n "$PQ_CHANGED_SINCE" ]; then extra+=(--changed-since "$PQ_CHANGED_SINCE"); fi
         # shellcheck disable=SC2086
         pqtools --lang "$PQ_LANG" --color never scan $PQ_PATH $PQ_ARGS "${extra[@]}" \
           --profile "$PQ_PROFILE" --fail-on "$PQ_FAIL_ON" -q \
