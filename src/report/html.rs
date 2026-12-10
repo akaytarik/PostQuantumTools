@@ -164,9 +164,13 @@ fn path_html(p: &str) -> String {
 }
 
 fn location_html(f: &Finding) -> String {
-    match (&f.location.path, f.location.line) {
+    let loc = match (&f.location.path, f.location.line) {
         (Some(p), Some(l)) => format!("<code>{}:{}</code>", path_html(p), l),
         _ => format!("<code>{}</code>", path_html(&f.location.display())),
+    };
+    match f.context.get(crate::owners::CONTEXT_KEY) {
+        Some(w) => format!("{loc}<div class=\"muted small\">{}</div>", esc(w)),
+        None => loc,
     }
 }
 
@@ -184,6 +188,369 @@ fn bar_rows(o: &mut String, rows: &[(String, usize, String)]) {
         );
     }
     o.push_str("</div>");
+}
+
+/// The CRQC timeline model (`pqtools exposure`): when a CRQC may exist and
+/// what each year of migration delay costs harvest-exposed data.
+fn exposure_card(o: &mut String, r: &ScanReport, lang: Lang) {
+    use crate::exposure::{analyse, band, pct, point_labels};
+    let e = analyse(r, Default::default(), lang);
+    if e.findings.is_empty() {
+        return;
+    }
+    let tr = |k: &str| esc(&t(lang, k));
+    let _ = write!(
+        o,
+        "<section class=\"card\" id=\"exposure\"><h2>{}</h2><p class=\"muted small\">{}</p>",
+        tr("exposure.title"),
+        esc(&crate::i18n::tf(
+            lang,
+            "exposure.model",
+            &[
+                ("source", e.survey.source),
+                ("y1", "10"),
+                (
+                    "p1",
+                    &crate::exposure::range(
+                        lang,
+                        crate::exposure::Band {
+                            low: e.survey.horizons[0].1,
+                            mid: 0.0,
+                            high: e.survey.horizons[0].2
+                        }
+                    )
+                ),
+                ("y2", "15"),
+                (
+                    "p2",
+                    &crate::exposure::range(
+                        lang,
+                        crate::exposure::Band {
+                            low: e.survey.horizons[1].1,
+                            mid: 0.0,
+                            high: e.survey.horizons[1].2
+                        }
+                    )
+                ),
+            ]
+        ))
+    );
+    if e.harvest_findings > 0 {
+        let _ = write!(
+            o,
+            "<p><b>{}</b></p>",
+            esc(&crate::exposure::headline(&e, lang))
+        );
+    }
+    let _ = write!(
+        o,
+        "<h2 style=\"margin-top:14px\">{}</h2><div class=\"rows\" style=\"grid-template-columns:minmax(110px,max-content) 1fr max-content\">",
+        tr("exposure.arrival")
+    );
+    for y in &e.crqc_by_year {
+        let label = crate::i18n::tf(lang, "exposure.by_year", &[("year", &y.year.to_string())]);
+        let b = y.probability;
+        let _ = write!(
+            o,
+            "<div class=\"name\">{l}</div><div class=\"lane\"><span class=\"bar\" tabindex=\"0\" role=\"img\" aria-label=\"{l}: {v}\" data-tip=\"{v}\" style=\"width:{w:.1}%\"></span></div><div class=\"num\" style=\"white-space:nowrap\">{v}</div>",
+            l = esc(&label),
+            v = esc(&band(lang, b)),
+            w = (b.mid * 100.0).max(0.5),
+        );
+    }
+    let _ = write!(
+        o,
+        "</div><p class=\"muted small\">{}</p>",
+        esc(&crate::i18n::tf(
+            lang,
+            "exposure.median",
+            &[
+                ("year", &format!("{}", e.median_year.floor())),
+                ("p10", &format!("{}", e.p10_year.floor())),
+                ("p90", &format!("{}", e.p90_year.floor())),
+            ]
+        ))
+    );
+    if !e.delay.is_empty() {
+        let labels = point_labels(&e, lang);
+        let _ = write!(
+            o,
+            "<h2 style=\"margin-top:14px\">{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>{}</th>",
+            tr("exposure.harvest"),
+            tr("exposure.done_by")
+        );
+        for l in &labels {
+            let _ = write!(o, "<th style=\"text-align:right\">{}</th>", esc(l));
+        }
+        o.push_str("</tr></thead><tbody>");
+        for row in &e.delay {
+            let _ = write!(
+                o,
+                "<tr><td>{}</td>",
+                esc(&crate::i18n::tf(
+                    lang,
+                    "exposure.secrets",
+                    &[
+                        ("years", &row.shelf_life.to_string()),
+                        ("n", &row.findings.to_string())
+                    ]
+                ))
+            );
+            for b in &row.by_migration {
+                let _ = write!(
+                    o,
+                    "<td class=\"n\" title=\"{}\">{}</td>",
+                    esc(&band(lang, *b)),
+                    esc(&pct(lang, b.mid))
+                );
+            }
+            o.push_str("</tr>");
+        }
+        o.push_str("</tbody></table></div>");
+        if let Some((years, slope)) = crate::exposure::delay_slope(&e) {
+            let _ = write!(
+                o,
+                "<p class=\"small\">{}</p>",
+                esc(&crate::i18n::tf(
+                    lang,
+                    "exposure.delay",
+                    &[
+                        ("points", &crate::exposure::decimal(lang, slope)),
+                        ("years", &years.to_string())
+                    ]
+                ))
+            );
+        }
+    }
+    let _ = write!(
+        o,
+        "<p class=\"muted small\">{} <code>pqtools exposure report.json</code></p></section>",
+        esc(&crate::i18n::tf(
+            lang,
+            "exposure.disclaimer",
+            &[("today", &e.today)]
+        ))
+    );
+}
+
+/// Captured traffic (`pqtools sniff`): shares, the harvestable volume, why
+/// sessions were classical and the most exposed endpoints.
+fn traffic_card(o: &mut String, r: &ScanReport, lang: Lang) {
+    use crate::sniff::{TrafficView, human_bytes, percent};
+    let (Some(ts), Some(v)) = (&r.traffic, TrafficView::of(r)) else {
+        return;
+    };
+    let tr = |k: &str| esc(&t(lang, k));
+    let pct = |n: u64| tf(lang, "report.pct", &[("n", &n.to_string())]);
+    let _ = write!(
+        o,
+        "<section class=\"card\" id=\"traffic\"><h2>{}</h2><p class=\"muted\">{}</p><div class=\"tiles\">",
+        tr("report.traffic"),
+        esc(&super::traffic_meta(ts, lang))
+    );
+    let mut tiles: Vec<(String, String)> = vec![
+        (t(lang, "report.traffic_sessions"), ts.sessions.to_string()),
+        (
+            t(lang, "report.traffic_pq_sessions"),
+            pct(v.pq_sessions_pct),
+        ),
+    ];
+    if v.has_bytes {
+        tiles.push((t(lang, "report.traffic_pq_bytes"), pct(v.pq_bytes_pct)));
+        tiles.push((
+            t(lang, "report.traffic_harvest"),
+            human_bytes(ts.harvestable_bytes),
+        ));
+    }
+    tiles.push((
+        t(lang, "report.traffic_server_declined"),
+        ts.server_declined.to_string(),
+    ));
+    for (l, val) in &tiles {
+        let _ = write!(
+            o,
+            "<div class=\"tile\"><div class=\"lbl\">{}</div><div class=\"val\">{}</div></div>",
+            esc(l),
+            esc(val)
+        );
+    }
+    o.push_str("</div>");
+    // Every session in exactly one part.
+    let parts: [(&str, u64, &str, &str); 6] = [
+        ("report.traffic_pq_sessions", ts.pq_sessions, "s-info", ""),
+        ("report.traffic_draft", ts.draft_sessions, "s-low", ""),
+        (
+            "report.traffic_server_declined",
+            ts.server_declined,
+            "s-critical",
+            "",
+        ),
+        ("report.traffic_client_no_pq", ts.client_no_pq, "s-high", ""),
+        (
+            "report.traffic_cause_unknown",
+            v.cause_unknown,
+            "s-medium",
+            " dark-ink",
+        ),
+        (
+            "report.traffic_outcome_unknown",
+            ts.unknown_sessions,
+            "s-low",
+            "",
+        ),
+    ];
+    if ts.sessions > 0 {
+        let _ = write!(
+            o,
+            "<h2 style=\"margin-top:18px\">{}</h2><div class=\"segbar\" role=\"img\" aria-label=\"{}\">",
+            tr("report.traffic_sessions"),
+            tr("report.traffic_sessions")
+        );
+        for (k, n, class, ink) in parts {
+            if n == 0 {
+                continue;
+            }
+            let share = n as f64 / ts.sessions as f64 * 100.0;
+            let label = if share >= 7.0 {
+                n.to_string()
+            } else {
+                String::new()
+            };
+            let tip = format!("{}: {n} ({})", t(lang, k), pct(percent(n, ts.sessions)));
+            let _ = write!(
+                o,
+                "<div class=\"seg {class}{ink}\" tabindex=\"0\" data-tip=\"{tip}\" aria-label=\"{tip}\" style=\"flex:{n} 1 0\">{label}</div>",
+                tip = esc(&tip),
+            );
+        }
+        o.push_str("</div><div class=\"legend\">");
+        for (k, n, class, _) in parts {
+            if n > 0 {
+                let _ = write!(
+                    o,
+                    "<span><span class=\"key {class}\"></span>{} ({n})</span>",
+                    tr(k)
+                );
+            }
+        }
+        o.push_str("</div>");
+    }
+    let notes: Vec<String> = [
+        ("report.traffic_legacy", ts.legacy_tls),
+        ("report.traffic_static_rsa", ts.static_rsa),
+    ]
+    .iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(k, n)| format!("{}: {n}", t(lang, k)))
+    .collect();
+    if !notes.is_empty() {
+        let _ = write!(o, "<p class=\"muted\">{}</p>", esc(&notes.join(" · ")));
+    }
+    if v.servers_to_fix > 0 {
+        let _ = write!(
+            o,
+            "<p><strong>{}</strong></p>",
+            esc(&tf(
+                lang,
+                "report.traffic_fix_servers",
+                &[
+                    ("servers", &v.servers_to_fix.to_string()),
+                    ("now", &pct(v.pq_sessions_pct)),
+                    ("after", &pct(v.pq_pct_after_fix)),
+                ]
+            ))
+        );
+    }
+    if !v.has_bytes && ts.sessions > 0 {
+        let _ = write!(
+            o,
+            "<p class=\"muted\">{}: {}</p>",
+            tr("report.traffic_bytes"),
+            tr("report.traffic_no_bytes")
+        );
+    }
+    // Per protocol.
+    let protocols = super::protocols_in_order(ts);
+    if !protocols.is_empty() {
+        let _ = write!(
+            o,
+            "<h2 style=\"margin-top:18px\">{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th>",
+            tr("report.traffic_by_protocol"),
+            tr("report.protocol"),
+            tr("report.traffic_sessions"),
+            tr("report.traffic_pq_sessions"),
+        );
+        if v.has_bytes {
+            let _ = write!(
+                o,
+                "<th>{}</th><th>{}</th>",
+                tr("report.traffic_bytes"),
+                tr("report.traffic_pq_bytes")
+            );
+        }
+        o.push_str("</tr></thead><tbody>");
+        for (p, c) in protocols {
+            let _ = write!(
+                o,
+                "<tr><td>{}</td><td>{}</td><td>{}</td>",
+                esc(&super::protocol_label(p)),
+                c.sessions,
+                esc(&pct(percent(c.pq_sessions, c.sessions)))
+            );
+            if v.has_bytes {
+                let _ = write!(
+                    o,
+                    "<td>{}</td><td>{}</td>",
+                    esc(&human_bytes(c.bytes)),
+                    esc(&pct(percent(c.pq_bytes, c.bytes)))
+                );
+            }
+            o.push_str("</tr>");
+        }
+        o.push_str("</tbody></table></div>");
+    }
+    if !ts.top_exposed.is_empty() {
+        let _ = write!(
+            o,
+            "<h2 style=\"margin-top:18px\">{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>Endpoint</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            tr("report.traffic_top"),
+            tr("report.traffic_server_name"),
+            tr("report.protocol"),
+            tr("report.traffic_sessions_col"),
+            tr("report.traffic_harvest"),
+        );
+        for e in &ts.top_exposed {
+            let _ = write!(
+                o,
+                "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                esc(&e.endpoint),
+                esc(e.server_name.as_deref().unwrap_or("—")),
+                esc(&super::protocol_label(&e.protocol)),
+                e.sessions,
+                if v.has_bytes {
+                    esc(&human_bytes(e.harvestable_bytes))
+                } else {
+                    "—".into()
+                }
+            );
+        }
+        o.push_str("</tbody></table></div>");
+    }
+    if !ts.key_exchange.is_empty() {
+        let mut k: Vec<(String, usize, String)> = ts
+            .key_exchange
+            .iter()
+            .map(|(n, c)| (n.clone(), *c as usize, format!("{n}: {c}")))
+            .collect();
+        k.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let _ = write!(
+            o,
+            "<h2 style=\"margin-top:18px\">{}</h2>",
+            tr("report.traffic_kex")
+        );
+        bar_rows(o, &k);
+    }
+    o.push_str("</section>");
 }
 
 pub fn render(r: &ScanReport, lang: Lang) -> String {
@@ -212,7 +579,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         tr("report.profile"),
         esc(profile.map(|p| p.name).unwrap_or(&r.scan.profile)),
         tr("report.generated"),
-        esc(&r.scan.finished_at),
+        esc(&super::display_time(&r.scan.finished_at)),
         esc(&r.tool.version)
     );
 
@@ -265,6 +632,8 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         );
     }
     o.push_str("</div></section>");
+
+    traffic_card(&mut o, r, lang);
 
     // Readiness by area + severity split.
     o.push_str("<div class=\"grid\">");
@@ -410,17 +779,57 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         o.push_str("</section>");
     }
 
+    // Open work per CODEOWNERS owner.
+    if !s.by_owner.is_empty() {
+        let _ = write!(
+            o,
+            "<section class=\"card\" id=\"owners\"><h2>{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>{}</th><th style=\"text-align:right\">{}</th><th style=\"text-align:right\">{}</th><th style=\"text-align:right\">{}</th><th style=\"text-align:right\">HNDL</th><th style=\"text-align:right\">{}</th><th>{}</th></tr></thead><tbody>",
+            tr("report.owners"),
+            tr("report.owner"),
+            tr("report.findings"),
+            esc(&crate::i18n::capitalize(
+                lang,
+                &t(lang, "severity.critical")
+            )),
+            esc(&crate::i18n::capitalize(lang, &t(lang, "severity.high"))),
+            tr("report.auto_fixable"),
+            tr("report.next_deadline")
+        );
+        for l in &s.by_owner {
+            let name = if l.owner.is_empty() {
+                format!("<i class=\"muted\">{}</i>", tr("report.unowned"))
+            } else {
+                format!("<code>{}</code>", esc(&l.owner))
+            };
+            let _ = write!(
+                o,
+                "<tr><td>{name}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"nw\">{}</td></tr>",
+                l.findings,
+                l.critical,
+                l.high,
+                l.hndl,
+                l.auto_fix,
+                esc(l.next_deadline.as_deref().unwrap_or("—"))
+            );
+        }
+        o.push_str("</tbody></table></div><p class=\"muted small\"><code>pqtools report report.json --owner @org/team -o team.html</code></p></section>");
+    }
+
+    // Quantum exposure model.
+    exposure_card(&mut o, r, lang);
+
     // Migration plan summary.
     let plan = crate::plan::build(r, lang);
     if !plan.waves.is_empty() {
         let _ = write!(
             o,
-            "<section class=\"card\"><h2>{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            "<section class=\"card\"><h2>{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
             tr("report.plan"),
             tr("report.summary"),
             tr("report.findings"),
             tr("plan.effort_label"),
-            tr("report.deadline")
+            tr("report.deadline"),
+            tr("plan.readiness_after")
         );
         for (i, w) in plan.waves.iter().enumerate() {
             let n: usize = w.items.iter().map(|it| it.findings).sum();
@@ -435,9 +844,37 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
                 .map(|(e, c)| format!("{}×{c}", t(lang, &format!("plan.effort.{e}"))))
                 .collect::<Vec<_>>()
                 .join(" · ");
+            let after = match plan.projection.get(i) {
+                Some(x) => format!(
+                    "{sc}/100 ({g})<div class=\"meter\" role=\"meter\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"{sc}\" aria-label=\"{label}\" style=\"width:110px;margin-top:4px\"><i style=\"width:{sc}%;background:{c}\"></i></div>",
+                    sc = x.readiness_score,
+                    g = esc(&x.grade),
+                    label = esc(&tr("plan.readiness_after")),
+                    c = meter_color(x.readiness_score),
+                ),
+                None => "—".into(),
+            };
+            let fixable: usize = w
+                .items
+                .iter()
+                .filter(|it| it.auto_fix)
+                .map(|it| it.findings)
+                .sum();
+            let auto = if fixable > 0 {
+                format!(
+                    "<div class=\"small\">⚙ {}</div>",
+                    esc(&tf(
+                        lang,
+                        "plan.auto_fix_wave",
+                        &[("n", &fixable.to_string())]
+                    ))
+                )
+            } else {
+                String::new()
+            };
             let _ = write!(
                 o,
-                "<tr><td class=\"n\">{}</td><td><b>{}</b><div class=\"muted small\">{}</div></td><td class=\"n\">{}</td><td class=\"nw\">{}</td><td class=\"nw\">{}</td></tr>",
+                "<tr><td class=\"n\">{}</td><td><b>{}</b><div class=\"muted small\">{}</div>{auto}</td><td class=\"n\">{}</td><td class=\"nw\">{}</td><td class=\"nw\">{}</td><td class=\"nw\">{after}</td></tr>",
                 i + 1,
                 esc(&w.title),
                 esc(&w.description),
@@ -448,7 +885,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         }
         let _ = write!(
             o,
-            "</tbody></table></div><p class=\"muted small\"><code>pqtools plan -f markdown -o plan.md</code></p></section>"
+            "</tbody></table></div><p class=\"muted small\"><code>pqtools plan -f markdown -o plan.md</code> · <code>pqtools fix --apply</code> · <code>pqtools explain &lt;rule&gt;</code></p></section>"
         );
     }
 
@@ -568,11 +1005,56 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
             tr("report.versions")
         );
         for e in &r.endpoints {
-            let ready = if e.pq_ready {
+            let mut ready = if e.pq_ready {
                 format!("<span class=\"ok\">✓ {}</span>", tr("report.yes"))
             } else {
                 format!("✕ {}", tr("report.no"))
             };
+            match (e.hybrid_first_flight, e.client_hello_bytes) {
+                (Some(true), Some(n)) => {
+                    let _ = write!(
+                        ready,
+                        "<br><small class=\"muted\">{} ✓ {n} B</small>",
+                        tr("report.first_flight")
+                    );
+                    if e.pq_verified == Some(true) {
+                        let _ = write!(
+                            ready,
+                            "<br><small class=\"muted\">{} ✓</small>",
+                            tr("report.pq_verified")
+                        );
+                    }
+                }
+                (Some(false), _) => {
+                    let _ = write!(ready, "<br><small>{} ✕</small>", tr("report.first_flight"));
+                }
+                _ => {}
+            }
+            let mut name = format!("<code>{}:{}</code>", esc(&e.host), e.port);
+            if let Some(x) = &e.traffic {
+                let share = tf(
+                    lang,
+                    "report.traffic_endpoint_share",
+                    &[
+                        (
+                            "pct",
+                            &tf(
+                                lang,
+                                "report.pct",
+                                &[(
+                                    "n",
+                                    &crate::sniff::percent(x.pq_sessions, x.sessions).to_string(),
+                                )],
+                            ),
+                        ),
+                        ("n", &x.sessions.to_string()),
+                    ],
+                );
+                let _ = write!(ready, "<br><small class=\"muted\">{}</small>", esc(&share));
+                if let Some(sni) = x.server_names.first() {
+                    let _ = write!(name, "<br><small class=\"muted\">{}</small>", esc(sni));
+                }
+            }
             let group = if e.pq_groups.is_empty() {
                 e.negotiated_group
                     .clone()
@@ -583,9 +1065,8 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
             };
             let _ = write!(
                 o,
-                "<tr><td><code>{}:{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                esc(&e.host),
-                e.port,
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                name,
                 esc(&e.protocol),
                 ready,
                 esc(&group),

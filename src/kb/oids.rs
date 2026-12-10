@@ -398,7 +398,7 @@ pub static OIDS: &[OidInfo] = &[
     ),
     // --- Hash functions --------------------------------------------------------
     o("1.2.840.113549.2.4", "md4", None, None, "md4"),
-    o("1.2.840.113549.2.2", "md4", None, None, "md2"),
+    o("1.2.840.113549.2.2", "md2", None, None, "md2"),
     o("1.2.840.113549.2.5", "md5", None, None, "md5"),
     o("1.3.14.3.2.26", "sha1", None, None, "sha1"),
     o(
@@ -505,7 +505,8 @@ pub fn is_composite_mldsa(oid: &str) -> bool {
 /// Hash id/param pair for the `hash` field of a signature OID (e.g. `sha256` → (`sha2`, `256`)).
 pub fn hash_ref(hash: &str) -> (&'static str, Option<String>) {
     match hash {
-        "md2" | "md4" => ("md4", None),
+        "md2" => ("md2", None),
+        "md4" => ("md4", None),
         "md5" => ("md5", None),
         "sha1" => ("sha1", None),
         h if h.starts_with("sha3-") => ("sha3", Some(h.trim_start_matches("sha3-").to_string())),

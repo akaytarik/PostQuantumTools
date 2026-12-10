@@ -1,0 +1,2 @@
+xpack.security.http.ssl.enabled: true
+xpack.security.http.ssl.supported_protocols: [ "TLSv1.2", "TLSv1.1" ]

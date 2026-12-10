@@ -74,7 +74,8 @@ pub fn infer_primitive(alg_id: &str, op: Operation, explicit: Option<Primitive>)
         Operation::Encapsulate | Operation::Decapsulate if has(Primitive::Kem) => Primitive::Kem,
         Operation::Encrypt | Operation::Decrypt if has(Primitive::Pke) => Primitive::Pke,
         Operation::Digest if has(Primitive::Hash) => Primitive::Hash,
-        Operation::Mac if has(Primitive::Mac) => Primitive::Mac,
+        // A hash used through a MAC API is HMAC.
+        Operation::Mac if has(Primitive::Mac) || has(Primitive::Hash) => Primitive::Mac,
         // Key generation/loading of a multi-purpose algorithm (RSA, EC): use unknown.
         Operation::Keygen | Operation::KeyLoad | Operation::Usage | Operation::Certificate
             if prims
@@ -103,9 +104,25 @@ pub fn infer_primitive(alg_id: &str, op: Operation, explicit: Option<Primitive>)
 pub fn finish(d: Draft, lang: Lang) -> Finding {
     let k = kb();
     let class = k.classify(&d.algorithm);
-    let status = d.status.unwrap_or(class.status);
+    let mut status = d.status.unwrap_or(class.status);
+    // HMAC does not rely on collision resistance: HMAC-MD5 and HMAC-SHA-1 are
+    // not broken (RFC 6151, RFC 2104 analysis) but are being phased out, so
+    // they are weak rather than "remove now".
+    if d.status.is_none()
+        && d.operation == Operation::Mac
+        && status == QuantumStatus::Broken
+        && matches!(d.algorithm.id.as_str(), "md5" | "sha1")
+    {
+        status = QuantumStatus::Weak;
+    }
     let primitive = infer_primitive(&d.algorithm.id, d.operation, d.primitive);
+    // Harvest-now-decrypt-later is a property of public-key key establishment
+    // (RSA/ECDH/DH recorded today, broken by a future quantum computer).
+    // Symmetric ciphers, MACs and hashes encrypting data are not exposed that
+    // way: a legacy cipher such as 3DES is a problem today, not later.
     let hndl = status.needs_action()
+        && !primitive.is_symmetric()
+        && primitive != Primitive::Hash
         && (primitive.is_key_establishment() || d.operation.protects_confidentiality());
     let title = d
         .title
@@ -319,5 +336,22 @@ mod tests {
         dedup_same_line(&mut s);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].rule_id, "b", "an unsuppressed finding wins");
+    }
+
+    #[test]
+    fn harvest_now_decrypt_later_is_for_public_key_confidentiality() {
+        let k = kb();
+        let draft = |alg: &str, op: Operation| {
+            finish(
+                Draft::new("t", Category::Code, k.algorithm_ref(alg, None, None), op),
+                Lang::En,
+            )
+        };
+        assert!(draft("rsa", Operation::Encrypt).hndl, "RSA key transport");
+        assert!(draft("ecdh", Operation::KeyAgreement).hndl);
+        assert!(!draft("rsa", Operation::Sign).hndl, "signatures");
+        assert!(!draft("3des", Operation::Encrypt).hndl, "symmetric cipher");
+        assert!(!draft("rc4", Operation::Decrypt).hndl);
+        assert!(!draft("md5", Operation::Digest).hndl);
     }
 }

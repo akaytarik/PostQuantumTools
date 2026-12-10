@@ -169,6 +169,10 @@ pub fn build(r: &ScanReport, lang: Lang) -> Value {
                 "security-severity": f.severity.security_severity(),
             }
         });
+        let owners = crate::owners::of(f);
+        if !owners.is_empty() {
+            res["properties"]["owners"] = json!(owners);
+        }
         if let Some(reason) = &f.suppressed {
             res["suppressions"] = json!([{
                 "kind": if reason == "inline" { "inSource" } else { "external" },

@@ -65,6 +65,25 @@ pub struct WorkItem {
     pub effort: Effort,
     pub locations: Vec<String>,
     pub finding_ids: Vec<String>,
+    /// `pqtools fix` can rewrite these findings.
+    #[serde(default)]
+    pub auto_fix: bool,
+    /// CODEOWNERS owners of the files, the one with most findings first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owners: Vec<String>,
+}
+
+/// Owners of a group of findings, by number of findings (then name).
+fn owners_of(fs: &[&Finding]) -> Vec<String> {
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+    for f in fs {
+        for o in crate::owners::of(f) {
+            *count.entry(o).or_default() += 1;
+        }
+    }
+    let mut v: Vec<(&str, usize)> = count.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    v.into_iter().map(|(o, _)| o.to_string()).collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -82,6 +101,77 @@ pub struct Plan {
     pub readiness_score: u8,
     pub grade: String,
     pub waves: Vec<Wave>,
+    /// Readiness once each wave (and the ones before it) is done.
+    pub projection: Vec<Projection>,
+}
+
+/// The readiness a report would have once a wave and every wave before it
+/// are done: the wave's findings migrated (key establishment to hybrid,
+/// everything else to its quantum-safe replacement) and its endpoints ready.
+#[derive(Debug, Clone, Serialize)]
+pub struct Projection {
+    pub wave: WaveId,
+    pub readiness_score: u8,
+    pub grade: String,
+    /// Findings that still need action afterwards.
+    pub remaining: usize,
+}
+
+/// Marks the planned findings as migrated and computes the readiness after
+/// each wave.
+fn project(report: &ScanReport, waves: &[Wave]) -> Vec<Projection> {
+    use std::collections::HashSet;
+    let mut sim = report.clone();
+    let mut out = Vec::new();
+    for w in waves {
+        let done: HashSet<&str> = w
+            .items
+            .iter()
+            .flat_map(|i| i.finding_ids.iter().map(String::as_str))
+            .collect();
+        for f in sim
+            .findings
+            .iter_mut()
+            .filter(|f| !f.is_suppressed() && done.contains(f.id.as_str()))
+        {
+            f.status = if f.primitive.is_key_establishment() || f.hndl {
+                QuantumStatus::Hybrid
+            } else {
+                QuantumStatus::Safe
+            };
+        }
+        // An endpoint is ready once none of its findings needs action.
+        let open: HashSet<&str> = sim
+            .findings
+            .iter()
+            .filter(|f| !f.is_suppressed() && f.status.needs_action())
+            .filter_map(|f| f.location.endpoint.as_deref())
+            .collect();
+        let ready: Vec<bool> = sim
+            .endpoints
+            .iter()
+            .map(|e| {
+                e.pq_ready
+                    || (e.reachable
+                        && !open.contains(e.id.as_str())
+                        && !open.contains(format!("{}:{}", e.host, e.port).as_str()))
+            })
+            .collect();
+        for (e, r) in sim.endpoints.iter_mut().zip(ready) {
+            e.pq_ready = r;
+        }
+        let (score, grade, _) = crate::risk::readiness(&sim);
+        out.push(Projection {
+            wave: w.id,
+            readiness_score: score,
+            grade: grade.to_string(),
+            remaining: sim
+                .active_findings()
+                .filter(|f| f.status.needs_action())
+                .count(),
+        });
+    }
+    out
 }
 
 pub const MAX_LOCATIONS: usize = 5;
@@ -173,6 +263,7 @@ pub fn build(report: &ScanReport, lang: Lang) -> Plan {
         files.dedup();
         let lead = fs.iter().max_by_key(|f| f.score).copied().unwrap_or(fs[0]);
         let deadline = fs.iter().filter_map(|f| f.deadline.clone()).min();
+        let auto_fix = crate::fix::is_fixable(&rule_id);
         let item = WorkItem {
             rule_id,
             algorithm,
@@ -192,6 +283,8 @@ pub fn build(report: &ScanReport, lang: Lang) -> Plan {
                 .map(|f| loc_string(f))
                 .collect(),
             finding_ids: fs.iter().map(|f| f.id.clone()).collect(),
+            auto_fix,
+            owners: owners_of(&fs),
         };
         let w = &mut waves[WaveId::ALL.iter().position(|x| *x == wave).unwrap_or(4)];
         w.items.push(item);
@@ -206,11 +299,13 @@ pub fn build(report: &ScanReport, lang: Lang) -> Plan {
         w.due = w.items.iter().filter_map(|i| i.deadline.clone()).min();
     }
     waves.retain(|w| !w.items.is_empty());
+    let projection = project(report, &waves);
     Plan {
         profile: report.scan.profile.clone(),
         readiness_score: report.summary.readiness_score,
         grade: report.summary.grade.clone(),
         waves,
+        projection,
     }
 }
 
@@ -232,10 +327,43 @@ pub fn render_text(p: &Plan, lang: Lang) -> String {
         let _ = writeln!(o, "{}", t(lang, "report.no_findings"));
         return o;
     }
-    for (i, w) in p.waves.iter().enumerate() {
+    let _ = writeln!(o, "{}", projection_line(p, lang));
+    let fixable: usize = p
+        .waves
+        .iter()
+        .flat_map(|w| &w.items)
+        .filter(|i| i.auto_fix)
+        .map(|i| i.findings)
+        .sum();
+    if fixable > 0 {
         let _ = writeln!(
             o,
-            "{}. {}{}",
+            "{}",
+            tf(lang, "plan.auto_fix_total", &[("n", &fixable.to_string())])
+        );
+    }
+    o.push('\n');
+    for (i, w) in p.waves.iter().enumerate() {
+        let after = p
+            .projection
+            .get(i)
+            .map(|x| {
+                format!(
+                    "  → {}",
+                    tf(
+                        lang,
+                        "plan.after",
+                        &[
+                            ("score", &x.readiness_score.to_string()),
+                            ("grade", &x.grade)
+                        ]
+                    )
+                )
+            })
+            .unwrap_or_default();
+        let _ = writeln!(
+            o,
+            "{}. {}{}{after}",
             i + 1,
             w.title,
             w.due
@@ -247,14 +375,19 @@ pub fn render_text(p: &Plan, lang: Lang) -> String {
         for it in &w.items {
             let _ = writeln!(
                 o,
-                "   - [{}] {} · {}{}",
+                "   - [{}] {} · {}{}{}",
                 effort_name(lang, it.effort),
                 it.algorithm,
                 it.rule_id,
                 it.replacement
                     .as_deref()
                     .map(|r| format!(" → {r}"))
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
+                if it.auto_fix {
+                    format!("  [{}]", t(lang, "plan.auto_fix"))
+                } else {
+                    String::new()
+                }
             );
             let _ = writeln!(
                 o,
@@ -279,10 +412,29 @@ pub fn render_text(p: &Plan, lang: Lang) -> String {
                     String::new()
                 }
             );
+            if !it.owners.is_empty() {
+                let _ = writeln!(
+                    o,
+                    "     {}: {}",
+                    t(lang, "plan.owners"),
+                    it.owners.join(", ")
+                );
+            }
         }
         o.push('\n');
     }
     o
+}
+
+/// `Readiness after each wave: 1 → 22 (F) · 2 → 48 (D) ...`
+fn projection_line(p: &Plan, lang: Lang) -> String {
+    let steps: Vec<String> = p
+        .projection
+        .iter()
+        .enumerate()
+        .map(|(i, x)| format!("{} → {} ({})", i + 1, x.readiness_score, x.grade))
+        .collect();
+    format!("{}: {}", t(lang, "plan.projection"), steps.join(" · "))
 }
 
 pub fn render_markdown(p: &Plan, lang: Lang) -> String {
@@ -300,6 +452,29 @@ pub fn render_markdown(p: &Plan, lang: Lang) -> String {
         let _ = writeln!(o, "{}", t(lang, "report.no_findings"));
         return o;
     }
+    let _ = writeln!(
+        o,
+        "| # | {} | {} | {} | {} |\n|---:|---|---:|---:|---|",
+        t(lang, "plan.wave_label"),
+        t(lang, "report.findings"),
+        t(lang, "plan.readiness_after"),
+        t(lang, "plan.remaining")
+    );
+    for (i, w) in p.waves.iter().enumerate() {
+        let n: usize = w.items.iter().map(|it| it.findings).sum();
+        if let Some(x) = p.projection.get(i) {
+            let _ = writeln!(
+                o,
+                "| {} | {} | {n} | {}/100 ({}) | {} |",
+                i + 1,
+                crate::report::markdown::cell(&w.title),
+                x.readiness_score,
+                x.grade,
+                x.remaining
+            );
+        }
+    }
+    o.push('\n');
     for (i, w) in p.waves.iter().enumerate() {
         let _ = writeln!(o, "## {}. {}\n", i + 1, w.title);
         let _ = writeln!(o, "{}", w.description);
@@ -318,14 +493,32 @@ pub fn render_markdown(p: &Plan, lang: Lang) -> String {
         );
         for it in &w.items {
             let more = it.findings.saturating_sub(it.locations.len());
-            let locs: Vec<String> = it.locations.iter().map(|l| format!("`{l}`")).collect();
+            let locs: Vec<String> = it
+                .locations
+                .iter()
+                .map(|l| crate::report::markdown::code(l))
+                .collect();
+            let rule = if it.auto_fix {
+                format!("{} ⚙", crate::report::markdown::code(&it.rule_id))
+            } else {
+                crate::report::markdown::code(&it.rule_id)
+            };
+            let owners = if it.owners.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "<br><sub>{}: {}</sub>",
+                    t(lang, "plan.owners"),
+                    crate::report::markdown::cell(&it.owners.join(", "))
+                )
+            };
             let _ = writeln!(
                 o,
-                "| {} | {} | `{}` | {} | {} | {}{} |",
+                "| {} | {} | {} | {} | {} | {}{}{owners} |",
                 effort_name(lang, it.effort),
-                it.algorithm.replace('|', "\\|"),
-                it.rule_id,
-                it.replacement.as_deref().unwrap_or("").replace('|', "\\|"),
+                crate::report::markdown::cell(&it.algorithm),
+                rule,
+                crate::report::markdown::cell(it.replacement.as_deref().unwrap_or("")),
                 it.findings,
                 locs.join("<br>"),
                 if more > 0 {
@@ -419,5 +612,25 @@ mod tests {
         );
         assert_eq!(p.waves[3].items[0].findings, 2);
         assert!(render_markdown(&p, Lang::Tr).contains("| O |"));
+
+        // Projected readiness only grows and reaches 100 once every wave is done.
+        assert_eq!(p.projection.len(), p.waves.len());
+        let scores: Vec<u8> = p.projection.iter().map(|x| x.readiness_score).collect();
+        assert!(scores.windows(2).all(|w| w[0] <= w[1]), "{scores:?}");
+        assert_eq!(scores.last(), Some(&100));
+        assert_eq!(p.projection.last().unwrap().remaining, 0);
+        assert!(render_text(&p, Lang::En).contains("Readiness after each wave: 1 → "));
+
+        // Baseline debt is not in the plan, so it keeps the projection below 100.
+        let mut debt = finding(
+            "z",
+            QuantumStatus::Vulnerable,
+            Primitive::Kem,
+            Category::Code,
+        );
+        debt.suppressed = Some("baseline".into());
+        r.findings.push(debt);
+        let p = build(&r, Lang::En);
+        assert!(p.projection.last().unwrap().readiness_score < 100);
     }
 }

@@ -255,7 +255,8 @@ static IPSEC_PROPOSAL: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-fn ike_group(tok: &str) -> Option<AlgorithmRef> {
+/// The key exchange group named by one IKE proposal token (`ecp256`, `modp2048`, `ke1_mlkem768` ...).
+pub(crate) fn ike_group(tok: &str) -> Option<AlgorithmRef> {
     let k = kb();
     let t = tok.to_ascii_lowercase();
     let t = t

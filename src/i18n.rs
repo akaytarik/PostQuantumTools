@@ -67,6 +67,15 @@ pub fn upper(lang: Lang, s: &str) -> String {
     }
 }
 
+/// Upper-cases the first letter (`kritik` → `Kritik`, `ışık` → `Işık`).
+pub fn capitalize(lang: Lang, s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => upper(lang, &f.to_string()) + c.as_str(),
+        None => String::new(),
+    }
+}
+
 /// A possibly-localised text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]

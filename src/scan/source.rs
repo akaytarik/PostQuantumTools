@@ -43,9 +43,11 @@ impl LineIndex {
     }
 }
 
-/// Truncates a source line for display.
+/// Truncates a source line for display, with private key material and secret
+/// values removed (snippets are copied into every report format).
 pub fn snippet(line: &str) -> String {
-    let t = line.trim();
+    let redacted = super::redact::redact(line);
+    let t = redacted.trim();
     if t.chars().count() > 200 {
         let s: String = t.chars().take(197).collect();
         format!("{s}...")

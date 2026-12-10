@@ -37,11 +37,19 @@ confidence = "medium"
 
 [[rule]]
 id = "php.weak-hash"
-pattern = '''\b(?P<alg>md5|sha1)(?:_file)?\s*\(|\bhash(?:_hmac)?\s*\(\s*['"](?P<alg2>md5|sha1|md4)['"]'''
+pattern = '''\b(?P<alg>md5|sha1)(?:_file)?\s*\(|\bhash\s*\(\s*['"](?P<alg2>md5|sha1|md4)['"]'''
 algorithm = "{alg}"
 operation = "digest"
 api = "PHP core"
 confidence = "medium"
+
+[[rule]]
+id = "php.weak-hmac"
+pattern = '''\bhash_hmac(?:_file)?\s*\(\s*['"](?P<alg>md5|sha1)['"]'''
+algorithm = "{alg}"
+operation = "mac"
+api = "PHP core"
+confidence = "high"
 
 [[rule]]
 id = "php.legacy-cipher"

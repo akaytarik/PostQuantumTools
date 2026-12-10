@@ -1,0 +1,8 @@
+# Who owns what in the example shop (GitHub syntax: the last matching line wins).
+# pqtools routes every finding to these owners; tests/ has no owner on purpose.
+/services/            @example-shop/platform
+/services/auth/       @example-shop/identity
+/services/payments/   @example-shop/payments
+/services/web/        @example-shop/frontend
+/deploy/              @example-shop/sre
+/certs/               @example-shop/sre @example-shop/security

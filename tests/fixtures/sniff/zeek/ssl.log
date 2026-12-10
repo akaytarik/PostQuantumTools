@@ -1,0 +1,17 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	ssl
+#open	2026-12-08-09-00-00
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	version	cipher	curve	server_name	resumed	established	ssl_history	client_curves	client_key_share_groups	client_supported_versions	server_key_share_group	server_supported_version
+#types	time	string	addr	port	addr	port	string	string	string	string	bool	bool	string	vector[count]	vector[count]	vector[count]	count	count
+1796720400.101	CHb1	10.1.4.21	52100	203.0.113.10	443	TLSv13	TLS_AES_128_GCM_SHA256	unknown-4588	www.example.com	F	T	CsiI	2570,4588,29,23,24	2570,4588,29	2570,772,771	4588	772
+1796720401.202	CHb2	10.1.4.22	52101	203.0.113.10	443	TLSv13	TLS_AES_128_GCM_SHA256	X25519MLKEM768	www.example.com	F	T	CsiI	4588,29,23,24	4588,29	772,771	4588	772
+1796720402.303	CAp1	10.1.4.21	52102	10.20.0.15	443	TLSv13	TLS_AES_256_GCM_SHA384	x25519	api.corp.example	F	T	CsiI	4588,29,23,24	4588,29	772,771	29	772
+1796720403.404	CAp2	10.1.4.23	52103	10.20.0.15	443	TLSv13	TLS_AES_256_GCM_SHA384	x25519	api.corp.example	F	T	CsiI	4588,29,23,24	4588,29	772,771	29	772
+1796720404.505	CJv1	10.30.2.8	40100	10.20.0.15	443	TLSv13	TLS_AES_256_GCM_SHA384	x25519	api.corp.example	F	T	CsiI	29,23,24,25,30	29,23	772,771	29	772
+1796720405.606	CLg1	10.30.2.9	40101	10.40.0.7	8443	TLSv12	TLS_RSA_WITH_AES_128_GCM_SHA256	-	legacy-pay.corp.example	F	T	CsihH	29,23,24	-	771	-	-
+1796720406.707	CQu1	10.1.4.21	61000	203.0.113.10	443	TLSv13	TLS_AES_128_GCM_SHA256	unknown-4588	www.example.com	F	T	CsiI	4588,29,23	4588	772	4588	772
+1796720407.808	CDr1	10.30.2.10	40102	10.20.0.16	443	TLSv13	TLS_AES_128_GCM_SHA256	unknown-25497	grpc.corp.example	F	T	CsiI	-	-	-	-	-
+#close	2026-12-08-10-00-00

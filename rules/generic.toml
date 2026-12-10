@@ -41,3 +41,226 @@ operation = "usage"
 category = "config"
 confidence = "medium"
 case_sensitive = true
+
+# --- XML Signature / XML Encryption algorithm URIs ---------------------------------------------
+# SAML metadata and assertions, WS-Security, XAdES e-signatures, e-invoices, and the code that
+# configures them (Java, .NET, Node, Python) all name algorithms by these W3C URIs.
+[[rule]]
+id = "xml.dsig.signature-method"
+pattern = '''https?://www\.w3\.org/(?:(?:2000/09/xmldsig|2001/04/xmldsig-more|2009/xmldsig11)#(?P<alg>rsa|dsa|ecdsa)-(?P<hash>md5|sha1|sha224|sha256|sha384|sha512|sha3-224|sha3-256|sha3-384|sha3-512|ripemd160)|2007/05/xmldsig-more#(?P<hash2>sha1|sha224|sha256|sha384|sha512|sha3-224|sha3-256|sha3-384|sha3-512)-(?P<alg2>rsa)-MGF1)\b'''
+languages = ["xml", "code", "json", "yaml", "properties", "conf", "ini", "toml"]
+algorithm = "{alg}"
+operation = "sign"
+api = "XML Signature"
+confidence = "high"
+title.en = "XML Signature with {alg} (SAML, WS-Security, XAdES)"
+title.tr = "{alg} ile XML imzası (SAML, WS-Security, XAdES)"
+note.en = "SAML assertions and metadata, WS-Security messages and XAdES e-signatures are signed with classical RSA/ECDSA keys. List the signing keys and every party that verifies them (identity providers, service providers, partners): moving to ML-DSA has to be agreed with all of them."
+note.tr = "SAML onayları ve meta verileri, WS-Security mesajları ve XAdES e-imzaları klasik RSA/ECDSA anahtarlarıyla imzalanır. İmza anahtarlarını ve bunları doğrulayan tüm tarafları (kimlik sağlayıcılar, hizmet sağlayıcılar, iş ortakları) listeleyin: ML-DSA'ya geçiş hepsiyle birlikte planlanmalıdır."
+
+[[rule]]
+id = "xml.dsig.digest-weak"
+pattern = '''https?://www\.w3\.org/(?:2000/09/xmldsig|2001/04/xmldsig-more|2001/04/xmlenc)#(?P<alg>sha1|md5)\b'''
+languages = ["xml", "code", "json", "yaml", "properties", "conf", "ini", "toml"]
+algorithm = "{alg}"
+operation = "digest"
+api = "XML Signature"
+confidence = "high"
+title.en = "XML Signature digest {alg}"
+title.tr = "XML imza özeti {alg}"
+
+[[rule]]
+id = "xml.enc.key-transport"
+pattern = '''https?://www\.w3\.org/(?:2001/04/xmlenc|2009/xmlenc11)#(?P<alg>rsa-oaep-mgf1p|rsa-oaep)\b'''
+languages = ["xml", "code", "json", "yaml", "properties", "conf", "ini", "toml"]
+algorithm = "{alg}"
+operation = "encrypt"
+primitive = "pke"
+api = "XML Encryption"
+confidence = "high"
+title.en = "XML Encryption key transport with RSA-OAEP (encrypted SAML assertions)"
+title.tr = "RSA-OAEP ile XML şifreleme anahtar taşıma (şifreli SAML onayları)"
+note.en = "The content key is wrapped with RSA: anything encrypted this way can be recorded today and decrypted once RSA falls. Keep the key at 3072 bit or more and plan for an ML-KEM based key transport."
+note.tr = "İçerik anahtarı RSA ile sarılır: bu şekilde şifrelenen her şey bugün kaydedilip RSA kırıldığında çözülebilir. Anahtarı en az 3072 bit tutun ve ML-KEM tabanlı anahtar taşımaya geçişi planlayın."
+
+[[rule]]
+id = "xml.enc.rsa-1_5"
+pattern = '''https?://www\.w3\.org/2001/04/xmlenc#(?P<alg>rsa-1_5)\b'''
+languages = ["xml", "code", "json", "yaml", "properties", "conf", "ini", "toml"]
+algorithm = "{alg}"
+operation = "encrypt"
+primitive = "pke"
+api = "XML Encryption"
+status = "broken"
+confidence = "high"
+title.en = "XML Encryption key transport with RSA PKCS#1 v1.5"
+title.tr = "RSA PKCS#1 v1.5 ile XML şifreleme anahtar taşıma"
+note.en = "Practical Bleichenbacher attacks on PKCS#1 v1.5 key transport in XML Encryption have been published: a service that decrypts it can be used to recover the content key. Use http://www.w3.org/2009/xmlenc11#rsa-oaep until the move to ML-KEM."
+note.tr = "XML şifrelemede PKCS#1 v1.5 anahtar taşımaya karşı uygulanabilir Bleichenbacher saldırıları yayımlanmıştır: şifreyi çözen bir servis içerik anahtarını ele geçirmek için kullanılabilir. ML-KEM'e geçene kadar http://www.w3.org/2009/xmlenc11#rsa-oaep kullanın."
+
+[[rule]]
+id = "xml.enc.key-agreement"
+pattern = '''https?://www\.w3\.org/(?:2001/04/xmlenc|2009/xmlenc11)#(?:(?P<alg>ECDH)-ES|(?P<alg2>dh)(?:-es)?)\b'''
+languages = ["xml", "code", "json", "yaml", "properties", "conf", "ini", "toml"]
+algorithm = "{alg}"
+operation = "key-agreement"
+api = "XML Encryption"
+confidence = "high"
+title.en = "XML Encryption key agreement with {alg}"
+title.tr = "{alg} ile XML şifreleme anahtar anlaşması"
+
+[[rule]]
+id = "xml.enc.block-cbc"
+pattern = '''https?://www\.w3\.org/2001/04/xmlenc#(?P<alg>tripledes-cbc|aes128-cbc|aes192-cbc|aes256-cbc)\b'''
+languages = ["xml", "code", "json", "yaml", "properties", "conf", "ini", "toml"]
+algorithm = "{alg}"
+operation = "encrypt"
+api = "XML Encryption"
+status = "broken"
+confidence = "high"
+title.en = "XML Encryption with {alg} in CBC mode"
+title.tr = "CBC kipinde {alg} ile XML şifreleme"
+note.en = "CBC without integrity protection in XML Encryption falls to a published chosen-ciphertext attack (a service that reports decryption errors reveals the plaintext). Use the AES-GCM URIs of XML Encryption 1.1 (http://www.w3.org/2009/xmlenc11#aes256-gcm)."
+note.tr = "XML şifrelemede bütünlük korumasız CBC, yayımlanmış bir seçilmiş şifreli metin saldırısına açıktır (şifre çözme hatalarını bildiren bir servis açık metni ele verir). XML Encryption 1.1'in AES-GCM URI'lerini kullanın (http://www.w3.org/2009/xmlenc11#aes256-gcm)."
+
+# --- PKCS#11 mechanisms (HSMs, smart cards, cloud HSM clients) ----------------------------------
+[[rule]]
+id = "pkcs11.rsa"
+pattern = '''\bCKM_(?:(?P<hash>MD2|MD5|SHA1|SHA224|SHA256|SHA384|SHA512|SHA3_224|SHA3_256|SHA3_384|SHA3_512)_)?RSA_(?:PKCS(?:_OAEP|_PSS|_KEY_PAIR_GEN)?|X9_31(?:_KEY_PAIR_GEN)?|X_509|AES_KEY_WRAP)\b'''
+languages = ["code"]
+algorithm = "rsa"
+operation = "usage"
+api = "PKCS#11"
+case_sensitive = true
+confidence = "high"
+title.en = "PKCS#11 RSA mechanism (HSM / smart card)"
+title.tr = "PKCS#11 RSA mekanizması (HSM / akıllı kart)"
+note.en = "Keys inside an HSM are as quantum-vulnerable as any other RSA key. Check that the HSM firmware supports the PKCS#11 3.2 ML-KEM / ML-DSA mechanisms before the migration window, since HSM upgrades and re-certification take months."
+note.tr = "HSM içindeki anahtarlar da diğer RSA anahtarları kadar kuantuma karşı savunmasızdır. HSM yükseltmeleri ve yeniden sertifikasyon aylar sürdüğünden, HSM yazılımının PKCS#11 3.2 ML-KEM / ML-DSA mekanizmalarını desteklediğini erkenden doğrulayın."
+
+[[rule]]
+id = "pkcs11.ec"
+pattern = '''\bCKM_(?:EC_KEY_PAIR_GEN|ECDSA(?:_(?P<hash>SHA1|SHA224|SHA256|SHA384|SHA512|SHA3_224|SHA3_256|SHA3_384|SHA3_512))?|ECDH1_(?:COFACTOR_)?DERIVE|ECMQV_DERIVE|ECDH_AES_KEY_WRAP|EC_EDWARDS_KEY_PAIR_GEN|EC_MONTGOMERY_KEY_PAIR_GEN|EDDSA)\b'''
+languages = ["code"]
+algorithm = "ecc"
+operation = "usage"
+api = "PKCS#11"
+case_sensitive = true
+confidence = "high"
+title.en = "PKCS#11 elliptic-curve mechanism (HSM / smart card)"
+title.tr = "PKCS#11 eliptik eğri mekanizması (HSM / akıllı kart)"
+
+[[rule]]
+id = "pkcs11.dsa"
+pattern = '''\bCKM_DSA(?:_KEY_PAIR_GEN|_PARAMETER_GEN|_(?P<hash>SHA1|SHA224|SHA256|SHA384|SHA512))?\b'''
+languages = ["code"]
+algorithm = "dsa"
+operation = "sign"
+api = "PKCS#11"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "pkcs11.dh"
+pattern = '''\bCKM_(?:DH_PKCS_(?:KEY_PAIR_GEN|DERIVE|PARAMETER_GEN)|X9_42_DH_(?:KEY_PAIR_GEN|DERIVE|HYBRID_DERIVE|MQV_DERIVE|PARAMETER_GEN))\b'''
+languages = ["code"]
+algorithm = "dh"
+operation = "key-agreement"
+api = "PKCS#11"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "pkcs11.des"
+pattern = '''\bCKM_(?:DES3|DES2)_(?:KEY_GEN|ECB|CBC|CBC_PAD|MAC|MAC_GENERAL)\b'''
+languages = ["code"]
+algorithm = "3des"
+operation = "cipher"
+api = "PKCS#11"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "pkcs11.legacy"
+pattern = '''\bCKM_(?P<alg>DES|RC2|RC4|MD2|MD5)(?:_(?:KEY_GEN|ECB|CBC|CBC_PAD|MAC|MAC_GENERAL|HMAC|HMAC_GENERAL))?\b|\bCKM_(?P<alg2>SHA_1)(?:_HMAC(?:_GENERAL)?)?\b'''
+languages = ["code"]
+algorithm = "{alg}"
+operation = "usage"
+api = "PKCS#11"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "pkcs11.pq"
+pattern = '''\bCKM_(?:HASH_)?(?P<alg>ML_KEM|ML_DSA|SLH_DSA)(?:_KEY_PAIR_GEN|_SHA\w+)?\b'''
+languages = ["code"]
+algorithm = "{alg}"
+operation = "usage"
+api = "PKCS#11 3.2"
+case_sensitive = true
+confidence = "high"
+
+# --- WebAuthn / passkeys: COSE algorithm identifiers --------------------------------------------
+# -7 ES256, -35 ES384, -36 ES512, -47 ES256K · -257/-258/-259 RS256/384/512, -37..-39 PS256..512,
+# -65535 RS1 (RSA with SHA-1) · -8 EdDSA, -19 Ed25519 · -48/-49/-50 ML-DSA-44/65/87.
+[[rule]]
+id = "webauthn.cose-ecdsa"
+pattern = '''(?:\balg["']?\s*[:=]\s*|supportedAlgorithmIDs\s*[:=]\s*\[[^\]]*?)(?P<cose>-(?:7|35|36|47))\b'''
+languages = ["code", "json", "yaml"]
+requires = '''public-key|pubKeyCredParams|PublicKeyCredential|supportedAlgorithmIDs|webauthn|passkey'''
+algorithm = "ecdsa"
+operation = "sign"
+api = "WebAuthn"
+confidence = "medium"
+title.en = "WebAuthn / passkey credential algorithm ECDSA (COSE {cose})"
+title.tr = "WebAuthn / passkey kimlik bilgisi algoritması ECDSA (COSE {cose})"
+note.en = "Passkeys are signed with classical ECDSA/RSA/EdDSA keys held by authenticators. Nothing breaks today, but keep the list of accepted algorithms easy to extend (ML-DSA has COSE identifiers -48/-49/-50) and track authenticator support."
+note.tr = "Passkey'ler doğrulayıcı cihazlardaki klasik ECDSA/RSA/EdDSA anahtarlarıyla imzalanır. Bugün bir sorun yok, ancak kabul edilen algoritma listesini genişletilebilir tutun (ML-DSA'nın COSE kimlikleri -48/-49/-50) ve doğrulayıcı desteğini izleyin."
+
+[[rule]]
+id = "webauthn.cose-rsa"
+pattern = '''(?:\balg["']?\s*[:=]\s*|supportedAlgorithmIDs\s*[:=]\s*\[[^\]]*?)(?P<cose>-(?:257|258|259|37|38|39|65535))\b'''
+languages = ["code", "json", "yaml"]
+requires = '''public-key|pubKeyCredParams|PublicKeyCredential|supportedAlgorithmIDs|webauthn|passkey'''
+algorithm = "rsa"
+operation = "sign"
+api = "WebAuthn"
+confidence = "medium"
+title.en = "WebAuthn / passkey credential algorithm RSA (COSE {cose})"
+title.tr = "WebAuthn / passkey kimlik bilgisi algoritması RSA (COSE {cose})"
+
+[[rule]]
+id = "webauthn.cose-eddsa"
+pattern = '''(?:\balg["']?\s*[:=]\s*|supportedAlgorithmIDs\s*[:=]\s*\[[^\]]*?)(?P<cose>-(?:8|19))\b'''
+languages = ["code", "json", "yaml"]
+requires = '''public-key|pubKeyCredParams|PublicKeyCredential|supportedAlgorithmIDs|webauthn|passkey'''
+algorithm = "ed25519"
+operation = "sign"
+api = "WebAuthn"
+confidence = "medium"
+title.en = "WebAuthn / passkey credential algorithm EdDSA (COSE {cose})"
+title.tr = "WebAuthn / passkey kimlik bilgisi algoritması EdDSA (COSE {cose})"
+
+[[rule]]
+id = "webauthn.cose-mldsa"
+pattern = '''(?:\balg["']?\s*[:=]\s*|supportedAlgorithmIDs\s*[:=]\s*\[[^\]]*?)(?P<cose>-(?:48|49|50))\b'''
+languages = ["code", "json", "yaml"]
+requires = '''public-key|pubKeyCredParams|PublicKeyCredential|supportedAlgorithmIDs|webauthn|passkey'''
+algorithm = "ml-dsa"
+operation = "sign"
+api = "WebAuthn"
+confidence = "medium"
+title.en = "WebAuthn / passkey credential algorithm ML-DSA (COSE {cose})"
+title.tr = "WebAuthn / passkey kimlik bilgisi algoritması ML-DSA (COSE {cose})"
+
+[[rule]]
+id = "webauthn.cose-name"
+pattern = '''\b(?:COSEAlgorithmIdentifier|COSE\.Algorithm|CoseAlgorithm|COSEAlgorithm)\s*[.:]+\s*(?P<alg>ES256K|ES256|ES384|ES512|RS256|RS384|RS512|PS256|PS384|PS512|EdDSA|Ed25519|ECDSA_SHA_256|ECDSA_SHA_384|ECDSA_SHA_512|ML_DSA_44|ML_DSA_65|ML_DSA_87)\b|\bwebauthncose\.Alg(?P<alg2>ES256|ES384|ES512|RS256|RS384|RS512|PS256|PS384|PS512|EdDSA)\b'''
+languages = ["code"]
+algorithm = "{alg}"
+operation = "sign"
+api = "WebAuthn"
+case_sensitive = true
+confidence = "high"
+title.en = "WebAuthn / passkey credential algorithm {alg}"
+title.tr = "WebAuthn / passkey kimlik bilgisi algoritması {alg}"

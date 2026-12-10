@@ -146,10 +146,10 @@ pub fn render_markdown(d: &Diff, lang: Lang) -> String {
         for f in list.iter().take(100) {
             let _ = writeln!(
                 o,
-                "| {} | {} | `{}` |",
+                "| {} | {} | {} |",
                 t(lang, &format!("severity.{}", f.severity.as_str())),
-                f.title.replace('|', "\\|"),
-                loc(f)
+                crate::report::markdown::cell(&f.title),
+                crate::report::markdown::code(&loc(f))
             );
         }
         o.push_str("\n</details>\n\n");

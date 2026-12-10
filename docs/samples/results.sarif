@@ -649,6 +649,35 @@
               }
             },
             {
+              "id": "tf.aws.lb-default-ssl-policy",
+              "name": "tf_aws_lb_default_ssl_policy",
+              "shortDescription": {
+                "text": "TLS usage that needs post-quantum migration"
+              },
+              "fullDescription": {
+                "text": "TLS 1.0/1.1 are deprecated (RFC 8996). Standardised hybrid post-quantum key exchange exists only for TLS 1.3."
+              },
+              "help": {
+                "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
+                "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+              },
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "cryptography",
+                  "post-quantum",
+                  "vulnerable",
+                  "protocol"
+                ],
+                "security-severity": "5.5",
+                "precision": "high"
+              }
+            },
+            {
               "id": "tf.aws.lb-ssl-policy",
               "name": "tf_aws_lb_ssl_policy",
               "shortDescription": {
@@ -743,7 +772,10 @@
             "status": "vulnerable",
             "score": 90,
             "hndl": true,
-            "security-severity": "9.5"
+            "security-severity": "9.5",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -776,7 +808,10 @@
             "status": "vulnerable",
             "score": 85,
             "hndl": true,
-            "security-severity": "9.5"
+            "security-severity": "9.5",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -809,7 +844,10 @@
             "status": "vulnerable",
             "score": 84,
             "hndl": true,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/sre"
+            ]
           }
         },
         {
@@ -842,7 +880,10 @@
             "status": "vulnerable",
             "score": 84,
             "hndl": true,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/sre"
+            ]
           }
         },
         {
@@ -875,14 +916,17 @@
             "status": "vulnerable",
             "score": 78,
             "hndl": true,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         },
         {
           "ruleId": "conf.nginx.protocols-legacy",
           "level": "error",
           "message": {
-            "text": "TLS 1.1 configured (nginx). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-08)"
+            "text": "TLS 1.1 configured (nginx). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -908,14 +952,17 @@
             "status": "broken",
             "score": 76,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/sre"
+            ]
           }
         },
         {
           "ruleId": "java.jsse.sslcontext-legacy",
           "level": "error",
           "message": {
-            "text": "TLS 1.1 configured (JSSE SSLContext). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-08)"
+            "text": "TLS 1.1 configured (JSSE SSLContext). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -941,14 +988,17 @@
             "status": "broken",
             "score": 70,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/identity"
+            ]
           }
         },
         {
           "ruleId": "py.cryptography.weak-hash",
           "level": "error",
           "message": {
-            "text": "SHA-1 hash (pyca/cryptography). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+            "text": "SHA-1 hash (pyca/cryptography). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -974,7 +1024,10 @@
             "status": "broken",
             "score": 70,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -1007,7 +1060,10 @@
             "status": "vulnerable",
             "score": 70,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -1040,14 +1096,17 @@
             "status": "vulnerable",
             "score": 70,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
           "ruleId": "js.node.tls-minversion",
           "level": "error",
           "message": {
-            "text": "TLS 1.0 configured (node:tls). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-08)"
+            "text": "TLS 1.0 configured (node:tls). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -1073,7 +1132,10 @@
             "status": "broken",
             "score": 70,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         },
         {
@@ -1105,14 +1167,18 @@
             "status": "vulnerable",
             "score": 68,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/sre",
+              "@example-shop/security"
+            ]
           }
         },
         {
           "ruleId": "py.hashlib.weak",
           "level": "error",
           "message": {
-            "text": "SHA-1 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+            "text": "SHA-1 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -1138,7 +1204,10 @@
             "status": "broken",
             "score": 65,
             "hndl": false,
-            "security-severity": "8.0"
+            "security-severity": "8.0",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -1171,7 +1240,10 @@
             "status": "vulnerable",
             "score": 64,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/sre"
+            ]
           }
         },
         {
@@ -1204,7 +1276,10 @@
             "status": "vulnerable",
             "score": 64,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/sre"
+            ]
           }
         },
         {
@@ -1237,7 +1312,45 @@
             "status": "vulnerable",
             "score": 64,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/sre"
+            ]
+          }
+        },
+        {
+          "ruleId": "tf.aws.lb-default-ssl-policy",
+          "level": "warning",
+          "message": {
+            "text": "TLS listener grpc sets no ssl_policy, so AWS applies ELBSecurityPolicy-2016-08: TLS 1.0 and RSA key transport, no TLS 1.3 and no post-quantum key exchange. Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2035-12-31)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "deploy/terraform/main.tf"
+                },
+                "region": {
+                  "startLine": 17,
+                  "snippet": {
+                    "text": "protocol          = \"TLS\""
+                  }
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "pqtools/v1": "16a9410b857120cfe5ef"
+          },
+          "properties": {
+            "algorithm": "TLS",
+            "status": "vulnerable",
+            "score": 64,
+            "hndl": false,
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/sre"
+            ]
           }
         },
         {
@@ -1270,7 +1383,10 @@
             "status": "vulnerable",
             "score": 62,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -1303,14 +1419,17 @@
             "status": "vulnerable",
             "score": 58,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/identity"
+            ]
           }
         },
         {
           "ruleId": "js.node.weak-hash",
           "level": "warning",
           "message": {
-            "text": "MD5 hash (node:crypto). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+            "text": "MD5 hash (node:crypto). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -1336,7 +1455,10 @@
             "status": "broken",
             "score": 58,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         },
         {
@@ -1369,7 +1491,10 @@
             "status": "vulnerable",
             "score": 50,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/identity"
+            ]
           }
         },
         {
@@ -1402,7 +1527,10 @@
             "status": "vulnerable",
             "score": 50,
             "hndl": false,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         },
         {
@@ -1434,7 +1562,10 @@
             "status": "vulnerable",
             "score": 48,
             "hndl": true,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/identity"
+            ]
           }
         },
         {
@@ -1466,7 +1597,10 @@
             "status": "vulnerable",
             "score": 48,
             "hndl": true,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/identity"
+            ]
           }
         },
         {
@@ -1498,14 +1632,17 @@
             "status": "vulnerable",
             "score": 48,
             "hndl": true,
-            "security-severity": "5.5"
+            "security-severity": "5.5",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         },
         {
           "ruleId": "py.hashlib.weak",
           "level": "note",
           "message": {
-            "text": "MD5 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-08)"
+            "text": "MD5 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
           },
           "locations": [
             {
@@ -1570,7 +1707,10 @@
             "status": "vulnerable",
             "score": 27,
             "hndl": false,
-            "security-severity": "3.0"
+            "security-severity": "3.0",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -1602,7 +1742,10 @@
             "status": "vulnerable",
             "score": 27,
             "hndl": false,
-            "security-severity": "3.0"
+            "security-severity": "3.0",
+            "owners": [
+              "@example-shop/payments"
+            ]
           }
         },
         {
@@ -1634,7 +1777,10 @@
             "status": "vulnerable",
             "score": 15,
             "hndl": false,
-            "security-severity": "3.0"
+            "security-severity": "3.0",
+            "owners": [
+              "@example-shop/identity"
+            ]
           }
         },
         {
@@ -1666,7 +1812,10 @@
             "status": "vulnerable",
             "score": 15,
             "hndl": false,
-            "security-severity": "3.0"
+            "security-severity": "3.0",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         },
         {
@@ -1698,7 +1847,10 @@
             "status": "vulnerable",
             "score": 15,
             "hndl": false,
-            "security-severity": "3.0"
+            "security-severity": "3.0",
+            "owners": [
+              "@example-shop/frontend"
+            ]
           }
         }
       ],

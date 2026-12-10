@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
     version,
     about = "Post-quantum cryptography migration toolkit: inventory, risk, CBOM and migration plan",
     long_about = None,
-    after_help = "Examples:\n  pqtools scan .\n  pqtools scan . -o report.html -o cbom.cdx.json --profile cnsa2\n  pqtools scan . --format sarif -o pqtools.sarif --fail-on high\n  pqtools news --lang tr"
+    after_help = "Examples:\n  pqtools scan .\n  pqtools scan . -o report.html -o cbom.cdx.json --profile cnsa2\n  pqtools scan . --format sarif -o pqtools.sarif --fail-on high\n  pqtools sniff capture.pcapng -o traffic.html\n  pqtools news --lang tr"
 )]
 pub struct Cli {
     /// Interface language (en, tr). Default: $PQTOOLS_LANG / $LANG.
@@ -45,10 +45,27 @@ pub enum Command {
     Scan(ScanArgs),
     /// Probe live TLS or SSH endpoints for post-quantum key exchange. Only probe systems you are authorised to test.
     Probe(ProbeArgs),
+    /// Measure post-quantum key exchange in captured traffic: pcap/pcapng files
+    /// (TLS, QUIC, SSH) and Zeek ssl/ssh/conn logs. Shows which share of
+    /// sessions and bytes is protected, which traffic can be recorded today and
+    /// decrypted later, and whether the server or the client is to blame.
+    /// Reads files only; nothing is sent on the network.
+    Sniff(SniffArgs),
     /// Re-render a saved JSON report in another format.
     Report(ReportArgs),
     /// Build a wave-by-wave migration plan from a JSON report or by scanning paths.
     Plan(PlanArgs),
+    /// Quantum exposure: how likely protected data becomes readable, or a key
+    /// still in use, before the migration is done (CRQC expert-survey model).
+    Exposure(ExposureArgs),
+    /// Rewrite configuration for post-quantum readiness: hybrid ML-KEM groups,
+    /// TLS 1.3, post-quantum SSH key exchange, no legacy algorithms. Prints a
+    /// reviewable patch; `--apply` writes it (keeping `<file>.pqtools.bak`).
+    Fix(FixArgs),
+    /// Explain a rule, a finding (with --report) or an algorithm: what it finds,
+    /// why it matters and how to fix it, with the change `pqtools fix` makes.
+    /// `explain --all --format markdown` writes a reference of every rule.
+    Explain(ExplainArgs),
     /// Compare two JSON reports: new, fixed and unchanged findings.
     Diff(DiffArgs),
     /// Merge JSON reports (e.g. one per repository plus probes) into one
@@ -177,6 +194,20 @@ pub struct ScanArgs {
     /// Also probe this SSH endpoint (repeatable).
     #[arg(long, value_name = "TARGET")]
     pub probe_ssh: Vec<String>,
+    /// Project name recorded in the report (default: the scanned directory's
+    /// name). `pqtools merge` prefixes the paths of reports from different
+    /// projects with it, so `api/src/app.py` and `web/src/app.py` stay apart.
+    #[arg(long, value_name = "NAME")]
+    pub project: Option<String>,
+    /// Also probe the endpoints listed under `[probe]` in the configuration file.
+    /// Without this flag a scan opens no network connection on behalf of a
+    /// configuration file (a scanned repository cannot make pqtools contact hosts).
+    #[arg(long)]
+    pub probe_config: bool,
+    /// Only keep findings in files CODEOWNERS assigns to this owner (repeatable;
+    /// `@org/team`, `@user` or an e-mail; `none` selects files nobody owns).
+    #[arg(long, value_name = "OWNER")]
+    pub owner: Vec<String>,
     /// Assumed CRQC year for Mosca's theorem.
     #[arg(long)]
     pub crqc_year: Option<u16>,
@@ -225,6 +256,21 @@ pub struct ProbeArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct SniffArgs {
+    /// Packet captures (.pcap, .pcapng, optionally .gz) and Zeek logs (ssl.log,
+    /// ssh.log, conn.log; TSV or JSON), or directories containing them.
+    #[arg(required = true, value_name = "INPUT")]
+    pub inputs: Vec<PathBuf>,
+    /// Number of most exposed endpoints listed in the summary.
+    #[arg(long, value_name = "N", default_value_t = 10)]
+    pub top: usize,
+    #[command(flatten)]
+    pub out: OutputArgs,
+    #[command(flatten)]
+    pub cfg: ConfigArgs,
+}
+
+#[derive(Args, Debug)]
 pub struct ReportArgs {
     /// JSON report produced by `pqtools scan -o report.json`.
     pub input: PathBuf,
@@ -234,6 +280,10 @@ pub struct ReportArgs {
     /// Without --config, --profile or --baseline the report's own scores are kept.
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
+    /// Only keep findings in files CODEOWNERS assigns to this owner (repeatable;
+    /// `@org/team`, `@user` or an e-mail; `none` selects files nobody owns).
+    #[arg(long, value_name = "OWNER")]
+    pub owner: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -264,6 +314,127 @@ pub struct PlanArgs {
     /// Scanners to run (source, keys, config, deps). Default: all.
     #[arg(long, value_delimiter = ',')]
     pub scanners: Vec<String>,
+    /// Only keep findings in files CODEOWNERS assigns to this owner (repeatable;
+    /// `@org/team`, `@user` or an e-mail; `none` selects files nobody owns).
+    #[arg(long, value_name = "OWNER")]
+    pub owner: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct ExposureArgs {
+    /// JSON report, or files/directories to scan.
+    #[arg(default_value = ".")]
+    pub input: Vec<PathBuf>,
+    /// Output format: text, markdown or json.
+    #[arg(short, long, default_value = "text")]
+    pub format: String,
+    /// Write to a file instead of stdout (format inferred from .md / .json).
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Compliance profile used when scanning or re-assessing.
+    #[arg(long)]
+    pub profile: Option<String>,
+    #[command(flatten)]
+    pub cfg: ConfigArgs,
+    /// Years every harvest-exposed secret must stay confidential (default: the
+    /// report's risk settings and asset classes).
+    #[arg(long, value_name = "YEARS")]
+    pub shelf_life: Option<u16>,
+    /// Years the whole migration takes; the plan's waves are spread over them
+    /// (default: `risk.migration_years`).
+    #[arg(long, value_name = "YEARS")]
+    pub migration_years: Option<f64>,
+    /// Chance of a CRQC within 10 years, as a percent range (default 28-49,
+    /// Global Risk Institute 2025).
+    #[arg(long = "crqc-10y", value_name = "LOW-HIGH")]
+    pub crqc_10y: Option<String>,
+    /// Chance of a CRQC within 15 years, as a percent range (default 51-70).
+    #[arg(long = "crqc-15y", value_name = "LOW-HIGH")]
+    pub crqc_15y: Option<String>,
+    /// Only model findings CODEOWNERS assigns to this owner (repeatable).
+    #[arg(long, value_name = "OWNER")]
+    pub owner: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct FixArgs {
+    /// Files or directories to fix.
+    #[arg(default_value = ".")]
+    pub paths: Vec<PathBuf>,
+    /// Write the changes (default: dry run that prints the patch).
+    #[arg(long)]
+    pub apply: bool,
+    /// With --apply: do not keep the original as `<file>.pqtools.bak`.
+    #[arg(long, requires = "apply")]
+    pub no_backup: bool,
+    /// Exit with code 1 when changes are pending (for CI); writes nothing.
+    #[arg(long, conflicts_with = "apply")]
+    pub check: bool,
+    /// Output: text (summary and patch), diff (patch only, for `git apply`) or json.
+    #[arg(short, long, value_name = "FORMAT")]
+    pub format: Option<String>,
+    /// Write the patch (or JSON with a .json extension) to a file.
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Hybrid TLS group to add: X25519MLKEM768 (default), SecP256r1MLKEM768 or
+    /// SecP384r1MLKEM1024 (default with --profile cnsa2).
+    #[arg(long, value_name = "GROUP")]
+    pub group: Option<String>,
+    /// Compliance profile (picks the default group).
+    #[arg(long)]
+    pub profile: Option<String>,
+    /// OpenSSL version your TLS servers use (`openssl version`). Below 3.5 group
+    /// changes are listed as manual work instead: they would stop the service.
+    #[arg(long, value_name = "VERSION")]
+    pub openssl: Option<String>,
+    /// OpenSSH version of the hosts (`ssh -V`): 9.9+ gets mlkem768x25519-sha256,
+    /// 8.5–9.8 sntrup761x25519-sha512; older versions are listed as manual work.
+    #[arg(long, value_name = "VERSION")]
+    pub openssh: Option<String>,
+    /// Only fix findings of these rules (comma-separated or repeated).
+    #[arg(long, value_delimiter = ',', value_name = "RULE")]
+    pub only: Vec<String>,
+    /// Also change files in test directories (left alone by default).
+    #[arg(long)]
+    pub include_tests: bool,
+    /// Only change files CODEOWNERS assigns to this owner (repeatable; `none`
+    /// selects files nobody owns).
+    #[arg(long, value_name = "OWNER")]
+    pub owner: Vec<String>,
+    /// Glob pattern to exclude (repeatable).
+    #[arg(long, value_name = "GLOB")]
+    pub exclude: Vec<String>,
+    /// Additional rule pack file or directory.
+    #[arg(long, value_name = "PATH")]
+    pub rules: Vec<PathBuf>,
+    #[command(flatten)]
+    pub cfg: ConfigArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct ExplainArgs {
+    /// Rule id (conf.nginx.ecdh-curve), finding id (with --report) or
+    /// algorithm (rsa, ML-KEM-768, X25519MLKEM768).
+    #[arg(required_unless_present = "all")]
+    pub id: Option<String>,
+    /// JSON report in which to look up finding ids (a unique prefix is enough).
+    #[arg(long, value_name = "FILE")]
+    pub report: Option<PathBuf>,
+    /// Explain every rule: a reference document (best with --format markdown).
+    #[arg(long, conflicts_with = "id")]
+    pub all: bool,
+    /// Output format: text, markdown or json.
+    #[arg(short, long, default_value = "text")]
+    pub format: String,
+    /// Write to a file instead of stdout (format inferred from .md / .json).
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Compliance profile (selects the hybrid group shown in fix examples).
+    #[arg(long)]
+    pub profile: Option<String>,
+    /// Additional rule pack file or directory.
+    #[arg(long, value_name = "PATH")]
+    pub rules: Vec<PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -295,6 +466,10 @@ pub struct MergeArgs {
     /// Re-assess with this configuration (default: the risk settings of the first report).
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
+    /// Only keep findings in files CODEOWNERS assigns to this owner (repeatable;
+    /// `@org/team`, `@user` or an e-mail; `none` selects files nobody owns).
+    #[arg(long, value_name = "OWNER")]
+    pub owner: Vec<String>,
 }
 
 #[derive(Args, Debug)]
@@ -332,8 +507,12 @@ pub fn run(cli: Cli) -> Result<i32> {
     match cli.command {
         Command::Scan(a) => cmd_scan(a, lang, color),
         Command::Probe(a) => cmd_probe(a, lang, color),
+        Command::Sniff(a) => cmd_sniff(a, lang, color),
         Command::Report(a) => cmd_report(a, lang, color),
         Command::Plan(a) => cmd_plan(a, lang),
+        Command::Exposure(a) => cmd_exposure(a, lang),
+        Command::Fix(a) => cmd_fix(a, lang, color),
+        Command::Explain(a) => cmd_explain(a, lang, color),
         Command::Diff(a) => cmd_diff(a, lang),
         Command::Merge(a) => cmd_merge(a, lang, color),
         Command::Cbom(CbomCommand::Enrich(a)) => cmd_cbom_enrich(a, lang),
@@ -487,13 +666,36 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
         keystore_password: a.keystore_password.clone(),
     };
     let mut report = scan::run(&opts)?;
+    report.scan.project = a
+        .project
+        .clone()
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| default_project(&a.paths));
     let union = |cfg: &[String], cli: &[String]| -> Vec<String> {
         let mut v: Vec<String> = cfg.to_vec();
         v.extend(cli.iter().filter(|t| !cfg.contains(t)).cloned());
         v
     };
-    let tls = union(&cfg.probe.tls, &a.probe_tls);
-    let ssh = union(&cfg.probe.ssh, &a.probe_ssh);
+    // Endpoints from the configuration are only contacted on request: the file
+    // may come from the repository being scanned.
+    let (cfg_tls, cfg_ssh): (&[String], &[String]) = if a.probe_config {
+        (&cfg.probe.tls, &cfg.probe.ssh)
+    } else {
+        let skipped = cfg.probe.tls.len() + cfg.probe.ssh.len();
+        if skipped > 0 && !a.out.quiet {
+            eprintln!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.probe_config_skipped",
+                    &[("n", &skipped.to_string())]
+                )
+            );
+        }
+        (&[], &[])
+    };
+    let tls = union(cfg_tls, &a.probe_tls);
+    let ssh = union(cfg_ssh, &a.probe_ssh);
     if !tls.is_empty() || !ssh.is_empty() {
         if !a.out.quiet {
             eprintln!("{}", t(lang, "cli.probe_warning"));
@@ -505,9 +707,22 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
             }
         }
     }
+    crate::owners::retain(&mut report, &a.owner);
     apply_baseline(&mut report, &a.out, lang)?;
     engine.assess(&mut report);
     Ok((report, cfg))
+}
+
+/// The name of a single scanned directory (`.` → the current directory's name).
+fn default_project(paths: &[PathBuf]) -> Option<String> {
+    let [p] = paths else { return None };
+    if !p.is_dir() {
+        return None;
+    }
+    std::fs::canonicalize(p)
+        .ok()?
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
 }
 
 fn apply_baseline(report: &mut ScanReport, out: &OutputArgs, lang: Lang) -> Result<()> {
@@ -545,10 +760,10 @@ fn report_unresolved(report: &ScanReport, lang: Lang) {
                 lang,
                 "cli.unresolved",
                 &[
-                    ("path", &u.path),
+                    ("path", &report::console::terminal_safe(&u.path)),
                     ("line", &u.line.to_string()),
                     ("rule", &u.rule_id),
-                    ("token", &u.token),
+                    ("token", &report::console::terminal_safe(&u.token)),
                 ]
             )
         );
@@ -640,6 +855,43 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
     )
 }
 
+fn cmd_sniff(a: SniffArgs, lang: Lang, color: bool) -> Result<i32> {
+    let mut cfg = load_config(&a.cfg, Some(Path::new(".")), lang, a.out.quiet)?;
+    if let Some(p) = &a.out.profile {
+        cfg.risk.profile = p.clone();
+    }
+    if a.out.fail_on.is_some() {
+        cfg.policy.fail_on = a.out.fail_on.clone();
+    }
+    let engine = Engine::new(cfg, lang)?;
+    let opts = crate::sniff::SniffOptions { lang, top: a.top };
+    let mut report = crate::sniff::run(&a.inputs, &opts)?;
+    if !a.out.quiet {
+        for i in &report.issues {
+            eprintln!(
+                "{}",
+                tf(
+                    lang,
+                    "cli.sniff_skipped",
+                    &[
+                        ("path", &report::console::terminal_safe(&i.target)),
+                        ("error", &report::console::terminal_safe(&i.message)),
+                    ]
+                )
+            );
+        }
+    }
+    apply_baseline(&mut report, &a.out, lang)?;
+    engine.assess(&mut report);
+    finish(
+        report,
+        &a.out,
+        engine.config.policy.fail_on.as_deref(),
+        lang,
+        color,
+    )
+}
+
 /// Re-assesses a loaded JSON report when the caller asked for it (`--profile`,
 /// `--baseline` or `--config`); otherwise the report's own scores, findings
 /// and suppressions are kept as they are. Without `--config` the risk settings
@@ -688,9 +940,28 @@ fn reassess_loaded(
     Ok(engine.config.policy.fail_on.clone())
 }
 
+/// Narrows a loaded report to the findings of `--owner` and recomputes its
+/// summary with the report's own risk settings (scores are kept).
+fn narrow_to_owners(report: &mut ScanReport, owners: &[String], lang: Lang) -> Result<()> {
+    if owners.is_empty() {
+        return Ok(());
+    }
+    crate::owners::retain(report, owners);
+    let mut cfg = Config::default();
+    if let Some(r) = &report.scan.risk {
+        cfg.risk.profile = r.profile.clone();
+    } else if !report.scan.profile.is_empty() {
+        cfg.risk.profile = report.scan.profile.clone();
+    }
+    let engine = Engine::new(cfg, lang)?;
+    report.summary = crate::risk::summarize(report, &engine);
+    Ok(())
+}
+
 fn cmd_report(a: ReportArgs, lang: Lang, color: bool) -> Result<i32> {
     let mut report = report::load_json(&a.input)?;
     let configured = reassess_loaded(&mut report, &a.out, a.config.as_deref(), false, lang)?;
+    narrow_to_owners(&mut report, &a.owner, lang)?;
     let fail_on = a.out.fail_on.clone().or(configured);
     finish(report, &a.out, fail_on.as_deref(), lang, color)
 }
@@ -727,18 +998,16 @@ pub fn finish(
         }
     }
     let print_stdout = out.output.is_empty() || out.format.is_some();
-    let mut so = std::io::stdout().lock();
     if out.quiet {
         let s = &report.summary;
-        writeln!(
-            so,
-            "{}: {}/100 ({}) · {}: {}",
+        print_out(&format!(
+            "{}: {}/100 ({}) · {}: {}\n",
             t(lang, "report.readiness"),
             s.readiness_score,
             s.grade,
             t(lang, "report.findings"),
             s.total_findings - s.suppressed
-        )?;
+        ))?;
     } else if print_stdout {
         let body = report::render(
             &report,
@@ -746,9 +1015,8 @@ pub fn finish(
             lang,
             color && stdout_format == Format::Console,
         )?;
-        so.write_all(body.as_bytes())?;
+        print_out(&body)?;
     }
-    drop(so);
     if let Some(level) = parse_fail_on(fail_on)? {
         let n = report
             .active_findings()
@@ -795,9 +1063,20 @@ fn emit(body: String, output: Option<&std::path::Path>, lang: Lang) -> Result<()
                 tf(lang, "cli.written", &[("path", &p.display().to_string())])
             );
         }
-        None => std::io::stdout().lock().write_all(body.as_bytes())?,
+        None => print_out(&body)?,
     }
     Ok(())
+}
+
+/// Writes to stdout. A reader that stops early (`pqtools rules | head`)
+/// closes the pipe: the rest of the output is simply not wanted. That is not
+/// an error and must not change the exit code (`--fail-on`, `fix --check`)
+/// or stop `fix --apply` half-way.
+fn print_out(text: &str) -> Result<()> {
+    match std::io::stdout().lock().write_all(text.as_bytes()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        r => Ok(r?),
+    }
 }
 
 fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
@@ -815,6 +1094,7 @@ fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
     let report = if is_json {
         let mut r = report::load_json(&a.input[0])?;
         reassess_loaded(&mut r, &out, a.cfg.config.as_deref(), false, lang)?;
+        narrow_to_owners(&mut r, &a.owner, lang)?;
         r
     } else {
         let sa = ScanArgs {
@@ -824,6 +1104,7 @@ fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
             rules: a.rules.clone(),
             exclude: a.exclude.clone(),
             scanners: a.scanners.clone(),
+            owner: a.owner.clone(),
             ..Default::default()
         };
         scan_report(&sa, lang)?.0
@@ -837,6 +1118,279 @@ fn cmd_plan(a: PlanArgs, lang: Lang) -> Result<i32> {
     };
     emit(body, out, lang)?;
     Ok(0)
+}
+
+/// `28-49` → (0.28, 0.49).
+fn percent_range(s: &str, flag: &str) -> Result<(f64, f64)> {
+    let parse = |x: &str| -> Option<f64> {
+        let v: f64 = x.trim().trim_end_matches('%').trim().parse().ok()?;
+        (v > 0.0 && v < 100.0).then_some(v / 100.0)
+    };
+    let (lo, hi) = match s.split_once(['-', '–']) {
+        Some((a, b)) => (parse(a), parse(b)),
+        None => (parse(s), parse(s)),
+    };
+    match (lo, hi) {
+        (Some(lo), Some(hi)) if lo <= hi => Ok((lo, hi)),
+        _ => bail!("--{flag}: expected a percent range like 28-49, got '{s}'"),
+    }
+}
+
+fn cmd_exposure(a: ExposureArgs, lang: Lang) -> Result<i32> {
+    use crate::exposure::{GRI_2025, Options, Survey};
+    let mut survey: Option<Survey> = None;
+    if a.crqc_10y.is_some() || a.crqc_15y.is_some() {
+        let mut s = GRI_2025;
+        s.source = "custom survey ranges (--crqc-10y, --crqc-15y)";
+        s.url = "";
+        if let Some(r) = &a.crqc_10y {
+            let (lo, hi) = percent_range(r, "crqc-10y")?;
+            s.horizons[0] = (10.0, lo, hi);
+        }
+        if let Some(r) = &a.crqc_15y {
+            let (lo, hi) = percent_range(r, "crqc-15y")?;
+            s.horizons[1] = (15.0, lo, hi);
+        }
+        s.validate()?;
+        survey = Some(s);
+    }
+    if let Some(m) = a.migration_years {
+        anyhow::ensure!(
+            (0.0..=100.0).contains(&m),
+            "--migration-years: expected 0 to 100 years, got {m}"
+        );
+    }
+    let report = load_or_scan(&a.input, a.profile.clone(), &a.cfg, &a.owner, lang)?;
+    let e = crate::exposure::analyse(
+        &report,
+        Options {
+            shelf_life: a.shelf_life,
+            migration_years: a.migration_years,
+            survey,
+        },
+        lang,
+    );
+    let out = a.output.as_deref();
+    let body = match text_format(&a.format, out)? {
+        "markdown" => crate::exposure::render_markdown(&e, lang),
+        "json" => serde_json::to_string_pretty(&e)? + "\n",
+        _ => crate::exposure::render_text(&e, lang),
+    };
+    emit(body, out, lang)?;
+    Ok(0)
+}
+
+/// A JSON report (re-assessed if a profile is given), or a scan of the paths.
+fn load_or_scan(
+    input: &[PathBuf],
+    profile: Option<String>,
+    cfg: &ConfigArgs,
+    owner: &[String],
+    lang: Lang,
+) -> Result<ScanReport> {
+    let is_json = input.len() == 1
+        && input[0].is_file()
+        && input[0]
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let out = OutputArgs {
+        profile,
+        quiet: true,
+        ..Default::default()
+    };
+    if is_json {
+        let mut r = report::load_json(&input[0])?;
+        reassess_loaded(&mut r, &out, cfg.config.as_deref(), false, lang)?;
+        narrow_to_owners(&mut r, owner, lang)?;
+        Ok(r)
+    } else {
+        let sa = ScanArgs {
+            paths: input.to_vec(),
+            out,
+            cfg: cfg.clone(),
+            owner: owner.to_vec(),
+            ..Default::default()
+        };
+        Ok(scan_report(&sa, lang)?.0)
+    }
+}
+
+fn cmd_fix(a: FixArgs, lang: Lang, color: bool) -> Result<i32> {
+    use crate::fix::{self, FixOptions, Group, Version};
+    let version = |v: &Option<String>, what: &str| -> Result<Option<Version>> {
+        v.as_deref()
+            .map(|s| {
+                Version::parse(s).with_context(|| {
+                    format!("--{what}: expected a version like 3.5 or 9.9, got '{s}'")
+                })
+            })
+            .transpose()
+    };
+    let openssl = version(&a.openssl, "openssl")?;
+    let openssh = version(&a.openssh, "openssh")?;
+    let format = match (a.format.as_deref(), a.output.as_deref()) {
+        (Some(f), _) => f.to_ascii_lowercase(),
+        (None, Some(p))
+            if p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json")) =>
+        {
+            "json".into()
+        }
+        (None, Some(_)) => "diff".into(),
+        (None, None) => "text".into(),
+    };
+    if !matches!(format.as_str(), "text" | "diff" | "patch" | "json") {
+        bail!("unknown format '{format}' (available: text, diff, json)");
+    }
+    let quiet = format != "text" || a.output.is_some();
+    let sa = ScanArgs {
+        paths: a.paths.clone(),
+        out: OutputArgs {
+            profile: a.profile.clone(),
+            quiet,
+            ..Default::default()
+        },
+        cfg: a.cfg.clone(),
+        rules: a.rules.clone(),
+        exclude: a.exclude.clone(),
+        scanners: vec!["source".into(), "config".into()],
+        owner: a.owner.clone(),
+        ..Default::default()
+    };
+    let (report, cfg) = scan_report(&sa, lang)?;
+    let group = match &a.group {
+        Some(g) => Group::parse(g).with_context(|| {
+            format!(
+                "unknown group '{g}' (available: {})",
+                Group::NAMES.join(", ")
+            )
+        })?,
+        None => Group::for_profile(&cfg.risk.profile),
+    };
+    let opts = FixOptions {
+        group,
+        openssl,
+        openssh,
+        include_tests: a.include_tests,
+        only: a.only.clone(),
+    };
+    // Report paths are relative to a single scanned directory, or start with
+    // the target when several were given.
+    let targets = a.paths.clone();
+    let resolve = move |p: &str| -> PathBuf {
+        match targets.as_slice() {
+            [t] if t.is_file() => t.clone(),
+            [t] => t.join(p),
+            _ => PathBuf::from(p),
+        }
+    };
+    let plan = fix::build(&report, &resolve, &opts, lang);
+    let body = match format.as_str() {
+        "json" => serde_json::to_string_pretty(&plan)? + "\n",
+        "diff" | "patch" => plan.diff(),
+        _ => fix::render_text(&plan, lang, color && a.output.is_none()),
+    };
+    match &a.output {
+        Some(p) => {
+            std::fs::write(p, &body).with_context(|| format!("writing {}", p.display()))?;
+            eprintln!(
+                "{}",
+                tf(lang, "cli.written", &[("path", &p.display().to_string())])
+            );
+        }
+        None => print_out(&body)?,
+    }
+    let say = |s: String| {
+        if format == "text" && a.output.is_none() {
+            let _ = print_out(&format!("{s}\n"));
+        } else {
+            eprintln!("{s}");
+        }
+    };
+    if a.apply {
+        let mut failed = 0;
+        for r in fix::apply(&plan, !a.no_backup) {
+            match r {
+                Ok(done) => say(match done.backup {
+                    Some(b) => tf(
+                        lang,
+                        "fix.applied_backup",
+                        &[("path", &done.path), ("backup", &b)],
+                    ),
+                    None => tf(lang, "fix.applied", &[("path", &done.path)]),
+                }),
+                Err((path, error)) => {
+                    failed += 1;
+                    say(tf(
+                        lang,
+                        "fix.apply_failed",
+                        &[("path", &path), ("error", &error)],
+                    ));
+                }
+            }
+        }
+        if !plan.files.is_empty() {
+            say(t(lang, "fix.after"));
+        }
+        return Ok(if failed > 0 { 1 } else { 0 });
+    }
+    if a.check {
+        if plan.files.is_empty() {
+            return Ok(0);
+        }
+        say(tf(
+            lang,
+            "fix.pending",
+            &[("n", &plan.files.len().to_string())],
+        ));
+        return Ok(1);
+    }
+    if !plan.files.is_empty() && format == "text" {
+        say(format!("\n{}", t(lang, "fix.dry_run")));
+    }
+    Ok(0)
+}
+
+fn cmd_explain(a: ExplainArgs, lang: Lang, color: bool) -> Result<i32> {
+    use crate::explain;
+    let rules = scan::rules::RuleSet::load(&a.rules)?;
+    let opts = crate::fix::FixOptions {
+        group: crate::fix::Group::for_profile(a.profile.as_deref().unwrap_or("")),
+        ..Default::default()
+    };
+    let out = a.output.as_deref();
+    let format = text_format(&a.format, out)?;
+    let paint = color && out.is_none();
+    if a.all {
+        let body = match format {
+            "json" => serde_json::to_string_pretty(&explain::all(&rules, &opts, lang))? + "\n",
+            "markdown" => explain::reference(&rules, &opts, lang),
+            _ => explain::all(&rules, &opts, lang)
+                .iter()
+                .map(|e| explain::render_text(e, lang, paint))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        emit(body, out, lang)?;
+        return Ok(0);
+    }
+    let report = a.report.as_deref().map(report::load_json).transpose()?;
+    let id = a.id.as_deref().unwrap_or_default();
+    match explain::explain(id, &rules, report.as_ref(), &opts, lang) {
+        Ok(e) => {
+            let body = match format {
+                "markdown" => explain::render_markdown(&e, lang, 2),
+                "json" => serde_json::to_string_pretty(&e)? + "\n",
+                _ => explain::render_text(&e, lang, paint),
+            };
+            emit(body, out, lang)?;
+            Ok(0)
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            Ok(2)
+        }
+    }
 }
 
 fn cmd_cbom_enrich(a: EnrichArgs, lang: Lang) -> Result<i32> {
@@ -868,16 +1422,47 @@ fn cmd_cbom_enrich(a: EnrichArgs, lang: Lang) -> Result<i32> {
 }
 
 fn cmd_merge(a: MergeArgs, lang: Lang, color: bool) -> Result<i32> {
-    let mut inputs = a.inputs.iter();
-    let first = inputs.next().context("no reports given")?;
-    let mut report = report::load_json(first)?;
-    for p in inputs {
-        report.merge(report::load_json(p)?);
+    let mut reports = a
+        .inputs
+        .iter()
+        .map(|p| report::load_json(p))
+        .collect::<Result<Vec<_>>>()?;
+    // Reports of different projects (repositories) get their paths prefixed
+    // with the project name: identical relative paths in two repositories are
+    // different findings. Rescans of the same project still collapse.
+    let has_files = |r: &ScanReport| {
+        r.findings.iter().any(|f| f.location.path.is_some())
+            || !r.certificates.is_empty()
+            || !r.keys.is_empty()
+            || !r.libraries.is_empty()
+    };
+    let projects: std::collections::BTreeSet<&str> = reports
+        .iter()
+        .filter(|r| has_files(r))
+        .filter_map(|r| r.scan.project.as_deref())
+        .collect();
+    let namespaced = projects.len() > 1;
+    if namespaced {
+        for r in &mut reports {
+            if let Some(p) = r.scan.project.clone().filter(|_| has_files(r)) {
+                r.prefix_paths(&p);
+                scan::finding::assign_ids(&mut r.findings);
+            }
+        }
+    }
+    let mut reports = reports.into_iter();
+    let mut report = reports.next().context("no reports given")?;
+    for r in reports {
+        report.merge(r);
+    }
+    if namespaced {
+        report.scan.project = None;
     }
     report.dedup();
     report.scan.scanners.sort();
     // Summary, scores and readiness must cover the combined findings.
     let configured = reassess_loaded(&mut report, &a.out, a.config.as_deref(), true, lang)?;
+    narrow_to_owners(&mut report, &a.owner, lang)?;
     if !a.out.quiet {
         eprintln!(
             "{}",

@@ -1,0 +1,176 @@
+# Dart / Flutter: PointyCastle, package:cryptography, package:crypto, package:encrypt, basic_utils, dart_jsonwebtoken
+languages = ["dart"]
+
+[[rule]]
+id = "dart.pointycastle.rsa-keygen"
+pattern = '''\bRSAKeyGeneratorParameters\s*\(\s*BigInt\s*\.\s*(?:parse\s*\(\s*['"]\d+['"]\s*\)|from\s*\(\s*\d+\s*\)|\w+)\s*,\s*(?P<bits>\d{3,5})'''
+algorithm = "rsa"
+operation = "keygen"
+api = "PointyCastle"
+confidence = "high"
+title.en = "RSA-{bits} key generation (PointyCastle)"
+title.tr = "RSA-{bits} anahtar üretimi (PointyCastle)"
+
+[[rule]]
+id = "dart.pointycastle.rsa"
+pattern = '''\b(?:RSAEngine|RSASigner|OAEPEncoding|PKCS1Encoding)\s*\('''
+algorithm = "rsa"
+operation = "usage"
+api = "PointyCastle"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.pointycastle.registry"
+pattern = '''\b(?:Signer|KeyGenerator|AsymmetricBlockCipher)\s*\(\s*['"](?:(?P<hash>[\w-]+)/)?(?:DET-)?(?P<alg>RSA|ECDSA|EC)(?:/[\w-]+)?['"]'''
+algorithm = "{alg}"
+operation = "usage"
+api = "PointyCastle"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.pointycastle.ec"
+pattern = '''\bECCurve_(?P<curve>secp\w+|prime\w+|brainpool\w+)\b|\bECDomainParameters\s*\(\s*['"](?P<curve2>[\w-]+)['"]'''
+algorithm = "ecc"
+operation = "usage"
+api = "PointyCastle"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.pointycastle.legacy-cipher"
+pattern = '''\b(?P<alg>DESede|DES|RC4|RC2|Blowfish)Engine\s*\('''
+algorithm = "{alg}"
+operation = "cipher"
+api = "PointyCastle"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.pointycastle.ecb"
+pattern = '''\bECBBlockCipher\s*\(\s*(?P<alg>AES|DESede|DES|Blowfish)(?:Fast)?Engine\s*\(|\bBlockCipher\s*\(\s*['"](?P<alg2>AES|DESede|DES)/ECB['"]'''
+algorithm = "{alg}"
+operation = "encrypt"
+api = "PointyCastle"
+status = "broken"
+case_sensitive = true
+confidence = "high"
+title.en = "{alg} in ECB mode (identical plaintext blocks stay visible)"
+title.tr = "ECB kipinde {alg} (aynı açık metin blokları görünür kalır)"
+note.en = "ECB has no IV and leaks plaintext structure. Use GCMBlockCipher(AESEngine()) with a unique 96-bit IV per message."
+note.tr = "ECB'de IV yoktur ve açık metnin yapısı sızar. Her mesaj için benzersiz 96 bit IV ile GCMBlockCipher(AESEngine()) kullanın."
+
+[[rule]]
+id = "dart.pointycastle.weak-hash"
+pattern = '''\b(?P<alg>MD5|SHA1|MD4|MD2)Digest\s*\(|\bDigest\s*\(\s*['"](?P<alg2>MD5|SHA-1|MD4|MD2)['"]'''
+algorithm = "{alg}"
+operation = "digest"
+api = "PointyCastle"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.crypto.weak-hash"
+pattern = '''\b(?P<alg>md5|sha1)\s*\.\s*convert\s*\('''
+algorithm = "{alg}"
+operation = "digest"
+api = "package:crypto"
+requires = '''package:crypto/'''
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.crypto.weak-hmac"
+pattern = '''\bHmac\s*\(\s*(?P<alg>md5|sha1)\s*,'''
+algorithm = "{alg}"
+operation = "mac"
+api = "package:crypto"
+requires = '''package:crypto/'''
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.cryptography.ec"
+pattern = '''\b(?P<alg>Ed25519|X25519|Ecdsa|Ecdh)(?:\s*\.\s*(?P<curve>p256|p384|p521))?\s*\('''
+algorithm = "{alg}"
+operation = "usage"
+api = "package:cryptography"
+requires = '''package:cryptography/'''
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.cryptography.rsa"
+pattern = '''\b(?:RsaPss|RsaSsaPkcs1v15)\s*\('''
+algorithm = "rsa"
+operation = "sign"
+api = "package:cryptography"
+requires = '''package:cryptography/'''
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.encrypt.rsa"
+pattern = '''\bRSA\s*\(\s*(?:publicKey|privateKey)\s*:[^()]*(?:\([^()]*\)[^()]*)*\)'''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "package:encrypt"
+requires = '''package:encrypt/'''
+# An explicit PKCS#1 v1.5 encoding is reported by dart.encrypt.rsa-pkcs1.
+absent = { pattern = '''RSAEncoding\s*\.\s*PKCS1\b''' }
+case_sensitive = true
+confidence = "high"
+title.en = "RSA encryption (package:encrypt) — harvest-now-decrypt-later exposed"
+title.tr = "RSA şifreleme (package:encrypt) — şimdi topla-sonra çöz riskine açık"
+
+[[rule]]
+id = "dart.encrypt.rsa-pkcs1"
+pattern = '''\bRSAEncoding\s*\.\s*PKCS1\b'''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "package:encrypt"
+requires = '''package:encrypt/'''
+case_sensitive = true
+confidence = "high"
+title.en = "RSA encryption with PKCS#1 v1.5 padding (package:encrypt)"
+title.tr = "PKCS#1 v1.5 dolgulu RSA şifreleme (package:encrypt)"
+note.en = "PKCS#1 v1.5 encryption padding is exposed to padding-oracle (Bleichenbacher) attacks; use RSAEncoding.OAEP until the move to ML-KEM."
+note.tr = "PKCS#1 v1.5 şifreleme dolgusu padding-oracle (Bleichenbacher) saldırılarına açıktır; ML-KEM'e geçene kadar RSAEncoding.OAEP kullanın."
+
+[[rule]]
+id = "dart.encrypt.aes-ecb"
+pattern = '''\bAESMode\s*\.\s*ecb\b'''
+algorithm = "aes"
+operation = "encrypt"
+api = "package:encrypt"
+requires = '''package:encrypt/'''
+status = "broken"
+case_sensitive = true
+confidence = "high"
+title.en = "AES in ECB mode (package:encrypt)"
+title.tr = "ECB kipinde AES (package:encrypt)"
+note.en = "ECB has no IV and leaks plaintext structure. Use AESMode.gcm with a fresh IV per message."
+note.tr = "ECB'de IV yoktur ve açık metnin yapısı sızar. Her mesaj için yeni IV ile AESMode.gcm kullanın."
+
+[[rule]]
+id = "dart.basic-utils.keygen"
+pattern = '''\bCryptoUtils\s*\.\s*generate(?P<alg>RSA|Ec)KeyPair\s*\(\s*(?:keySize\s*:\s*(?P<bits>\d{3,5}))?'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "basic_utils"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "dart.jwt"
+pattern = '''\bJWTAlgorithm\s*\.\s*(?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256K|ES256|ES384|ES512|EdDSA)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "dart_jsonwebtoken"
+case_sensitive = true
+confidence = "high"
+title.en = "JWT signed with {alg} (dart_jsonwebtoken)"
+title.tr = "{alg} ile imzalanan JWT (dart_jsonwebtoken)"

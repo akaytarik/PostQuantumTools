@@ -52,9 +52,17 @@ confidence = "high"
 
 [[rule]]
 id = "cs.weak-hash"
-pattern = '''\b(?P<alg>MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)?\.(?:Create|HashData)\s*\(|\bnew\s+(?P<alg2>MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)\s*\(|\bHMAC(?P<alg3>MD5|SHA1)\b'''
+pattern = '''\b(?P<alg>MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)?\.(?:Create|HashData)\s*\(|\bnew\s+(?P<alg2>MD5|SHA1)(?:CryptoServiceProvider|Managed|Cng)\s*\('''
 algorithm = "{alg}"
 operation = "digest"
+api = "System.Security.Cryptography"
+confidence = "high"
+
+[[rule]]
+id = "cs.weak-hmac"
+pattern = '''\bHMAC(?P<alg>MD5|SHA1)\b'''
+algorithm = "{alg}"
+operation = "mac"
 api = "System.Security.Cryptography"
 confidence = "high"
 

@@ -143,6 +143,13 @@ pub static RUNTIMES: &[Runtime] = &[
         note_en: "OpenSSL 3.5+ implements ML-KEM, ML-DSA and SLH-DSA and offers X25519MLKEM768 by default.",
         note_tr: "OpenSSL 3.5+ ML-KEM, ML-DSA ve SLH-DSA'yı uygular ve X25519MLKEM768'i varsayılan olarak sunar.",
     },
+    Runtime {
+        id: "openssh",
+        name: "OpenSSH",
+        min: "9.0",
+        note_en: "OpenSSH 9.0+ negotiates the hybrid sntrup761x25519-sha512 key exchange by default; 9.9 adds mlkem768x25519-sha256 (ML-KEM, FIPS 203), the default from 10.0.",
+        note_tr: "OpenSSH 9.0+ varsayılan olarak hibrit sntrup761x25519-sha512 anahtar değişimini kullanır; 9.9 mlkem768x25519-sha256'yı (ML-KEM, FIPS 203) ekler, 10.0'dan itibaren varsayılan budur.",
+    },
 ];
 
 pub fn runtime(id: &str) -> Option<&'static Runtime> {

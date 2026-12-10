@@ -17,7 +17,7 @@ fn esc(s: &str) -> String {
 
 pub fn render(r: &ScanReport) -> String {
     let mut o = String::from(
-        "id,severity,score,status,algorithm,primitive,operation,category,rule,path,line,endpoint,hndl,deadline,replacement,suppressed,title\n",
+        "id,severity,score,status,algorithm,primitive,operation,category,rule,path,line,endpoint,hndl,deadline,replacement,suppressed,title,owners\n",
     );
     for f in &r.findings {
         let row = [
@@ -38,6 +38,10 @@ pub fn render(r: &ScanReport) -> String {
             f.replacement.clone().unwrap_or_default(),
             f.suppressed.clone().unwrap_or_default(),
             f.title.clone(),
+            f.context
+                .get(crate::owners::CONTEXT_KEY)
+                .cloned()
+                .unwrap_or_default(),
         ];
         o.push_str(&row.iter().map(|c| esc(c)).collect::<Vec<_>>().join(","));
         o.push('\n');

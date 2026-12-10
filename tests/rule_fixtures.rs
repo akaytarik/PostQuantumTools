@@ -171,6 +171,29 @@ fn config_fixtures() {
     assert!(at("conf.openssl.default-bits", "openssl.cnf", 2));
     assert!(at("conf.openvpn.tls-groups", "client.ovpn", 4));
     assert!(at("conf.spring.ssl-protocols", "application.properties", 1));
+    // Databases, brokers, search and mail servers.
+    assert!(at("conf.postgresql.min-protocol", "postgresql.conf", 3));
+    assert!(at("conf.postgresql.groups", "postgresql.conf", 4));
+    assert!(at("conf.postgresql.password-md5", "postgresql.conf", 6));
+    assert!(
+        !r.findings.iter().any(|f| f.rule_id == "conf.ciphers.legacy"
+            && f.location.path.as_deref() == Some("postgresql.conf")),
+        "+3DES only re-orders the list; it does not enable 3DES"
+    );
+    assert!(at("conf.postgresql.hba-md5", "pg_hba.conf", 4));
+    assert!(!at("conf.postgresql.hba-md5", "pg_hba.conf", 3));
+    assert!(at("conf.mysql.tls-version", "my.cnf", 2));
+    assert!(at("conf.mysql.native-password", "my.cnf", 3));
+    assert!(at("conf.ciphers.legacy", "my.cnf", 4));
+    assert!(at("conf.kafka.ssl-protocols", "server.properties", 2));
+    assert!(at(
+        "conf.elasticsearch.ssl-protocols",
+        "elasticsearch.yml",
+        2
+    ));
+    assert!(at("conf.dovecot.min-protocol", "dovecot.conf", 2));
+    assert!(at("conf.dovecot.curves", "dovecot.conf", 3));
+    assert!(at("conf.ciphers.legacy", "dovecot.conf", 4));
 }
 
 #[test]
@@ -525,7 +548,7 @@ fn every_rule_has_a_positive_fixture() {
         .map(|f| f.rule_id.split('#').next().unwrap_or(""))
         .collect();
     let packs: BTreeSet<&str> = rules.rules.iter().map(|r| r.pack.as_str()).collect();
-    assert_eq!(packs.len(), 15, "{packs:?}");
+    assert_eq!(packs.len(), 16, "{packs:?}");
     let missing: Vec<String> = rules
         .rules
         .iter()
@@ -648,6 +671,23 @@ fn rule_logic_fixes() {
     assert!(find("js.node.sign").any(|f| f.algorithm.id == "ecdsa"));
     let amb = find("js.node.sign-ambiguous").next().unwrap();
     assert_eq!(amb.confidence, pqtools::model::Confidence::Low);
+    // HMAC with MD5/SHA-1 is weak (phase out), not broken like the bare hash.
+    for rule in [
+        "java.jca.mac-weak",
+        "py.hmac.weak",
+        "js.node.weak-hmac",
+        "cs.weak-hmac",
+        "php.weak-hmac",
+        "ex.crypto.weak-hmac",
+    ] {
+        let f = find(rule)
+            .next()
+            .unwrap_or_else(|| panic!("{rule} did not fire"));
+        assert_eq!(f.status, pqtools::model::QuantumStatus::Weak, "{rule}");
+        assert_eq!(f.primitive, pqtools::model::Primitive::Mac, "{rule}");
+        assert!(!f.hndl, "{rule}");
+    }
+    assert!(find("js.node.weak-hash").all(|f| f.status == pqtools::model::QuantumStatus::Broken));
     // One WebCrypto finding per line.
     let mut lines = BTreeSet::new();
     for f in findings

@@ -328,6 +328,11 @@ impl Engine {
                 f.status = st;
             }
             f.context.remove("profile_requires");
+            // Annotations derived from the previous profile, deadline, asset
+            // classes and risk settings are recomputed below.
+            for k in DERIVED_CONTEXT {
+                f.context.remove(*k);
+            }
             if !self.keep_policy
                 && f.suppressed
                     .as_deref()
@@ -350,6 +355,8 @@ impl Engine {
             if f.hndl {
                 f.context
                     .insert("mosca_margin_years".into(), mosca.margin().to_string());
+                f.context
+                    .insert("shelf_life_years".into(), shelf.to_string());
             }
             f.score = self.score(f, Some(mosca), asset.map(|a| a.criticality).unwrap_or(0));
             f.severity = if f.status.needs_action() {
@@ -402,6 +409,16 @@ impl Engine {
 
 /// Context key holding a finding's status before a profile raised it to weak.
 const STATUS_BEFORE_PROFILE: &str = "status_before_profile";
+
+/// Context keys that [`Engine::assess`] derives from the profile, deadline,
+/// asset classes and risk settings; cleared before every (re-)assessment so a
+/// report re-scored under another profile carries no stale annotation.
+const DERIVED_CONTEXT: &[&str] = &[
+    "expires_after_deadline",
+    "asset_class",
+    "mosca_margin_years",
+    "shelf_life_years",
+];
 
 /// The last run of digits in a parameter (`SHA3-256` → 256, `ML-KEM-768` → 768).
 fn last_number(s: &str) -> Option<u32> {
@@ -555,13 +572,26 @@ fn readiness_weight(
     }
 }
 
-fn finish_summary(
-    mut s: Summary,
+/// Readiness score (0-100), grade and dimensions of a report's findings and
+/// endpoints, exactly as [`summarize`] computes them. Used on its own to
+/// project the score of a report in which planned work is marked as done.
+pub fn readiness(report: &ScanReport) -> (u8, &'static str, Vec<Dimension>) {
+    let mut dims: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    let has_endpoints = report.endpoints.iter().any(|e| e.reachable);
+    for f in &report.findings {
+        let baseline = f.suppressed.as_deref() == Some("baseline");
+        if f.is_suppressed() && !baseline {
+            continue;
+        }
+        readiness_weight(&mut dims, f, has_endpoints);
+    }
+    score_dimensions(dims, report)
+}
+
+fn score_dimensions(
     mut dims: BTreeMap<&'static str, (f64, f64)>,
-    next_deadline: Option<String>,
     report: &ScanReport,
-    engine: &Engine,
-) -> Summary {
+) -> (u8, &'static str, Vec<Dimension>) {
     // Endpoints count towards the network dimension.
     for ep in report.endpoints.iter().filter(|e| e.reachable) {
         let e = dims.entry("network").or_default();
@@ -572,6 +602,7 @@ fn finish_summary(
     }
     let mut weighted = 0.0;
     let mut weights = 0.0;
+    let mut out = Vec::new();
     for (id, weight) in DIMENSIONS {
         let (total, ready) = dims.get(id).copied().unwrap_or((0.0, 0.0));
         let score = (total > 0.0).then(|| ((ready / total) * 100.0).round() as u8);
@@ -579,7 +610,7 @@ fn finish_summary(
             weighted += sc as f64 * *weight as f64;
             weights += *weight as f64;
         }
-        s.dimensions.push(Dimension {
+        out.push(Dimension {
             id: id.to_string(),
             score,
             weight: *weight,
@@ -587,17 +618,31 @@ fn finish_summary(
             ready: ready.floor() as usize,
         });
     }
-    s.readiness_score = if weights > 0.0 {
+    let score = if weights > 0.0 {
         (weighted / weights).round() as u8
     } else {
         100
     };
-    s.grade = grade(s.readiness_score).to_string();
+    (score, grade(score), out)
+}
+
+fn finish_summary(
+    mut s: Summary,
+    dims: BTreeMap<&'static str, (f64, f64)>,
+    next_deadline: Option<String>,
+    report: &ScanReport,
+    engine: &Engine,
+) -> Summary {
+    let (score, grade, dimensions) = score_dimensions(dims, report);
+    s.dimensions = dimensions;
+    s.readiness_score = score;
+    s.grade = grade.to_string();
     s.next_deadline = next_deadline.or_else(|| {
         let p = engine.profile;
         (s.by_status.get("vulnerable").copied().unwrap_or(0) > 0)
             .then(|| p.kex_deadline.to_string())
     });
+    s.by_owner = crate::owners::loads(&report.findings);
     s
 }
 
@@ -796,6 +841,46 @@ mod tests {
         e.assess(&mut r);
         assert!(r.findings[0].suppressed.is_some());
         assert_eq!(Engine::max_severity(&r), None);
+    }
+
+    #[test]
+    fn reassessment_recomputes_certificate_deadline_annotations() {
+        let mut d = Draft::new(
+            "cert.public-key",
+            Category::Certificate,
+            kb().algorithm_ref("rsa", None, Some(2048)),
+            Operation::Certificate,
+        );
+        d.primitive = Some(Primitive::Signature);
+        d.location = Location {
+            path: Some("certs/a.crt".into()),
+            line: Some(1),
+            ..Default::default()
+        };
+        d.context.insert("not_after".into(), "2031-12-07".into());
+        let mut r = ScanReport::new();
+        r.findings.push(finish(d, Lang::En));
+        // NIST: signatures deprecated after 2030, the certificate outlives that.
+        engine("nist").assess(&mut r);
+        let nist_score = r.findings[0].score;
+        assert_eq!(
+            r.findings[0]
+                .context
+                .get("expires_after_deadline")
+                .map(String::as_str),
+            Some("true")
+        );
+        // EU: signatures by 2035, the certificate expires first.
+        engine("eu").assess(&mut r);
+        assert!(!r.findings[0].context.contains_key("expires_after_deadline"));
+        assert_eq!(r.findings[0].score + 8, nist_score);
+        let mut fresh = ScanReport::new();
+        fresh.findings.push(r.findings[0].clone());
+        engine("eu").assess(&mut fresh);
+        assert_eq!(fresh.findings[0].score, r.findings[0].score);
+        // And back: the flag and its weight return exactly once.
+        engine("nist").assess(&mut r);
+        assert_eq!(r.findings[0].score, nist_score);
     }
 
     #[test]

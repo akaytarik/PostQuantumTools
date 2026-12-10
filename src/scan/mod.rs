@@ -1,13 +1,18 @@
 //! Static scanners: source code, certificates and keys, configuration,
 //! infrastructure-as-code and dependency manifests.
 
+pub mod binary;
 pub mod config;
 pub mod deps;
 pub mod der;
 pub mod finding;
+pub mod iac;
+pub mod image;
 pub mod keys;
 pub mod lang;
 pub mod lexer;
+pub mod packages;
+pub mod redact;
 pub mod rules;
 pub mod samples;
 pub mod source;
@@ -32,6 +37,7 @@ pub struct Scanners {
     pub keys: bool,
     pub config: bool,
     pub deps: bool,
+    pub binaries: bool,
 }
 
 impl Default for Scanners {
@@ -41,12 +47,13 @@ impl Default for Scanners {
             keys: true,
             config: true,
             deps: true,
+            binaries: true,
         }
     }
 }
 
 impl Scanners {
-    pub const NAMES: &'static [&'static str] = &["source", "keys", "config", "deps"];
+    pub const NAMES: &'static [&'static str] = &["source", "keys", "config", "deps", "binaries"];
 
     pub fn from_names(names: &[String]) -> Result<Self> {
         if names.is_empty() {
@@ -57,13 +64,15 @@ impl Scanners {
             keys: false,
             config: false,
             deps: false,
+            binaries: false,
         };
         for n in names {
             match n.trim().to_ascii_lowercase().as_str() {
                 "source" | "code" => s.source = true,
                 "keys" | "certs" | "certificates" => s.keys = true,
                 "config" | "iac" => s.config = true,
-                "deps" | "dependencies" => s.deps = true,
+                "deps" | "dependencies" | "packages" => s.deps = true,
+                "binaries" | "binary" | "bin" => s.binaries = true,
                 "all" => s = Self::default(),
                 other => anyhow::bail!(
                     "unknown scanner '{other}' (available: {})",
@@ -81,6 +90,7 @@ impl Scanners {
             (self.keys, "keys"),
             (self.config, "config"),
             (self.deps, "deps"),
+            (self.binaries, "binaries"),
         ] {
             if on {
                 v.push(n.to_string());
@@ -159,8 +169,23 @@ fn scan_file(
     ctx: &FileCtx<'_>,
     detected: Option<lang::Language>,
     deps_only: bool,
+    system: bool,
 ) -> FileOutput {
     let mut out = FileOutput::default();
+    if opts.scanners.binaries && ctx.text.is_none() && binary::is_executable(ctx.bytes) {
+        out.extend(binary::scan_bytes(ctx));
+    }
+    if opts.scanners.deps && packages::is_package_db(ctx.path) {
+        out.extend(packages::scan_file(ctx));
+    }
+    if system {
+        // Installed software is read for what it is, not as source code:
+        // a JDK's `release` file is the one manifest there.
+        if opts.scanners.deps && ctx.file_name == "release" {
+            out.extend(deps::scan_file(ctx));
+        }
+        return out;
+    }
     if deps_only {
         if opts.scanners.deps {
             out.extend(deps::scan_file(ctx));
@@ -182,6 +207,7 @@ fn scan_file(
     }
     if opts.scanners.config && ctx.text.is_some() {
         out.extend(config::scan_file(ctx));
+        out.extend(iac::scan_file(ctx));
     }
     if opts.scanners.deps && deps::is_manifest(ctx.file_name) {
         out.extend(deps::scan_file(ctx));
@@ -211,6 +237,9 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
     let scanned = AtomicUsize::new(0);
     let bytes = AtomicU64::new(0);
     let multi = opts.targets.len() > 1;
+    // Targets that could be read at all; when none could, the scan fails
+    // instead of reporting a clean result for a mistyped path.
+    let mut readable = 0usize;
     for target in &opts.targets {
         if !target.exists() {
             report.issues.push(ScanIssue {
@@ -219,8 +248,32 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
             });
             continue;
         }
+        // Container images, OCI layouts and file-system tars are unpacked
+        // and scanned as the tree they contain.
+        if image::is_image(target) {
+            match image::scan(target, opts) {
+                Ok(sub) => {
+                    scanned.fetch_add(sub.scan.files_scanned, Ordering::Relaxed);
+                    skipped.fetch_add(sub.scan.files_skipped, Ordering::Relaxed);
+                    bytes.fetch_add(sub.scan.bytes_scanned, Ordering::Relaxed);
+                    report.findings.extend(sub.findings);
+                    report.certificates.extend(sub.certificates);
+                    report.keys.extend(sub.keys);
+                    report.libraries.extend(sub.libraries);
+                    report.issues.extend(sub.issues);
+                    report.unresolved.extend(sub.unresolved);
+                    report.scan.targets.extend(sub.scan.targets);
+                    readable += 1;
+                }
+                Err(e) => report.issues.push(ScanIssue {
+                    target: target.display().to_string(),
+                    message: format!("{e:#}"),
+                }),
+            }
+            continue;
+        }
         let entries = walker::walk(target, &opts.walk)?;
-        let outputs: Vec<FileOutput> = entries
+        let mut outputs: Vec<FileOutput> = entries
             .par_iter()
             .map(|e| {
                 let tdisp = target.display().to_string();
@@ -243,7 +296,7 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 if keys::archive::is_archive(&file_name) {
-                    if !opts.scanners.keys || e.deps_only {
+                    if !opts.scanners.keys || e.deps_only || e.system {
                         return FileOutput::default();
                     }
                     let ctx = FileCtx {
@@ -271,6 +324,29 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                     bytes.fetch_add(e.size, Ordering::Relaxed);
                     return out;
                 }
+                // Programs above the size limit are streamed.
+                if e.size > opts.walk.max_file_size {
+                    if !opts.scanners.binaries {
+                        return FileOutput::default();
+                    }
+                    return match binary::scan_path(&e.path, &display, &file_name, opts.lang) {
+                        Ok(out) => {
+                            scanned.fetch_add(1, Ordering::Relaxed);
+                            bytes.fetch_add(e.size, Ordering::Relaxed);
+                            out
+                        }
+                        Err(err) => {
+                            skipped.fetch_add(1, Ordering::Relaxed);
+                            FileOutput {
+                                issues: vec![ScanIssue {
+                                    target: display,
+                                    message: err.to_string(),
+                                }],
+                                ..Default::default()
+                            }
+                        }
+                    };
+                }
                 let data = match std::fs::read(&e.path) {
                     Ok(d) => d,
                     Err(err) => {
@@ -295,12 +371,29 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                     lang: opts.lang,
                     keystore_password: opts.keystore_password.as_ref().map(|s| s.0.as_str()),
                 };
-                let out = scan_file(&rules, opts, &ctx, detected, e.deps_only);
+                let out = scan_file(&rules, opts, &ctx, detected, e.deps_only, e.system);
                 scanned.fetch_add(1, Ordering::Relaxed);
                 bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
                 out
             })
             .collect();
+        // Who has to act: the owners CODEOWNERS gives each file.
+        if let Some((co, prefix)) = crate::owners::discover(target) {
+            for (e, o) in entries.iter().zip(outputs.iter_mut()) {
+                if o.findings.is_empty() {
+                    continue;
+                }
+                let who = co.owners_of(&format!("{prefix}{}", e.rel));
+                if who.is_empty() {
+                    continue;
+                }
+                let who = who.join(" ");
+                for f in &mut o.findings {
+                    f.context
+                        .insert(crate::owners::CONTEXT_KEY.into(), who.clone());
+                }
+            }
+        }
         let mut all = FileOutput::default();
         for o in outputs {
             all.extend(o);
@@ -312,8 +405,18 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
         report.issues.extend(all.issues);
         report.unresolved.extend(all.unresolved);
         report.scan.targets.push(target.display().to_string());
+        readable += 1;
+    }
+    if readable == 0 && !opts.targets.is_empty() {
+        let why: Vec<String> = report
+            .issues
+            .iter()
+            .map(|i| format!("{}: {}", i.target, i.message))
+            .collect();
+        anyhow::bail!("nothing could be scanned ({})", why.join("; "));
     }
     deps::merge_lockfile_duplicates(&mut report.findings, &mut report.libraries);
+    binary::merge_package_duplicates(&mut report.findings);
     finding::assign_ids(&mut report.findings);
     report.unresolved.sort_by(|a, b| {
         (&a.path, a.line, &a.rule_id, &a.token).cmp(&(&b.path, b.line, &b.rule_id, &b.token))

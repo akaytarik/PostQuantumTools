@@ -11,5 +11,6 @@ class Coverage
         var legacy = SslProtocols.Tls11;
         var tls10 = SecurityProtocolType.Tls;
         var gen = new ECKeyPairGenerator();
+        using var mac = new HMACSHA1(key);
     }
 }

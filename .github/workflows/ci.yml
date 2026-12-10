@@ -31,6 +31,16 @@ jobs:
       - name: test
         run: cargo test --all-targets
 
+  msrv:
+    name: minimum supported Rust (1.88)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Keep in step with `rust-version` in Cargo.toml.
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --all-targets --locked
+
   dogfood:
     name: scan fixtures with pqtools
     runs-on: ubuntu-latest

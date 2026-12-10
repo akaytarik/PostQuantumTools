@@ -34,20 +34,29 @@ pub const DEFAULT_EXCLUDES: &[&str] = &[
 #[derive(Debug, Clone)]
 pub struct WalkOptions {
     pub max_file_size: u64,
+    /// Largest program or library read (streamed) by the binary scanner;
+    /// other files above `max_file_size` are skipped.
+    pub max_binary_size: u64,
     pub include_vendored: bool,
     pub hidden: bool,
     pub follow_links: bool,
     pub exclude: Vec<String>,
+    /// Trees read only for what is installed there (programs, libraries,
+    /// package databases), not as source code or configuration: the system
+    /// directories of a container image.
+    pub system: Vec<String>,
 }
 
 impl Default for WalkOptions {
     fn default() -> Self {
         WalkOptions {
             max_file_size: 5 * 1024 * 1024,
+            max_binary_size: super::binary::MAX_BINARY,
             include_vendored: false,
             hidden: true,
             follow_links: false,
             exclude: Vec::new(),
+            system: Vec::new(),
         }
     }
 }
@@ -75,6 +84,8 @@ pub struct Entry {
     /// Lockfiles: excluded from the source, key and config scanners but read
     /// by the dependency scanner for resolved versions.
     pub deps_only: bool,
+    /// Inside a system tree (see [`WalkOptions::system`]).
+    pub system: bool,
 }
 
 /// Lists candidate files below `root` (or `root` itself if it is a file).
@@ -87,6 +98,7 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
     }
     let globs = build_globs(excludes)?;
     let user = build_globs(opts.exclude.clone())?;
+    let system = build_globs(opts.system.clone())?;
     let mut out = Vec::new();
     if root.is_file() {
         let size = root.metadata()?.len();
@@ -100,6 +112,7 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             rel,
             size,
             deps_only,
+            system: false,
         });
         return Ok(out);
     }
@@ -138,17 +151,24 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             continue;
         }
         let Ok(md) = e.metadata() else { continue };
-        // Archives are not read whole (only their signature entries), so the size
-        // limit does not apply to them.
+        // Archives are not read whole (only their signature entries) and
+        // programs are streamed, so the size limit does not apply to them.
         let archive = super::keys::archive::is_archive(&name);
-        if md.len() == 0 || (md.len() > opts.max_file_size && !archive) {
+        let large = md.len() > opts.max_file_size;
+        if md.len() == 0
+            || (large
+                && !archive
+                && !(md.len() <= opts.max_binary_size && super::binary::file_is_executable(path)))
+        {
             continue;
         }
+        let system = !opts.system.is_empty() && excluded(&system);
         out.push(Entry {
             path: path.to_path_buf(),
             rel,
             size: md.len(),
             deps_only,
+            system,
         });
     }
     out.sort_by(|a, b| a.rel.cmp(&b.rel));

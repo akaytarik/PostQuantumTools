@@ -27,9 +27,17 @@ confidence = "high"
 
 [[rule]]
 id = "ex.crypto.weak-hash"
-pattern = ''':crypto\.(?:hash|mac|hmac)\s*\([^,)]*?:(?P<alg>md5|md4|sha|ripemd160)\b'''
+pattern = ''':crypto\.hash\s*\([^,)]*?:(?P<alg>md5|md4|sha|ripemd160)\b'''
 algorithm = "{alg}"
 operation = "digest"
+api = ":crypto"
+confidence = "high"
+
+[[rule]]
+id = "ex.crypto.weak-hmac"
+pattern = ''':crypto\.(?:mac|hmac)\s*\([^)]*?:(?P<alg>md5|sha)\b'''
+algorithm = "{alg}"
+operation = "mac"
 api = ":crypto"
 confidence = "high"
 

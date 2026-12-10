@@ -79,6 +79,24 @@ configuration files). `cargo test --test rule_fixtures` then checks that:
 finding. While writing a pack, `pqtools scan <dir> --rules my-pack.toml
 --debug-unresolved` lists captures that did not resolve.
 
+## Explanations and fixes
+
+`pqtools explain <rule-id>` shows the rule's title, note, pattern and status.
+For the rules people meet most, add a short remediation guide in both
+catalogues: `[explain.guide]` in `locales/en.toml` and `locales/tr.toml`, keyed
+by rule id. When the finding can be fixed by rewriting one configuration line,
+map the rule to a rewrite kind in `src/fix.rs` (`kind_of`) and add an entry to
+`EXAMPLES`: the unit tests check that every example is rewritten exactly once
+and left alone on the second run, and `explain` shows the example as a
+before/after diff.
+
+The [rule reference](rules.md) is generated; refresh it after changing a
+pack:
+
+```bash
+pqtools explain --all --format markdown -o docs/rules.md
+```
+
 ## Suppressing a finding
 
 - Inline: `pqtools:ignore` or `pqtools:ignore[rule-id]` on the line or the line

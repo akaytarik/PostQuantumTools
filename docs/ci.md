@@ -66,6 +66,75 @@ pqtools diff base.json head.json --format markdown --fail-on high
 
 The Markdown output is suitable for a pull-request comment.
 
+## Keep configuration post-quantum: `pqtools fix --check`
+
+Once a server configuration has hybrid groups and TLS 1.3, a gate keeps it that
+way. `--check` writes nothing and exits 1 while `pqtools fix` would still change
+something, so a pull request that brings back `ssl_protocols TLSv1.1` or drops
+`X25519MLKEM768` fails:
+
+```yaml
+      - name: Post-quantum configuration gate
+        run: pqtools fix deploy/ --check --openssl 3.5 --format diff
+```
+
+Pass the versions your servers really run (`--openssl`, `--openssh`): changes
+those versions cannot take are reported as manual work and do not fail the
+check. To open the fix as a pull request instead, write the patch and apply it
+in a branch:
+
+```bash
+pqtools fix deploy/ --format diff -o pq.patch
+```
+
+```bash
+git apply pq.patch
+```
+
+Where the server has one, each change prints the command that validates it (`nginx -t`,
+`sshd -t`, `haproxy -c -f …`); run it in the same job before merging.
+
+## Scan the image you are about to ship
+
+The repository says what you asked for; the image says what you ship. Scan the
+image after it is built and before it is pushed, so an old OpenSSL in the base
+image or a Go service built with ML-KEM switched off never reaches a registry:
+
+```yaml
+      - name: Build the image
+        run: docker build -t app:${{ github.sha }} . && docker save app:${{ github.sha }} -o app.tar
+      - name: Post-quantum image gate
+        run: pqtools scan app.tar --fail-on high -o image.sarif -o image.html
+```
+
+Keys and configuration files the base image's packages installed unchanged are
+suppressed as vendor defaults, so the gate fails on what the Dockerfile added,
+on outdated libraries and on Go build settings, not on the distribution's own
+signing keys. `--baseline` works here as for source scans.
+
+## One gate per team in a monorepo
+
+With a `CODEOWNERS` file every finding knows its owners, so each team can gate
+its own pipeline on its own findings while the organisation-wide report keeps
+everything:
+
+```yaml
+      - name: Payments team gate
+        run: pqtools scan . --owner @acme/payments --fail-on high -o payments.sarif
+```
+
+With the action, pass it through `args`:
+
+```yaml
+      - uses: akaytarik/PostQuantumTools@main
+        with:
+          fail-on: high
+          args: --owner @acme/payments
+```
+
+`--owner` is repeatable and accepts `none` for files nobody owns; it also
+narrows `report`, `merge`, `plan`, `fix` and `exposure`.
+
 ## GitLab CI
 
 ```yaml
@@ -127,5 +196,8 @@ findings.
 | Code | Meaning |
 |---|---|
 | 0 | success, nothing at or above `--fail-on` |
-| 1 | at least one active finding at or above `--fail-on` (`diff`: a new one) |
+| 1 | at least one active finding at or above `--fail-on` (`diff`: a new one); `fix --check`: changes are pending; `fix --apply`: a file could not be written |
 | 2 | usage or runtime error |
+
+A reader that closes the output early (`pqtools scan . | head`) does not
+change the exit code.

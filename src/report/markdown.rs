@@ -5,11 +5,176 @@ use crate::kb::{landscape, profiles};
 use crate::model::ScanReport;
 use std::fmt::Write;
 
-fn cell(s: &str) -> String {
-    s.replace('|', "\\|").replace('\n', " ")
+/// Escapes text for a Markdown table cell. Titles can carry certificate
+/// subjects, file names and server banners from scanned files and probed
+/// hosts, so table delimiters, raw HTML, links and emphasis are neutralised
+/// (the output is posted as pull-request comments and job summaries).
+pub fn cell(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '|' | '\\' | '`' | '*' | '[' | ']' => {
+                o.push('\\');
+                o.push(c);
+            }
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
+            '&' => o.push_str("&amp;"),
+            c if c.is_control() => o.push(' '),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// Inline code for a table cell that stays one code span whatever it contains
+/// (backticks in a path, pipes, control characters).
+pub fn code(s: &str) -> String {
+    let s: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .replace('|', "\\|");
+    let mut longest = 0;
+    let mut run = 0;
+    for c in s.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat(longest + 1);
+    let pad = if s.starts_with('`') || s.ends_with('`') {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{s}{pad}{fence}")
 }
 
 pub const MAX_ROWS: usize = 100;
+
+/// The captured-traffic section of `pqtools sniff` reports.
+fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
+    use crate::i18n::tf;
+    use crate::sniff::{TrafficView, human_bytes, percent};
+    let (Some(ts), Some(v)) = (&r.traffic, TrafficView::of(r)) else {
+        return;
+    };
+    let pct = |n: u64| tf(lang, "report.pct", &[("n", &n.to_string())]);
+    let _ = writeln!(
+        o,
+        "\n## {}\n\n{}\n",
+        t(lang, "report.traffic"),
+        cell(&super::traffic_meta(ts, lang))
+    );
+    let _ = writeln!(o, "| | |\n|---|---:|");
+    let mut rows: Vec<(String, String)> = vec![
+        (t(lang, "report.traffic_sessions"), ts.sessions.to_string()),
+        (
+            t(lang, "report.traffic_pq_sessions"),
+            format!("{} ({})", pct(v.pq_sessions_pct), ts.pq_sessions),
+        ),
+    ];
+    if v.has_bytes {
+        rows.push((t(lang, "report.traffic_bytes"), human_bytes(ts.bytes)));
+        rows.push((t(lang, "report.traffic_pq_bytes"), pct(v.pq_bytes_pct)));
+        rows.push((
+            t(lang, "report.traffic_harvest"),
+            tf(
+                lang,
+                "report.traffic_harvest_value",
+                &[
+                    ("bytes", &human_bytes(ts.harvestable_bytes)),
+                    ("sessions", &ts.classical_sessions.to_string()),
+                ],
+            ),
+        ));
+    }
+    for (k, n) in [
+        ("report.traffic_server_declined", ts.server_declined),
+        ("report.traffic_client_no_pq", ts.client_no_pq),
+        ("report.traffic_cause_unknown", v.cause_unknown),
+        ("report.traffic_outcome_unknown", ts.unknown_sessions),
+        ("report.traffic_legacy", ts.legacy_tls),
+        ("report.traffic_static_rsa", ts.static_rsa),
+        ("report.traffic_draft", ts.draft_sessions),
+    ] {
+        if n > 0 {
+            rows.push((t(lang, k), n.to_string()));
+        }
+    }
+    for (k, val) in rows {
+        let _ = writeln!(o, "| {} | {} |", cell(&k), cell(&val));
+    }
+    if v.servers_to_fix > 0 {
+        let _ = writeln!(
+            o,
+            "\n**{}**",
+            cell(&tf(
+                lang,
+                "report.traffic_fix_servers",
+                &[
+                    ("servers", &v.servers_to_fix.to_string()),
+                    ("now", &pct(v.pq_sessions_pct)),
+                    ("after", &pct(v.pq_pct_after_fix)),
+                ]
+            ))
+        );
+    }
+    let protocols = super::protocols_in_order(ts);
+    if !protocols.is_empty() {
+        let _ = writeln!(
+            o,
+            "\n| {} | {} | {} | {} | {} |\n|---|---:|---:|---:|---:|",
+            t(lang, "report.protocol"),
+            t(lang, "report.traffic_sessions"),
+            t(lang, "report.traffic_pq_sessions"),
+            t(lang, "report.traffic_bytes"),
+            t(lang, "report.traffic_pq_bytes")
+        );
+        for (p, c) in protocols {
+            let (b, pb) = if v.has_bytes {
+                (human_bytes(c.bytes), pct(percent(c.pq_bytes, c.bytes)))
+            } else {
+                ("—".into(), "—".into())
+            };
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} | {} |",
+                super::protocol_label(p),
+                c.sessions,
+                pct(percent(c.pq_sessions, c.sessions)),
+                b,
+                pb
+            );
+        }
+    }
+    if !ts.top_exposed.is_empty() {
+        let _ = writeln!(
+            o,
+            "\n### {}\n\n| Endpoint | {} | {} | {} | {} |\n|---|---|---|---:|---:|",
+            t(lang, "report.traffic_top"),
+            t(lang, "report.traffic_server_name"),
+            t(lang, "report.protocol"),
+            t(lang, "report.traffic_sessions_col"),
+            t(lang, "report.traffic_harvest")
+        );
+        for e in &ts.top_exposed {
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} | {} |",
+                code(&e.endpoint),
+                cell(e.server_name.as_deref().unwrap_or("—")),
+                super::protocol_label(&e.protocol),
+                e.sessions,
+                if v.has_bytes {
+                    human_bytes(e.harvestable_bytes)
+                } else {
+                    "—".into()
+                }
+            );
+        }
+    }
+}
 
 pub fn render(r: &ScanReport, lang: Lang) -> String {
     let s = &r.summary;
@@ -26,7 +191,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         t(lang, "report.profile"),
         profile.map(|p| p.name).unwrap_or(&r.scan.profile),
         t(lang, "report.generated"),
-        r.scan.finished_at
+        super::display_time(&r.scan.finished_at)
     );
     let _ = writeln!(o, "| {} | |\n|---|---|", t(lang, "report.summary"));
     let _ = writeln!(
@@ -69,6 +234,37 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
             d.total
         );
     }
+    if !s.by_owner.is_empty() {
+        let _ = writeln!(
+            o,
+            "\n## {}\n\n| {} | {} | {} | {} | HNDL | {} | {} |\n|---|---:|---:|---:|---:|---:|---|",
+            t(lang, "report.owners"),
+            t(lang, "report.owner"),
+            t(lang, "report.findings"),
+            crate::i18n::capitalize(lang, &t(lang, "severity.critical")),
+            crate::i18n::capitalize(lang, &t(lang, "severity.high")),
+            t(lang, "report.auto_fixable"),
+            t(lang, "report.next_deadline")
+        );
+        for l in &s.by_owner {
+            let name = if l.owner.is_empty() {
+                format!("_{}_", t(lang, "report.unowned"))
+            } else {
+                code(&l.owner)
+            };
+            let _ = writeln!(
+                o,
+                "| {name} | {} | {} | {} | {} | {} | {} |",
+                l.findings,
+                l.critical,
+                l.high,
+                l.hndl,
+                l.auto_fix,
+                l.next_deadline.as_deref().unwrap_or("")
+            );
+        }
+    }
+    traffic(&mut o, r, lang);
     let actionable: Vec<_> = r
         .active_findings()
         .filter(|f| f.status.needs_action())
@@ -88,10 +284,13 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
             t(lang, "report.deadline")
         );
         for f in actionable.iter().take(MAX_ROWS) {
-            let loc = match (&f.location.path, f.location.line) {
-                (Some(p), Some(l)) => format!("`{p}:{l}`"),
-                _ => format!("`{}`", f.location.display()),
+            let mut loc = match (&f.location.path, f.location.line) {
+                (Some(p), Some(l)) => code(&format!("{p}:{l}")),
+                _ => code(&f.location.display()),
             };
+            if let Some(w) = f.context.get(crate::owners::CONTEXT_KEY) {
+                loc.push_str(&format!("<br><sub>{}</sub>", cell(w)));
+            }
             let _ = writeln!(
                 o,
                 "| {} | {} | {}<br><sub>{}</sub> | {} | {} | {} |",
@@ -124,24 +323,27 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
             t(lang, "report.pq_ready")
         );
         for e in &r.endpoints {
-            let _ = writeln!(
-                o,
-                "| `{}:{}` | {} | {} | {} |",
-                e.host,
-                e.port,
-                e.protocol,
-                if e.pq_ready {
-                    format!("✅ {}", t(lang, "report.yes"))
-                } else {
-                    format!("❌ {}", t(lang, "report.no"))
-                },
-                cell(
-                    e.negotiated_group
-                        .as_deref()
-                        .or(e.error.as_deref())
-                        .unwrap_or("")
-                )
+            let endpoint = code(&format!("{}:{}", e.host, e.port));
+            let mut ready = if e.pq_ready {
+                format!("✅ {}", t(lang, "report.yes"))
+            } else {
+                format!("❌ {}", t(lang, "report.no"))
+            };
+            if let Some(ok) = e.hybrid_first_flight {
+                let mark = if ok { "✅" } else { "❌" };
+                let _ = write!(ready, " ({} {mark}", t(lang, "report.first_flight"));
+                if e.pq_verified == Some(true) {
+                    let _ = write!(ready, ", {} ✅", t(lang, "report.pq_verified"));
+                }
+                ready.push(')');
+            }
+            let group = cell(
+                e.negotiated_group
+                    .as_deref()
+                    .or(e.error.as_deref())
+                    .unwrap_or(""),
             );
+            let _ = writeln!(o, "| {endpoint} | {} | {ready} | {group} |", e.protocol);
         }
     }
     if let Some(p) = profile {
@@ -177,4 +379,29 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         t(lang, "report.disclaimer")
     );
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cells_cannot_break_tables_or_inject_markup() {
+        let evil = "CN=x | y](https://evil.example) <img src=x> `a` *b*\nnext";
+        let c = cell(evil);
+        assert!(!c.contains('\n') && !c.contains("<img"));
+        assert!(c.contains("\\|") && c.contains("\\]") && c.contains("\\`"));
+        assert_eq!(
+            cell("ECDHE-RSA-AES128-GCM-SHA256"),
+            "ECDHE-RSA-AES128-GCM-SHA256"
+        );
+    }
+
+    #[test]
+    fn code_spans_survive_backticks_and_pipes() {
+        assert_eq!(code("src/a.py:2"), "`src/a.py:2`");
+        assert_eq!(code("a`b|c.py:2"), "``a`b\\|c.py:2``");
+        assert_eq!(code("`x``"), "``` `x`` ```");
+        assert_eq!(code("esc\u{1b}[31m.py"), "`esc [31m.py`");
+    }
 }

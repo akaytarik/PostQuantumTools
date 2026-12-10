@@ -6,5 +6,6 @@ defmodule Coverage do
     ec = :public_key.generate_key({:namedCurve, :secp384r1})
     x448 = :crypto.generate_key(:eddh, :x448)
     jwk = %{"alg" => "ES256"}
+    mac = :crypto.mac(:hmac, :sha, key, data)
   end
 end

@@ -57,9 +57,17 @@ note.tr = "Algoritmayı sign() fonksiyonuna verilen anahtar belirler; RSA, ECDSA
 
 [[rule]]
 id = "js.node.weak-hash"
-pattern = '''\bcreate(?:Hash|Hmac)\s*\(\s*['"`](?P<alg>md5|md4|sha1|ripemd160|sha-1)['"`]'''
+pattern = '''\bcreateHash\s*\(\s*['"`](?P<alg>md5|md4|sha1|ripemd160|sha-1)['"`]'''
 algorithm = "{alg}"
 operation = "digest"
+api = "node:crypto"
+confidence = "high"
+
+[[rule]]
+id = "js.node.weak-hmac"
+pattern = '''\bcreateHmac\s*\(\s*['"`](?P<alg>md5|sha1|sha-1)['"`]'''
+algorithm = "{alg}"
+operation = "mac"
 api = "node:crypto"
 confidence = "high"
 

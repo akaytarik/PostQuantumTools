@@ -59,7 +59,7 @@ impact.tr = "Geçişe devam edin — ancak hibritleri kullanın (X25519MLKEM768,
 source = "https://thehackernews.com/2026/12/nsa-urges-immediate-post-quantum.html"
 
 [[event]]
-date = "2026-10-28"
+date = "2026-10-27"
 kind = "standard"
 title.en = "NIST IR 8547 final: quantum-vulnerable algorithms deprecated after 2030, disallowed after 2035"
 title.tr = "NIST IR 8547 nihai: kuantuma karşı savunmasız algoritmalar 2030 sonrası önerilmiyor, 2035 sonrası yasak"
@@ -67,7 +67,18 @@ body.en = "The final transition report removes the draft's exemption for 128-bit
 body.tr = "Nihai geçiş raporu taslaktaki 128 bit güçteki anahtarlar için tanınan istisnayı kaldırdı: RSA-3072, P-256, P-384 ve Ed25519 da RSA-2048 gibi 2030 sonrası önerilmiyor. Onaylı bir PQC algoritmasıyla hibrit modlar kabul edilebilir kalıyor."
 impact.en = "Larger classical keys no longer buy time — plan for PQC, not RSA-4096."
 impact.tr = "Daha büyük klasik anahtarlar artık zaman kazandırmıyor — RSA-4096 için değil, PQC için plan yapın."
-source = "https://www.helpnetsecurity.com/2026/10/28/nist-post-quantum-cryptography-migration-roadmap/"
+source = "https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf"
+
+[[event]]
+date = "2026-09-15"
+kind = "industry"
+title.en = "Java 27 released with hybrid X25519MLKEM768 TLS key exchange by default (JEP 527)"
+title.tr = "Java 27, varsayılan hibrit X25519MLKEM768 TLS anahtar değişimiyle yayımlandı (JEP 527)"
+body.en = "X25519MLKEM768 is the most preferred default TLS 1.3 group in JDK 27; SecP256r1MLKEM768 and SecP384r1MLKEM1024 are also available. Configurable via jdk.tls.namedGroups."
+body.tr = "X25519MLKEM768, JDK 27'de en çok tercih edilen varsayılan TLS 1.3 grubu; SecP256r1MLKEM768 ve SecP384r1MLKEM1024 de mevcut. jdk.tls.namedGroups ile yapılandırılabilir."
+impact.en = "Java services get hybrid TLS by upgrading to JDK 27+ — unless jdk.tls.namedGroups pins classical groups (pqtools scan flags that)."
+impact.tr = "Java servisleri JDK 27+'ya yükseltilerek hibrit TLS kazanır — jdk.tls.namedGroups klasik grupları sabitlemediği sürece (pqtools scan bunu yakalar)."
+source = "https://www.oracle.com/news/announcement/oracle-releases-java-27-and-strengthens-post-quantum-cryptography-support-2026-09-15/"
 
 [[event]]
 date = "2026-06-22"
@@ -81,25 +92,14 @@ impact.tr = "ABD kamusuna tedarik yapan şirketler 2030 son tarihini devralıyor
 source = "https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks"
 
 [[event]]
-date = "2026-01-20"
-kind = "industry"
-title.en = "OpenJDK integrates hybrid X25519MLKEM768 TLS key exchange (JEP 527, JDK 27)"
-title.tr = "OpenJDK hibrit X25519MLKEM768 TLS anahtar değişimini ekledi (JEP 527, JDK 27)"
-body.en = "X25519MLKEM768 is the most preferred default group in JDK 27; SecP256r1MLKEM768 and SecP384r1MLKEM1024 are available. Configurable via jdk.tls.namedGroups."
-body.tr = "X25519MLKEM768, JDK 27'de en çok tercih edilen varsayılan grup; SecP256r1MLKEM768 ve SecP384r1MLKEM1024 de mevcut. jdk.tls.namedGroups ile yapılandırılabilir."
-impact.en = "Java services get hybrid TLS by upgrading to JDK 27+ — unless jdk.tls.namedGroups pins classical groups."
-impact.tr = "Java servisleri JDK 27+'ya yükseltilerek hibrit TLS kazanır — jdk.tls.namedGroups klasik grupları sabitlemediği sürece."
-source = "https://openjdk.org/jeps/527"
-
-[[event]]
 date = "2025-06-23"
 kind = "regulation"
 title.en = "EU coordinated PQC roadmap: start by 2026, high-risk by 2030, all by 2035"
 title.tr = "AB koordineli PQC yol haritası: 2026'da başla, yüksek riskliler 2030, tümü 2035"
 body.en = "NIS Cooperation Group roadmap adopted by Member States; first steps (inventory, plans) by end of 2026, critical infrastructure and high-risk use cases by end of 2030, the rest by end of 2035."
 body.tr = "Üye devletlerce kabul edilen NIS İşbirliği Grubu yol haritası; ilk adımlar (envanter, planlar) 2026 sonuna, kritik altyapı ve yüksek riskli kullanım alanları 2030 sonuna, kalanlar 2035 sonuna kadar."
-impact.en = "A CBOM / crypto inventory is the first milestone — due by the end of this month."
-impact.tr = "CBOM / kripto envanteri ilk kilometre taşı — bu ayın sonuna kadar tamamlanmalı."
+impact.en = "A CBOM / crypto inventory is the first milestone — due by the end of 2026 (pqtools cbom)."
+impact.tr = "CBOM / kripto envanteri ilk kilometre taşı — 2026 sonuna kadar tamamlanmalı (pqtools cbom)."
 source = "https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography"
 
 [[event]]
@@ -107,8 +107,8 @@ date = "2024-08-13"
 kind = "standard"
 title.en = "NIST publishes FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) and FIPS 205 (SLH-DSA)"
 title.tr = "NIST FIPS 203 (ML-KEM), FIPS 204 (ML-DSA) ve FIPS 205 (SLH-DSA) standartlarını yayımladı"
-body.en = "The first three post-quantum standards. FN-DSA (FIPS 206) and HQC remain in draft."
-body.tr = "İlk üç post-kuantum standardı. FN-DSA (FIPS 206) ve HQC hâlâ taslak aşamasında."
+body.en = "The first three post-quantum standards. FN-DSA (FIPS 206) is still a draft; HQC, selected in March 2025 as a non-lattice backup KEM, is still being standardised."
+body.tr = "İlk üç post-kuantum standardı. FN-DSA (FIPS 206) hâlâ taslak; Mart 2025'te kafes dışı yedek KEM olarak seçilen HQC ise standartlaştırılma sürecinde."
 impact.en = "Production-ready algorithms exist today."
 impact.tr = "Üretime hazır algoritmalar bugün mevcut."
 source = "https://csrc.nist.gov/projects/post-quantum-cryptography"

@@ -647,6 +647,148 @@ pub struct EndpointAsset {
     /// SSH: host key type and size read from the server's key exchange reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<AlgorithmRef>,
+    /// TLS: a ClientHello carrying a real-size hybrid key share (as browsers
+    /// send it, split across TCP segments) got a ServerHello for that group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid_first_flight: Option<bool>,
+    /// TLS: size in bytes of that first-flight ClientHello record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_hello_bytes: Option<usize>,
+    /// TLS: that hybrid handshake was verified cryptographically: the probe
+    /// decapsulated the server's ML-KEM ciphertext with its own key, decrypted
+    /// the server's encrypted flight and checked its Finished MAC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_verified: Option<bool>,
+    /// Observed traffic to this endpoint (`pqtools sniff`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub traffic: Option<EndpointTraffic>,
+}
+
+/// Sessions and bytes observed to one endpoint in captured traffic.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndpointTraffic {
+    pub sessions: u64,
+    /// Sessions with standardised post-quantum (hybrid) key exchange.
+    pub pq_sessions: u64,
+    /// Payload bytes of all sessions (both directions).
+    pub bytes: u64,
+    pub pq_bytes: u64,
+    /// Bytes of sessions with classical key exchange: recordable today,
+    /// decryptable by a future quantum computer.
+    pub harvestable_bytes: u64,
+    /// Classical sessions whose client offered a post-quantum group.
+    pub server_declined: u64,
+    /// Classical sessions whose client offered no post-quantum group.
+    pub client_no_pq: u64,
+    /// Distinct client addresses.
+    pub clients: u64,
+    /// Server names (SNI) seen, most frequent first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub server_names: Vec<String>,
+}
+
+/// Session and byte counts of one protocol.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficCounts {
+    pub sessions: u64,
+    pub pq_sessions: u64,
+    pub bytes: u64,
+    pub pq_bytes: u64,
+}
+
+/// An endpoint ranked by harvestable bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExposedEndpoint {
+    pub endpoint: String,
+    pub protocol: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_name: Option<String>,
+    pub sessions: u64,
+    pub harvestable_bytes: u64,
+}
+
+/// What passive traffic analysis (`pqtools sniff`) measured.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficSummary {
+    /// Capture files and logs read.
+    pub sources: Vec<String>,
+    pub packets: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_seen: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<String>,
+    /// TLS, QUIC and SSH handshakes seen.
+    pub sessions: u64,
+    pub pq_sessions: u64,
+    /// Pre-standard Kyber drafts.
+    pub draft_sessions: u64,
+    pub classical_sessions: u64,
+    /// Handshakes whose outcome was not captured.
+    pub unknown_sessions: u64,
+    /// Payload bytes of those sessions (when the input has byte counts).
+    pub bytes: u64,
+    pub pq_bytes: u64,
+    pub harvestable_bytes: u64,
+    /// Classical sessions whose client offered a post-quantum group.
+    pub server_declined: u64,
+    /// Classical sessions whose client offered no post-quantum group.
+    pub client_no_pq: u64,
+    /// Sessions below TLS 1.3 (no post-quantum key exchange possible).
+    pub legacy_tls: u64,
+    /// Sessions with RSA key transport (no forward secrecy).
+    pub static_rsa: u64,
+    /// Payload bytes of other (not TLS, QUIC or SSH) flows.
+    pub other_bytes: u64,
+    #[serde(default)]
+    pub by_protocol: BTreeMap<String, TrafficCounts>,
+    /// Negotiated key exchange → sessions.
+    #[serde(default)]
+    pub key_exchange: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_exposed: Vec<ExposedEndpoint>,
+}
+
+impl TrafficSummary {
+    /// Adds another summary's counts (for `merge`).
+    pub fn absorb(&mut self, o: TrafficSummary) {
+        self.sources.extend(o.sources);
+        self.packets += o.packets;
+        self.first_seen = match (self.first_seen.take(), o.first_seen) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.last_seen = match (self.last_seen.take(), o.last_seen) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        self.sessions += o.sessions;
+        self.pq_sessions += o.pq_sessions;
+        self.draft_sessions += o.draft_sessions;
+        self.classical_sessions += o.classical_sessions;
+        self.unknown_sessions += o.unknown_sessions;
+        self.bytes += o.bytes;
+        self.pq_bytes += o.pq_bytes;
+        self.harvestable_bytes += o.harvestable_bytes;
+        self.server_declined += o.server_declined;
+        self.client_no_pq += o.client_no_pq;
+        self.legacy_tls += o.legacy_tls;
+        self.static_rsa += o.static_rsa;
+        self.other_bytes += o.other_bytes;
+        for (k, v) in o.by_protocol {
+            let e = self.by_protocol.entry(k).or_default();
+            e.sessions += v.sessions;
+            e.pq_sessions += v.pq_sessions;
+            e.bytes += v.bytes;
+            e.pq_bytes += v.pq_bytes;
+        }
+        for (k, v) in o.key_exchange {
+            *self.key_exchange.entry(k).or_default() += v;
+        }
+        self.top_exposed.extend(o.top_exposed);
+        self.top_exposed
+            .sort_by_key(|e| std::cmp::Reverse(e.harvestable_bytes));
+        self.top_exposed.truncate(10);
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -666,6 +808,11 @@ pub struct ScanMeta {
     pub files_scanned: usize,
     pub files_skipped: usize,
     pub bytes_scanned: u64,
+    /// Name of the scanned project (`scan --project`, default: the scanned
+    /// directory's name). `merge` keeps same-named files of different projects
+    /// apart by prefixing their paths with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scanners: Vec<String>,
     /// Risk settings the report was assessed with (kept when it is re-rendered).
@@ -715,6 +862,27 @@ pub struct Summary {
     pub dimensions: Vec<Dimension>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_deadline: Option<String>,
+    /// Open work per CODEOWNERS owner (empty when no finding has an owner).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_owner: Vec<OwnerLoad>,
+}
+
+/// The findings one owner has to act on: active findings that need action
+/// in files the repository's CODEOWNERS assigns to them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnerLoad {
+    /// Team, user or e-mail as CODEOWNERS names it; empty for files no rule
+    /// assigns to anyone.
+    pub owner: String,
+    pub findings: usize,
+    pub critical: usize,
+    pub high: usize,
+    /// Harvest-now-decrypt-later exposed.
+    pub hndl: usize,
+    /// Findings `pqtools fix` can rewrite.
+    pub auto_fix: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_deadline: Option<String>,
 }
 
 /// The complete result of a scan / probe run. This is the canonical JSON format.
@@ -735,6 +903,9 @@ pub struct ScanReport {
     pub endpoints: Vec<EndpointAsset>,
     #[serde(default)]
     pub issues: Vec<ScanIssue>,
+    /// Passive traffic analysis (`pqtools sniff`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub traffic: Option<TrafficSummary>,
     /// `{alg}` captures the knowledge base could not resolve (diagnostics only,
     /// shown with `scan --debug-unresolved`; not part of the JSON format).
     #[serde(skip)]
@@ -777,6 +948,11 @@ impl ScanReport {
         self.libraries.extend(other.libraries);
         self.endpoints.extend(other.endpoints);
         self.issues.extend(other.issues);
+        match (&mut self.traffic, other.traffic) {
+            (Some(t), Some(o)) => t.absorb(o),
+            (t @ None, o) => *t = o,
+            _ => {}
+        }
         self.scan.targets.extend(other.scan.targets);
         self.scan.files_scanned += other.scan.files_scanned;
         self.scan.files_skipped += other.scan.files_skipped;
@@ -799,19 +975,109 @@ impl ScanReport {
         self.scan.duration_ms += other.scan.duration_ms;
     }
 
+    /// Prefixes every file path of the report with `project/` (findings,
+    /// certificate and key locations, library manifests, unresolved captures,
+    /// file issues and targets), so reports of different repositories can be
+    /// merged without same-named files colliding. Endpoints are not paths and
+    /// stay as they are. Finding fingerprints must be recomputed afterwards.
+    pub fn prefix_paths(&mut self, project: &str) {
+        let project = project.trim_end_matches('/');
+        let pre = |p: &str| format!("{project}/{p}");
+        let fix = |l: &mut Location| {
+            if let Some(p) = &l.path {
+                l.path = Some(pre(p));
+            }
+        };
+        for f in &mut self.findings {
+            fix(&mut f.location);
+            if let Some(d) = f.context.get_mut("declared_in") {
+                *d = pre(d);
+            }
+        }
+        for c in &mut self.certificates {
+            c.locations.iter_mut().for_each(fix);
+        }
+        for k in &mut self.keys {
+            k.locations.iter_mut().for_each(fix);
+        }
+        for l in &mut self.libraries {
+            if !l.manifest.is_empty() {
+                l.manifest = pre(&l.manifest);
+            }
+        }
+        for u in &mut self.unresolved {
+            u.path = pre(&u.path);
+        }
+        let endpoints: std::collections::HashSet<String> = self
+            .endpoints
+            .iter()
+            .flat_map(|e| {
+                [
+                    e.id.clone(),
+                    format!("{}:{}", e.host, e.port),
+                    e.host.clone(),
+                ]
+            })
+            .collect();
+        for i in &mut self.issues {
+            if !endpoints.contains(&i.target) && !i.target.contains("://") {
+                i.target = pre(&i.target);
+            }
+        }
+        for t in &mut self.scan.targets {
+            *t = format!("[{project}] {t}");
+        }
+    }
+
     /// Removes duplicates after merging overlapping reports: findings by their
-    /// stable fingerprint, assets by id (an endpoint that was reached wins over
-    /// one that was not), issues by target and message, and repeated targets.
+    /// stable fingerprint, certificates and keys by id (keeping every location
+    /// they were found at), libraries by id, manifest and version, endpoints by
+    /// id (one that was reached wins over one that was not), issues by target
+    /// and message, and repeated targets.
     pub fn dedup(&mut self) {
         use std::collections::{HashMap, HashSet};
         fn by_key<T>(v: &mut Vec<T>, key: impl Fn(&T) -> String) {
             let mut seen = HashSet::new();
             v.retain(|x| seen.insert(key(x)));
         }
+        /// Merges entries with the same id, collecting their locations.
+        fn merge_locations<T>(
+            v: &mut Vec<T>,
+            id: impl Fn(&T) -> &str,
+            locations: impl Fn(&mut T) -> &mut Vec<Location>,
+        ) {
+            let mut index: HashMap<String, usize> = HashMap::new();
+            let mut out: Vec<T> = Vec::with_capacity(v.len());
+            for mut x in std::mem::take(v) {
+                match index.get(id(&x)) {
+                    Some(&i) => {
+                        let extra = std::mem::take(locations(&mut x));
+                        let into = locations(&mut out[i]);
+                        for l in extra {
+                            if !into.contains(&l) {
+                                into.push(l);
+                            }
+                        }
+                    }
+                    None => {
+                        index.insert(id(&x).to_string(), out.len());
+                        out.push(x);
+                    }
+                }
+            }
+            *v = out;
+        }
         by_key(&mut self.findings, |f| f.id.clone());
-        by_key(&mut self.certificates, |c| c.id.clone());
-        by_key(&mut self.keys, |k| k.id.clone());
-        by_key(&mut self.libraries, |l| l.id.clone());
+        merge_locations(&mut self.certificates, |c| &c.id, |c| &mut c.locations);
+        merge_locations(&mut self.keys, |k| &k.id, |k| &mut k.locations);
+        by_key(&mut self.libraries, |l| {
+            format!(
+                "{}\u{0}{}\u{0}{}",
+                l.id,
+                l.manifest,
+                l.version.as_deref().unwrap_or("")
+            )
+        });
         by_key(&mut self.issues, |i| {
             format!("{}\u{0}{}", i.target, i.message)
         });
@@ -877,6 +1143,51 @@ mod tests {
         assert_eq!(a.certificates.len(), 1);
         assert_eq!(a.endpoints.len(), 1);
         assert!(a.endpoints[0].reachable);
+    }
+
+    #[test]
+    fn dedup_keeps_every_location_and_library_manifest() {
+        let cert = |path: &str| CertificateAsset {
+            id: "c1".into(),
+            locations: vec![Location {
+                path: Some(path.into()),
+                line: Some(1),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let lib = |manifest: &str, version: &str| LibraryAsset {
+            id: "npm:node-forge".into(),
+            manifest: manifest.into(),
+            version: Some(version.into()),
+            ..Default::default()
+        };
+        let mut a = ScanReport::new();
+        a.scan.project = Some("api".into());
+        a.certificates.push(cert("certs/a.crt"));
+        a.libraries.push(lib("package.json", "1.3.1"));
+        a.issues.push(ScanIssue {
+            target: "secret.p12".into(),
+            message: "unreadable".into(),
+        });
+        a.prefix_paths("api");
+        assert_eq!(
+            a.certificates[0].locations[0].path.as_deref(),
+            Some("api/certs/a.crt")
+        );
+        assert_eq!(a.libraries[0].manifest, "api/package.json");
+        assert_eq!(a.issues[0].target, "api/secret.p12");
+        let mut b = ScanReport::new();
+        b.certificates.push(cert("certs/a.crt"));
+        b.libraries.push(lib("package.json", "0.10.0"));
+        b.prefix_paths("web");
+        a.merge(b);
+        a.dedup();
+        // The same certificate in two repositories: one asset, both locations.
+        assert_eq!(a.certificates.len(), 1);
+        assert_eq!(a.certificates[0].locations.len(), 2);
+        // The same library in two manifests: both versions are inventory.
+        assert_eq!(a.libraries.len(), 2);
     }
 
     #[test]

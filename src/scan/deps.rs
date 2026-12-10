@@ -98,6 +98,7 @@ pub fn is_manifest(name: &str) -> bool {
             | "vcpkg.json"
             | "conanfile.txt"
             | "conanfile.py"
+            | "release"
     ) || is_lockfile(&n)
         || (n.starts_with("requirements") && n.ends_with(".txt"))
         || n.ends_with(".csproj")
@@ -336,6 +337,22 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         });
     };
     match n.as_str() {
+        // A JDK or JRE installation: `release` next to `bin/` and `lib/`.
+        "release" => {
+            for (i, l) in text.lines().enumerate() {
+                if let Some(v) = l.strip_prefix("JAVA_VERSION=") {
+                    let v = v.trim().trim_matches('"');
+                    if v.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                        m.runtimes.push(RuntimeVer {
+                            id: "java",
+                            version: v.to_string(),
+                            line: i + 1,
+                            image: None,
+                        });
+                    }
+                }
+            }
+        }
         "package.json" => {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(text) {
                 for (section, dev) in [
@@ -1148,6 +1165,11 @@ fn purl(d: &Dep) -> String {
         _ => ("swift", d.name.clone()),
     };
     match &d.version {
+        // Go module versions keep their `v` (pkg:golang/…@v0.31.0).
+        Some(v) if d.ecosystem == "go" => format!(
+            "pkg:{ty}/{name}@{}",
+            v.trim_start_matches(['^', '~', '=', '>', '<', ' '])
+        ),
         Some(v) => format!(
             "pkg:{ty}/{name}@{}",
             v.trim_start_matches(['^', '~', '=', '>', '<', ' ', 'v'])
@@ -1156,8 +1178,151 @@ fn purl(d: &Dep) -> String {
     }
 }
 
+/// Package URL of a catalogued dependency.
+pub(crate) fn package_url(ecosystem: &'static str, name: &str, version: Option<&str>) -> String {
+    purl(&Dep {
+        ecosystem,
+        name: name.to_string(),
+        version: version.map(str::to_string),
+        line: 0,
+        dev: false,
+    })
+}
+
 fn note(lib: &Library, lang: Lang) -> String {
     lib.note.get(lang).to_string()
+}
+
+/// The inventory entry and the finding (still a draft, for the caller's
+/// context) for a catalogued library: from a manifest, a lockfile, a system
+/// package or a compiled program.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn library_draft(
+    lib: &Library,
+    ecosystem: &str,
+    name: &str,
+    version: Option<&str>,
+    purl: String,
+    manifest: &str,
+    location: Location,
+    lang: Lang,
+) -> (LibraryAsset, Draft) {
+    let k = kb();
+    let support = libraries::support(lib, version);
+    let asset = LibraryAsset {
+        id: format!("{ecosystem}:{name}"),
+        ecosystem: ecosystem.into(),
+        name: name.to_string(),
+        version: version.map(str::to_string),
+        purl: Some(purl),
+        pqc_support: support.into(),
+        algorithms: lib.algorithms.clone(),
+        manifest: manifest.into(),
+    };
+    let (rule, alg_id, status) = match support {
+        "full" | "partial" => {
+            let pq = lib
+                .algorithms
+                .iter()
+                .find(|a| k.get(a).is_some_and(|x| x.status.is_positive()))
+                .cloned()
+                .unwrap_or_else(|| "ml-kem".into());
+            ("dep.library-pq", pq, None)
+        }
+        "pre-standard" => (
+            "dep.library-prestandard",
+            lib.algorithms
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "ml-kem".into()),
+            Some(QuantumStatus::Weak),
+        ),
+        _ => (
+            if lib.since.is_some() {
+                "dep.library-upgrade"
+            } else {
+                "dep.library"
+            },
+            lib.algorithms
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "rsa".into()),
+            Some(QuantumStatus::Vulnerable),
+        ),
+    };
+    let mut dr = Draft::new(
+        rule,
+        Category::Dependency,
+        k.algorithm_ref(&alg_id, None, None),
+        Operation::Dependency,
+    );
+    dr.status = status;
+    dr.confidence = Confidence::Medium;
+    dr.location = location;
+    dr.context.insert("package".into(), name.to_string());
+    dr.context
+        .insert("version".into(), version.unwrap_or("*").to_string());
+    dr.context.insert("ecosystem".into(), ecosystem.into());
+    dr.context.insert("pqc_support".into(), support.into());
+    if let Some(s) = &lib.since {
+        dr.context.insert("pq_since".into(), s.clone());
+    }
+    dr.note = Some(note(lib, lang)).filter(|s| !s.is_empty());
+    (asset, dr)
+}
+
+/// The finding (a draft) for a runtime or system library at `version`:
+/// `dep.runtime-outdated` below the runtime's post-quantum minimum,
+/// `dep.runtime-pq` from it on; `None` when the version has no digits.
+pub(crate) fn runtime_draft(
+    rt: &libraries::Runtime,
+    version: &str,
+    location: Location,
+    lang: Lang,
+) -> Option<Draft> {
+    let old = libraries::version_lt(version, rt.min)?;
+    let (rule, alg, status) = if old {
+        (
+            "dep.runtime-outdated",
+            "ecdh",
+            Some(QuantumStatus::Vulnerable),
+        )
+    } else {
+        (
+            "dep.runtime-pq",
+            match rt.id {
+                "java" | "dotnet" => "ml-kem",
+                "openssh" if libraries::version_lt(version, "9.9") == Some(true) => {
+                    "sntrup761x25519-sha512"
+                }
+                "openssh" => "mlkem768x25519-sha256",
+                _ => "x25519mlkem768",
+            },
+            None,
+        )
+    };
+    let mut dr = Draft::new(
+        rule,
+        Category::Dependency,
+        kb().algorithm_ref(alg, None, None),
+        Operation::Dependency,
+    );
+    dr.status = status;
+    dr.primitive = Some(crate::model::Primitive::KeyAgree);
+    dr.confidence = Confidence::High;
+    dr.location = location;
+    dr.context.insert("runtime".into(), rt.name.into());
+    dr.context.insert("version".into(), version.to_string());
+    dr.context.insert("min".into(), rt.min.into());
+    dr.note = Some(
+        if lang == Lang::Tr {
+            rt.note_tr
+        } else {
+            rt.note_en
+        }
+        .to_string(),
+    );
+    Some(dr)
 }
 
 /// Scans one manifest.
@@ -1185,113 +1350,33 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         if !seen.insert((d.ecosystem, d.name.clone(), d.version.clone())) {
             continue;
         }
-        let support = libraries::support(lib, d.version.as_deref());
-        out.libraries.push(LibraryAsset {
-            id: format!("{}:{}", d.ecosystem, d.name),
-            ecosystem: d.ecosystem.into(),
-            name: d.name.clone(),
-            version: d.version.clone(),
-            purl: Some(purl(d)),
-            pqc_support: support.into(),
-            algorithms: lib.algorithms.clone(),
-            manifest: ctx.path.into(),
-        });
-        let (rule, alg_id, status) = match support {
-            "full" | "partial" => {
-                let pq = lib
-                    .algorithms
-                    .iter()
-                    .find(|a| k.get(a).is_some_and(|x| x.status.is_positive()))
-                    .cloned()
-                    .unwrap_or_else(|| "ml-kem".into());
-                ("dep.library-pq", pq, None)
-            }
-            "pre-standard" => (
-                "dep.library-prestandard",
-                lib.algorithms
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "ml-kem".into()),
-                Some(QuantumStatus::Weak),
-            ),
-            _ => (
-                if lib.since.is_some() {
-                    "dep.library-upgrade"
-                } else {
-                    "dep.library"
-                },
-                lib.algorithms
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "rsa".into()),
-                Some(QuantumStatus::Vulnerable),
-            ),
-        };
-        let mut dr = Draft::new(
-            rule,
-            Category::Dependency,
-            k.algorithm_ref(&alg_id, None, None),
-            Operation::Dependency,
+        let (asset, mut dr) = library_draft(
+            lib,
+            d.ecosystem,
+            &d.name,
+            d.version.as_deref(),
+            purl(d),
+            ctx.path,
+            loc(d.line),
+            ctx.lang,
         );
-        dr.status = status;
-        dr.confidence = Confidence::Medium;
-        dr.location = loc(d.line);
-        dr.context.insert("package".into(), d.name.clone());
-        dr.context.insert(
-            "version".into(),
-            d.version.clone().unwrap_or_else(|| "*".into()),
-        );
-        dr.context.insert("ecosystem".into(), d.ecosystem.into());
-        dr.context.insert("pqc_support".into(), support.into());
-        if let Some(s) = &lib.since {
-            dr.context.insert("pq_since".into(), s.clone());
-        }
+        out.libraries.push(asset);
         if lockfile {
             dr.context.insert("lockfile".into(), "true".into());
         }
         if d.dev || test {
             dr.context.insert("test".into(), "true".into());
         }
-        dr.note = Some(note(lib, ctx.lang)).filter(|s| !s.is_empty());
         out.findings.push(finish(dr, ctx.lang));
     }
     for r in &m.runtimes {
         let Some(rt) = libraries::runtime(r.id) else {
             continue;
         };
-        let Some(old) = libraries::version_lt(&r.version, rt.min) else {
+        let Some(mut dr) = runtime_draft(rt, &r.version, loc(r.line), ctx.lang) else {
             continue;
         };
-        let (rule, alg, status) = if old {
-            (
-                "dep.runtime-outdated",
-                "ecdh",
-                Some(QuantumStatus::Vulnerable),
-            )
-        } else {
-            (
-                "dep.runtime-pq",
-                if r.id == "java" || r.id == "dotnet" {
-                    "ml-kem"
-                } else {
-                    "x25519mlkem768"
-                },
-                None,
-            )
-        };
-        let mut dr = Draft::new(
-            rule,
-            Category::Dependency,
-            k.algorithm_ref(alg, None, None),
-            Operation::Dependency,
-        );
-        dr.status = status;
-        dr.primitive = Some(crate::model::Primitive::KeyAgree);
-        dr.confidence = Confidence::High;
-        dr.location = loc(r.line);
-        dr.context.insert("runtime".into(), rt.name.into());
-        dr.context.insert("version".into(), r.version.clone());
-        dr.context.insert("min".into(), rt.min.into());
+        let old = dr.rule_id == "dep.runtime-outdated";
         if let Some(image) = &r.image {
             dr.context.insert("image".into(), image.clone());
             let key = if old {
@@ -1313,14 +1398,6 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         if test {
             dr.context.insert("test".into(), "true".into());
         }
-        dr.note = Some(
-            if ctx.lang == Lang::Tr {
-                rt.note_tr
-            } else {
-                rt.note_en
-            }
-            .to_string(),
-        );
         out.findings.push(finish(dr, ctx.lang));
     }
     for u in &m.unpinned_images {

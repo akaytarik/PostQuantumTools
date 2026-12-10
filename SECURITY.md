@@ -3,11 +3,25 @@
 ## Responsible probing
 
 `pqtools probe` opens TCP connections to the hosts you name and sends TLS
-ClientHello or SSH version/KEXINIT messages. It does not complete a key
-exchange, authenticate or send application data, but it is still active
-scanning. **Only probe systems you own or are explicitly authorised to test.**
-Many organisations treat unsolicited scanning as hostile, and it can be illegal
-in your jurisdiction. `pqtools scan` never touches the network.
+ClientHello or SSH version/KEXINIT messages, including one ClientHello with a
+real-size hybrid post-quantum key share. It never completes a handshake,
+authenticates or sends application data, but it is still active scanning.
+**Only probe systems you own or are explicitly authorised to test.** Many
+organisations treat unsolicited scanning as hostile, and it can be illegal in
+your jurisdiction.
+
+`pqtools scan` opens no network connection unless you pass `--probe-tls`,
+`--probe-ssh` or `--probe-config`. A `.pqtools.toml` inside a scanned
+repository cannot make it contact hosts: endpoints listed under `[probe]` are
+only probed with `--probe-config`.
+
+## Changing files
+
+Only `pqtools fix --apply` writes to the files it scans. It replaces each file
+atomically, keeps a `.pqtools.bak` copy unless `--no-backup`, refuses a file
+that changed since it was read, and creates its backup and temporary files
+with the original permissions and never through an existing symlink. Review
+the patch first (`pqtools fix` without `--apply` only prints it).
 
 ## Test material in this repository
 

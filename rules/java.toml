@@ -237,3 +237,96 @@ operation = "encrypt"
 primitive = "pke"
 api = "Nimbus JOSE"
 confidence = "high"
+
+# --- Android Keystore (KeyProperties constants instead of string literals) ----------------------
+[[rule]]
+id = "android.keystore.algorithm"
+pattern = '''\bKeyProperties\s*\.\s*KEY_ALGORITHM_(?P<alg>RSA|EC|XDH|3DES|HMAC_SHA1)\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "Android Keystore"
+case_sensitive = true
+confidence = "high"
+title.en = "Android Keystore key algorithm {alg}"
+title.tr = "Android Keystore anahtar algoritması {alg}"
+note.en = "Hardware-backed Android keys (StrongBox/TEE) are classical. Keep the algorithm choice in one place so the app can move to post-quantum keys once the platform offers them, and make sure the server side of the protocol can be switched independently."
+note.tr = "Donanım destekli Android anahtarları (StrongBox/TEE) klasiktir. Platform post-kuantum anahtarları sunduğunda uygulamanın geçebilmesi için algoritma seçimini tek bir yerde tutun ve protokolün sunucu tarafının bağımsız olarak değiştirilebildiğinden emin olun."
+
+[[rule]]
+id = "android.keystore.digest-weak"
+pattern = '''\bKeyProperties\s*\.\s*DIGEST_(?P<alg>MD5|SHA1)\b'''
+algorithm = "{alg}"
+operation = "digest"
+api = "Android Keystore"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "android.keystore.rsa-pkcs1-encryption"
+pattern = '''\bKeyProperties\s*\.\s*ENCRYPTION_PADDING_RSA_PKCS1\b'''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "Android Keystore"
+case_sensitive = true
+confidence = "high"
+title.en = "Android Keystore RSA encryption with PKCS#1 v1.5 padding"
+title.tr = "PKCS#1 v1.5 dolgulu Android Keystore RSA şifreleme"
+note.en = "PKCS#1 v1.5 encryption padding is exposed to padding-oracle (Bleichenbacher) attacks; use ENCRYPTION_PADDING_RSA_OAEP until the move to ML-KEM."
+note.tr = "PKCS#1 v1.5 şifreleme dolgusu padding-oracle (Bleichenbacher) saldırılarına açıktır; ML-KEM'e geçene kadar ENCRYPTION_PADDING_RSA_OAEP kullanın."
+
+[[rule]]
+id = "android.keystore.block-mode-ecb"
+pattern = '''\bKeyProperties\s*\.\s*BLOCK_MODE_ECB\b'''
+algorithm = "aes"
+operation = "encrypt"
+api = "Android Keystore"
+requires = '''KEY_ALGORITHM_(?:AES|3DES)\b|"(?:AES|DESede)"'''
+status = "broken"
+case_sensitive = true
+confidence = "medium"
+title.en = "Android Keystore symmetric key allows ECB mode"
+title.tr = "Android Keystore simetrik anahtarı ECB kipine izin veriyor"
+note.en = "ECB has no IV and leaks plaintext structure. Use BLOCK_MODE_GCM with a fresh IV per message."
+note.tr = "ECB'de IV yoktur ve açık metnin yapısı sızar. Her mesaj için yeni IV ile BLOCK_MODE_GCM kullanın."
+
+# --- XML Signature / Encryption APIs (javax.xml.crypto, Apache Santuario, OpenSAML) -------------
+[[rule]]
+id = "java.xmldsig.signature-method"
+pattern = '''\bSignatureMethod\s*\.\s*(?P<alg>RSA|DSA|ECDSA)_(?P<hash>SHA1|SHA224|SHA256|SHA384|SHA512)\b|\b(?:XMLSignature|SignatureConstants)\s*\.\s*ALGO_ID_SIGNATURE_(?:NOT_RECOMMENDED_)?(?P<alg2>RSA|DSA|ECDSA)(?:_(?P<hash2>MD5|SHA1|SHA224|SHA256|SHA384|SHA512|RIPEMD160))?(?:_MGF1)?\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "XML Signature"
+case_sensitive = true
+confidence = "high"
+title.en = "XML Signature method {alg} (SAML, WS-Security, XAdES)"
+title.tr = "XML imza yöntemi {alg} (SAML, WS-Security, XAdES)"
+
+[[rule]]
+id = "java.xmlenc.rsa-1_5"
+pattern = '''\bXMLCipher\s*\.\s*RSA_v1dot5\b|\bEncryptionConstants\s*\.\s*ALGO_ID_KEYTRANSPORT_RSA15\b'''
+algorithm = "rsa"
+operation = "encrypt"
+primitive = "pke"
+api = "XML Encryption"
+status = "broken"
+case_sensitive = true
+confidence = "high"
+title.en = "XML Encryption key transport with RSA PKCS#1 v1.5"
+title.tr = "RSA PKCS#1 v1.5 ile XML şifreleme anahtar taşıma"
+note.en = "Practical Bleichenbacher attacks on PKCS#1 v1.5 key transport in XML Encryption have been published. Use XMLCipher.RSA_OAEP_11 until the move to ML-KEM."
+note.tr = "XML şifrelemede PKCS#1 v1.5 anahtar taşımaya karşı uygulanabilir Bleichenbacher saldırıları yayımlanmıştır. ML-KEM'e geçene kadar XMLCipher.RSA_OAEP_11 kullanın."
+
+[[rule]]
+id = "java.xmlenc.cbc"
+pattern = '''\bXMLCipher\s*\.\s*(?P<alg>TRIPLEDES|AES_128|AES_192|AES_256)\b|\bEncryptionConstants\s*\.\s*ALGO_ID_BLOCKCIPHER_(?P<alg2>TRIPLEDES|AES128|AES192|AES256)\b'''
+algorithm = "{alg}"
+operation = "encrypt"
+api = "XML Encryption"
+status = "broken"
+case_sensitive = true
+confidence = "high"
+title.en = "XML Encryption with {alg} in CBC mode"
+title.tr = "CBC kipinde {alg} ile XML şifreleme"
+note.en = "CBC without integrity protection in XML Encryption falls to a published chosen-ciphertext attack. Use the GCM variants (XMLCipher.AES_256_GCM)."
+note.tr = "XML şifrelemede bütünlük korumasız CBC, yayımlanmış bir seçilmiş şifreli metin saldırısına açıktır. GCM türevlerini kullanın (XMLCipher.AES_256_GCM)."

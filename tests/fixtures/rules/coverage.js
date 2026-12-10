@@ -17,3 +17,4 @@ const signer = crypto.createSign('sha256');
 const pss = { name: 'RSA-PSS', saltLength: 32 };
 const sig = await crypto.subtle.sign(pss, privateKey, data);
 const verifier = crypto.createVerify('ecdsa-with-SHA256');
+const mac = crypto.createHmac('sha1', secret).update(body).digest('hex');

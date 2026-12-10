@@ -271,3 +271,28 @@ algorithm = "{alg}"
 operation = "usage"
 api = "liboqs"
 confidence = "high"
+
+# --- Windows CNG / CryptoAPI ----------------------------------------------------------------------
+[[rule]]
+id = "c.cng.algorithm"
+pattern = '''\b(?:BCRYPT|NCRYPT)_(?P<alg>RSA|RSA_SIGN|DSA|DH|ECDSA|ECDH|ECDSA_P256|ECDSA_P384|ECDSA_P521|ECDH_P256|ECDH_P384|ECDH_P521|MD2|MD4|MD5|SHA1|RC2|RC4|DES|3DES|3DES_112|MLKEM|MLDSA)_ALGORITHM\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "Windows CNG"
+case_sensitive = true
+confidence = "high"
+title.en = "Windows CNG algorithm {alg}"
+title.tr = "Windows CNG algoritması {alg}"
+
+[[rule]]
+id = "c.capi.algid"
+pattern = '''\bCALG_(?:(?P<alg>MD2|MD4|MD5|SHA1|RC2|RC4|DES|3DES|3DES_112|RSA_KEYX|RSA_SIGN|ECDH|ECDH_EPHEM|ECDSA)|(?P<alg2>DH)_(?:EPHEM|SF)|(?P<alg3>DSS)_SIGN)\b'''
+algorithm = "{alg}"
+operation = "usage"
+api = "Windows CryptoAPI"
+case_sensitive = true
+confidence = "high"
+title.en = "Legacy Windows CryptoAPI algorithm {alg}"
+title.tr = "Eski Windows CryptoAPI algoritması {alg}"
+note.en = "CryptoAPI (CryptAcquireContext / CALG_*) is deprecated and will not gain post-quantum algorithms; move to CNG (BCrypt / NCrypt), which is where Windows adds ML-KEM and ML-DSA."
+note.tr = "CryptoAPI (CryptAcquireContext / CALG_*) kullanımdan kaldırılmıştır ve post-kuantum algoritmalar kazanmayacaktır; Windows'un ML-KEM ve ML-DSA'yı eklediği CNG'ye (BCrypt / NCrypt) geçin."

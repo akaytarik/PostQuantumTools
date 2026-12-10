@@ -125,3 +125,14 @@ algorithm = "ecdsa"
 operation = "certificate"
 api = "mkcert"
 confidence = "high"
+
+[[rule]]
+id = "sh.pkcs11-tool"
+pattern = '''\bpkcs11-tool\b[^\n]*?--key-type[\s=]+(?P<alg>rsa|ec|EC|RSA):(?:(?P<bits>\d{3,5})\b|(?P<curve>[\w-]+))'''
+algorithm = "{alg}"
+operation = "keygen"
+api = "pkcs11-tool (OpenSC)"
+case_sensitive = true
+confidence = "high"
+title.en = "HSM / smart-card key generated with pkcs11-tool: {alg}"
+title.tr = "pkcs11-tool ile HSM / akıllı kartta üretilen anahtar: {alg}"

@@ -1,14 +1,24 @@
 //! Minimal TLS 1.3 client handshake (RFC 8446), only far enough to read what a
-//! TLS 1.3 server sends encrypted: EncryptedExtensions (ALPN), Certificate and
-//! CertificateVerify (the signature scheme the server really uses).
+//! TLS 1.3 server sends encrypted: EncryptedExtensions (ALPN), Certificate,
+//! CertificateVerify (the signature scheme the server really uses) and Finished.
 //!
-//! Key shares: X25519, or P-256 / P-384 after a HelloRetryRequest. Records: AES-128-GCM,
-//! AES-256-GCM and ChaCha20-Poly1305. Nothing the server sends is verified and the
-//! client never sends Finished: the connection is dropped once the chain is read.
-//! The probe's key material is ephemeral and protects nothing.
+//! Key shares: X25519, P-256, P-384 and the RFC 10024 hybrids X25519MLKEM768,
+//! SecP256r1MLKEM768 and SecP384r1MLKEM1024, with a real ML-KEM key pair, so a
+//! hybrid handshake is proven, not inferred from the group the server names:
+//! the server's ML-KEM ciphertext is decapsulated, its encrypted flight
+//! decrypts (AEAD tags check) and its Finished MAC matches the transcript.
+//! Records: AES-128-GCM, AES-256-GCM and ChaCha20-Poly1305. The certificate
+//! chain is not validated and the client never sends Finished: the connection
+//! is dropped once the server's flight is read. The probe's key material is
+//! ephemeral and protects nothing.
 
-use super::tls::{HRR_RANDOM, Hello, client_hello, pseudo_random};
+use super::tls::{
+    HRR_RANDOM, Hello, SECP256R1MLKEM768, SECP384R1MLKEM1024, X25519MLKEM768, client_hello,
+    random_bytes,
+};
 use aes_gcm::aead::{Aead, KeyInit, Payload};
+use ml_kem::{Decapsulate, FromSeed, KeyExport, MlKem768, MlKem1024};
+use std::fmt;
 use std::io::{self, Read, Write};
 
 const X25519: u16 = 0x001d;
@@ -46,7 +56,7 @@ impl Hash {
         }
     }
 
-    fn extract(self, salt: &[u8], ikm: &[u8]) -> Vec<u8> {
+    pub fn extract(self, salt: &[u8], ikm: &[u8]) -> Vec<u8> {
         match self {
             Hash::Sha256 => hkdf::Hkdf::<sha2::Sha256>::extract(Some(salt), ikm)
                 .0
@@ -158,9 +168,13 @@ impl Keys {
     }
 }
 
-/// Handshake traffic keys (client, server) from the (EC)DHE secret and the
-/// transcript hash up to ServerHello.
-pub fn handshake_keys(suite: u16, shared: &[u8], transcript: &[u8]) -> Option<(Keys, Keys)> {
+/// Client and server handshake traffic secrets (RFC 8446 §7.1) from the
+/// (EC)DHE or hybrid shared secret and the transcript up to ServerHello.
+pub fn handshake_secrets(
+    suite: u16,
+    shared: &[u8],
+    transcript: &[u8],
+) -> Option<(Hash, Vec<u8>, Vec<u8>)> {
     let h = Hash::for_suite(suite)?;
     let zero = vec![0u8; h.output_len()];
     let early = h.extract(&zero, &zero);
@@ -169,10 +183,81 @@ pub fn handshake_keys(suite: u16, shared: &[u8], transcript: &[u8]) -> Option<(K
     let th = h.digest(transcript);
     let c = h.expand_label(&hs, "c hs traffic", &th, h.output_len());
     let s = h.expand_label(&hs, "s hs traffic", &th, h.output_len());
+    Some((h, c, s))
+}
+
+/// Handshake traffic keys (client, server) from the shared secret and the
+/// transcript hash up to ServerHello.
+pub fn handshake_keys(suite: u16, shared: &[u8], transcript: &[u8]) -> Option<(Keys, Keys)> {
+    let (h, c, s) = handshake_secrets(suite, shared, transcript)?;
     Some((
         Keys::from_secret(suite, h, &c),
         Keys::from_secret(suite, h, &s),
     ))
+}
+
+/// Finished verify_data (RFC 8446 §4.4.4): HMAC over the transcript hash
+/// with the finished key of a handshake traffic secret.
+pub fn finished_mac(h: Hash, secret: &[u8], transcript: &[u8]) -> Vec<u8> {
+    use hmac::{KeyInit as _, Mac};
+    let key = h.expand_label(secret, "finished", &[], h.output_len());
+    let th = h.digest(transcript);
+    match h {
+        Hash::Sha256 => {
+            let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(&key).expect("any key size");
+            m.update(&th);
+            m.finalize().into_bytes().to_vec()
+        }
+        Hash::Sha384 => {
+            let mut m = hmac::Hmac::<sha2::Sha384>::new_from_slice(&key).expect("any key size");
+            m.update(&th);
+            m.finalize().into_bytes().to_vec()
+        }
+    }
+}
+
+/// ML-KEM decapsulation key of a hybrid share.
+pub enum MlKemKey {
+    K768(Box<ml_kem::DecapsulationKey<MlKem768>>),
+    K1024(Box<ml_kem::DecapsulationKey<MlKem1024>>),
+}
+
+impl MlKemKey {
+    /// A fresh key pair from 64 bytes of OS randomness (the FIPS 203 seed d ‖ z).
+    fn new(k1024: bool) -> Option<MlKemKey> {
+        let seed = ml_kem::Seed::try_from(random_bytes(64).as_slice()).ok()?;
+        Some(if k1024 {
+            MlKemKey::K1024(Box::new(MlKem1024::from_seed(&seed).0))
+        } else {
+            MlKemKey::K768(Box::new(MlKem768::from_seed(&seed).0))
+        })
+    }
+
+    /// Encapsulation key (1184 or 1568 bytes).
+    fn public(&self) -> Vec<u8> {
+        match self {
+            MlKemKey::K768(dk) => dk.encapsulation_key().to_bytes().to_vec(),
+            MlKemKey::K1024(dk) => dk.encapsulation_key().to_bytes().to_vec(),
+        }
+    }
+
+    /// Ciphertext size (1088 or 1568 bytes).
+    fn ciphertext_len(&self) -> usize {
+        match self {
+            MlKemKey::K768(_) => 1088,
+            MlKemKey::K1024(_) => 1568,
+        }
+    }
+
+    /// The 32-byte shared secret. ML-KEM decapsulation never fails: a forged
+    /// ciphertext yields an unrelated (implicit-rejection) secret, which the
+    /// handshake then exposes when the server's records do not decrypt.
+    fn decapsulate(&self, ct: &[u8]) -> Option<Vec<u8>> {
+        match self {
+            MlKemKey::K768(dk) => dk.decapsulate_slice(ct).ok().map(|k| k.to_vec()),
+            MlKemKey::K1024(dk) => dk.decapsulate_slice(ct).ok().map(|k| k.to_vec()),
+        }
+    }
 }
 
 /// An ephemeral key share.
@@ -180,6 +265,12 @@ pub enum KeyShare {
     X25519(x25519_dalek::StaticSecret),
     P256(p256::SecretKey),
     P384(p384::SecretKey),
+    /// RFC 10024 hybrid: an ECDHE share and an ML-KEM key pair.
+    Hybrid {
+        group: u16,
+        ecdhe: Box<KeyShare>,
+        mlkem: MlKemKey,
+    },
 }
 
 impl KeyShare {
@@ -187,17 +278,25 @@ impl KeyShare {
         match group {
             X25519 => {
                 let mut b = [0u8; 32];
-                b.copy_from_slice(&pseudo_random(32));
+                b.copy_from_slice(&random_bytes(32));
                 Some(KeyShare::X25519(x25519_dalek::StaticSecret::from(b)))
             }
             SECP256R1 => (0..8).find_map(|_| {
-                let b = pseudo_random(32);
+                let b = random_bytes(32);
                 p256::SecretKey::from_slice(&b).ok().map(KeyShare::P256)
             }),
             SECP384R1 => (0..8).find_map(|_| {
-                let b = pseudo_random(48);
+                let b = random_bytes(48);
                 p384::SecretKey::from_slice(&b).ok().map(KeyShare::P384)
             }),
+            X25519MLKEM768 | SECP256R1MLKEM768 | SECP384R1MLKEM1024 => {
+                let (classical, k1024) = hybrid_parts(group)?;
+                Some(KeyShare::Hybrid {
+                    group,
+                    ecdhe: Box::new(KeyShare::new(classical)?),
+                    mlkem: MlKemKey::new(k1024)?,
+                })
+            }
             _ => None,
         }
     }
@@ -207,17 +306,36 @@ impl KeyShare {
             KeyShare::X25519(_) => X25519,
             KeyShare::P256(_) => SECP256R1,
             KeyShare::P384(_) => SECP384R1,
+            KeyShare::Hybrid { group, .. } => *group,
         }
     }
 
+    /// The key_exchange value of the share. Hybrids concatenate as RFC 10024
+    /// §3.1 says: ML-KEM first for X25519MLKEM768, the ECDHE point first for
+    /// the NIST-curve hybrids (1216, 1249 and 1665 bytes).
     pub fn public(&self) -> Vec<u8> {
         match self {
             KeyShare::X25519(s) => x25519_dalek::PublicKey::from(s).as_bytes().to_vec(),
             KeyShare::P256(s) => s.public_key().to_sec1_bytes().to_vec(),
             KeyShare::P384(s) => s.public_key().to_sec1_bytes().to_vec(),
+            KeyShare::Hybrid {
+                group,
+                ecdhe,
+                mlkem,
+            } => {
+                let (e, m) = (ecdhe.public(), mlkem.public());
+                if *group == X25519MLKEM768 {
+                    [m, e].concat()
+                } else {
+                    [e, m].concat()
+                }
+            }
         }
     }
 
+    /// The shared secret for the server's share, or `None` for a share of the
+    /// wrong size or an invalid point. Hybrids: the concatenation of the
+    /// ML-KEM and ECDHE secrets in the same order as the shares (RFC 10024 §3.2).
     pub fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         match self {
             KeyShare::X25519(s) => {
@@ -234,8 +352,80 @@ impl KeyShare {
                 let p = p384::PublicKey::from_sec1_bytes(peer).ok()?;
                 Some(s.diffie_hellman(&p).raw_secret_bytes().to_vec())
             }
+            KeyShare::Hybrid {
+                group,
+                ecdhe,
+                mlkem,
+            } => {
+                let ct_len = mlkem.ciphertext_len();
+                if peer.len() != ct_len + ecdhe.public().len() {
+                    return None;
+                }
+                if *group == X25519MLKEM768 {
+                    let (ct, e) = peer.split_at(ct_len);
+                    Some([mlkem.decapsulate(ct)?, ecdhe.shared(e)?].concat())
+                } else {
+                    let (e, ct) = peer.split_at(peer.len() - ct_len);
+                    Some([ecdhe.shared(e)?, mlkem.decapsulate(ct)?].concat())
+                }
+            }
         }
     }
+
+    /// Size of the server's key share for this group.
+    pub fn server_share_len(&self) -> usize {
+        match self {
+            KeyShare::Hybrid { ecdhe, mlkem, .. } => ecdhe.public().len() + mlkem.ciphertext_len(),
+            other => other.public().len(),
+        }
+    }
+}
+
+/// (ECDHE group, ML-KEM-1024?) of a hybrid group.
+fn hybrid_parts(group: u16) -> Option<(u16, bool)> {
+    match group {
+        X25519MLKEM768 => Some((X25519, false)),
+        SECP256R1MLKEM768 => Some((SECP256R1, false)),
+        SECP384R1MLKEM1024 => Some((SECP384R1, true)),
+        _ => None,
+    }
+}
+
+/// Server side of a hybrid key exchange, for the test server: encapsulates
+/// to the client's ML-KEM key and answers its ECDHE share. Returns the server
+/// share and the shared secret, or `None` for a malformed client share.
+#[cfg(test)]
+pub fn hybrid_server_share(group: u16, client: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    use ml_kem::TryKeyInit;
+    let (classical, k1024) = hybrid_parts(group)?;
+    let ecdhe = KeyShare::new(classical)?;
+    let e_len = ecdhe.public().len();
+    let ek_len = if k1024 { 1568 } else { 1184 };
+    if client.len() != e_len + ek_len {
+        return None;
+    }
+    let (ek, e) = if group == X25519MLKEM768 {
+        client.split_at(ek_len)
+    } else {
+        let (e, ek) = client.split_at(e_len);
+        (ek, e)
+    };
+    let m = ml_kem::B32::try_from(random_bytes(32).as_slice()).ok()?;
+    let (ct, k) = if k1024 {
+        let ek = ml_kem::EncapsulationKey::<MlKem1024>::new_from_slice(ek).ok()?;
+        let (c, k) = ek.encapsulate_deterministic(&m);
+        (c.to_vec(), k.to_vec())
+    } else {
+        let ek = ml_kem::EncapsulationKey::<MlKem768>::new_from_slice(ek).ok()?;
+        let (c, k) = ek.encapsulate_deterministic(&m);
+        (c.to_vec(), k.to_vec())
+    };
+    let ss = ecdhe.shared(e)?;
+    Some(if group == X25519MLKEM768 {
+        ([ct, ecdhe.public()].concat(), [k, ss].concat())
+    } else {
+        ([ecdhe.public(), ct].concat(), [ss, k].concat())
+    })
 }
 
 /// What the encrypted part of a TLS 1.3 handshake revealed.
@@ -248,10 +438,58 @@ pub struct Tls13Info {
     pub certificates: Vec<Vec<u8>>,
     /// SignatureScheme of CertificateVerify.
     pub signature_scheme: Option<u16>,
+    /// The server's Finished MAC matched the transcript: both sides derived
+    /// the same handshake secret from the same messages.
+    pub finished_verified: bool,
+    /// The server asked for another key share first (HelloRetryRequest).
+    pub retried: bool,
 }
 
-fn invalid(msg: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
+/// Why a handshake stopped, for callers that classify the failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// Plaintext or encrypted alert (description code).
+    Alert(u8),
+    /// The server selected another group than the share sent.
+    OtherGroup(u16),
+    /// The server's share has the wrong size or is not a valid point.
+    BadShare(usize),
+    /// Records under the derived keys do not decrypt: the server did not
+    /// derive the same (hybrid) secret.
+    Decrypt,
+    /// The server's Finished MAC does not match the transcript.
+    Finished,
+    /// Anything else that breaks the protocol.
+    Protocol(&'static str),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Failure::Alert(d) => write!(f, "TLS alert {d}"),
+            Failure::OtherGroup(g) => write!(f, "server chose group 0x{g:04x}"),
+            Failure::BadShare(n) => write!(f, "invalid {n}-byte server key share"),
+            Failure::Decrypt => f.write_str("record decryption failed"),
+            Failure::Finished => f.write_str("server Finished MAC does not verify"),
+            Failure::Protocol(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+
+/// The [`Failure`] behind an error from [`handshake_with`], if it was a
+/// protocol failure rather than a transport error.
+pub fn failure_of(e: &io::Error) -> Option<&Failure> {
+    e.get_ref().and_then(|x| x.downcast_ref::<Failure>())
+}
+
+fn fail(f: Failure) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, f)
+}
+
+fn invalid(msg: &'static str) -> io::Error {
+    fail(Failure::Protocol(msg))
 }
 
 /// Reads one record: (header, body).
@@ -335,7 +573,7 @@ fn read_server_hello(s: &mut impl Read) -> io::Result<(ServerHello, Vec<u8>)> {
     for _ in 0..16 {
         let (h, body) = read_record(s)?;
         match h[0] {
-            0x15 => return Err(invalid(&format!("alert {}", body.get(1).unwrap_or(&0)))),
+            0x15 => return Err(fail(Failure::Alert(*body.get(1).unwrap_or(&0)))),
             0x16 => buf.extend(body),
             0x14 => continue,
             _ => return Err(invalid("unexpected record before ServerHello")),
@@ -391,37 +629,82 @@ pub fn certificates_of(msg: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Runs the handshake on a connected stream (after any STARTTLS upgrade).
+/// What the client offers in a TLS 1.3 handshake.
+pub struct Offer<'a> {
+    pub sni: Option<&'a str>,
+    pub suites: &'a [u16],
+    pub alpn: &'a [&'a str],
+    /// supported_groups, in preference order.
+    pub groups: &'a [u16],
+    /// Group of the key share in the first ClientHello.
+    pub share: u16,
+    /// Send the first ClientHello in two writes, split after this many bytes,
+    /// as a large hello crosses a real network in two TCP segments.
+    pub split: Option<usize>,
+}
+
+/// Runs the handshake on a connected stream (after any STARTTLS upgrade),
+/// offering X25519, P-256 and P-384 with an X25519 share.
 pub fn handshake<S: Read + Write>(
     s: &mut S,
     sni: Option<&str>,
     suites: &[u16],
     alpn: &[&str],
 ) -> io::Result<Tls13Info> {
-    let groups = [X25519, SECP256R1, SECP384R1];
-    let mut share = KeyShare::new(X25519).ok_or_else(|| invalid("key generation failed"))?;
+    handshake_with(
+        s,
+        &Offer {
+            sni,
+            suites,
+            alpn,
+            groups: &[X25519, SECP256R1, SECP384R1],
+            share: X25519,
+            split: None,
+        },
+    )
+}
+
+/// Runs a TLS 1.3 handshake as `offer` describes and reads the server's
+/// flight up to Finished, verifying it. Protocol failures carry a [`Failure`]
+/// (see [`failure_of`]); transport errors are passed through.
+pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Result<Tls13Info> {
+    let mut share = KeyShare::new(offer.share).ok_or_else(|| invalid("key generation failed"))?;
     let hello = |share: &KeyShare, cookie: Option<&[u8]>| {
         let shares = [(share.group(), share.public())];
         client_hello(&Hello {
             version: 0x0303,
             versions: &[0x0304],
-            suites,
-            groups: &groups,
+            suites: offer.suites,
+            groups: offer.groups,
             shares: &shares,
-            sni,
-            alpn,
+            sni: offer.sni,
+            alpn: offer.alpn,
             cookie,
         })
     };
     let ch1 = hello(&share, None);
-    s.write_all(&ch1)?;
+    match offer.split {
+        Some(cut) if cut < ch1.len() => {
+            s.write_all(&ch1[..cut])?;
+            s.flush()?;
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            s.write_all(&ch1[cut..])?;
+        }
+        _ => s.write_all(&ch1)?,
+    }
+    s.flush()?;
     let mut transcript = ch1[5..].to_vec();
     let (mut sh, mut sh_msg) = read_server_hello(s)?;
+    let mut info = Tls13Info::default();
     if sh.retry {
+        info.retried = true;
         let hash = Hash::for_suite(sh.cipher).ok_or_else(|| invalid("unknown cipher suite"))?;
         let group = sh
             .group
             .ok_or_else(|| invalid("HelloRetryRequest without group"))?;
+        if !offer.groups.contains(&group) {
+            return Err(fail(Failure::OtherGroup(group)));
+        }
         share =
             KeyShare::new(group).ok_or_else(|| invalid("unsupported HelloRetryRequest group"))?;
         // Transcript: message_hash(ClientHello1) || HelloRetryRequest || ClientHello2.
@@ -440,33 +723,39 @@ pub fn handshake<S: Read + Write>(
     if sh.version != 0x0304 {
         return Err(invalid("server did not negotiate TLS 1.3"));
     }
-    if sh.group != Some(share.group()) {
-        return Err(invalid("key share for an unexpected group"));
+    match sh.group {
+        Some(g) if g == share.group() => {}
+        Some(g) => return Err(fail(Failure::OtherGroup(g))),
+        None => return Err(invalid("ServerHello without a key share")),
     }
     transcript.extend(&sh_msg);
     let shared = share
         .shared(&sh.share)
-        .ok_or_else(|| invalid("invalid server key share"))?;
-    let (_, mut server) = handshake_keys(sh.cipher, &shared, &transcript)
+        .ok_or_else(|| fail(Failure::BadShare(sh.share.len())))?;
+    let (hash, _, server_secret) = handshake_secrets(sh.cipher, &shared, &transcript)
         .ok_or_else(|| invalid("unknown cipher suite"))?;
-    let mut info = Tls13Info {
-        cipher: sh.cipher,
-        group: share.group(),
-        ..Default::default()
-    };
+    let mut server = Keys::from_secret(sh.cipher, hash, &server_secret);
+    info.cipher = sh.cipher;
+    info.group = share.group();
     let mut buf = Vec::new();
     for _ in 0..64 {
-        let (h, body) = read_record(s)?;
+        let (h, body) = match read_record(s) {
+            Ok(r) => r,
+            // The chain is read: a server that closes before Finished still
+            // told the probe what it needs.
+            Err(_) if info.signature_scheme.is_some() => return Ok(info),
+            Err(e) => return Err(e),
+        };
         let (typ, content) = match h[0] {
             0x14 => continue, // middlebox-compatibility ChangeCipherSpec
-            0x15 => return Err(invalid("alert during handshake")),
+            0x15 => return Err(fail(Failure::Alert(*body.get(1).unwrap_or(&0)))),
             0x17 => server
                 .open(&h, &body)
-                .ok_or_else(|| invalid("record decryption failed"))?,
+                .ok_or_else(|| fail(Failure::Decrypt))?,
             _ => return Err(invalid("unexpected record type")),
         };
         if typ == 0x15 {
-            return Err(invalid("encrypted alert during handshake"));
+            return Err(fail(Failure::Alert(*content.get(1).unwrap_or(&0))));
         }
         if typ != 0x16 {
             continue;
@@ -477,12 +766,18 @@ pub fn handshake<S: Read + Write>(
                 8 => info.alpn = alpn_of(&msg),
                 11 => info.certificates = certificates_of(&msg),
                 15 => {
-                    info.signature_scheme = msg.get(4..6).map(|v| u16::from_be_bytes([v[0], v[1]]));
+                    info.signature_scheme = msg.get(4..6).map(|v| u16::from_be_bytes([v[0], v[1]]))
+                }
+                20 => {
+                    if msg.get(4..) != Some(&finished_mac(hash, &server_secret, &transcript)[..]) {
+                        return Err(fail(Failure::Finished));
+                    }
+                    info.finished_verified = true;
                     return Ok(info);
                 }
-                20 => return Ok(info),
                 _ => {}
             }
+            transcript.extend(&msg);
         }
     }
     Ok(info)
@@ -540,6 +835,64 @@ mod tests {
             // Replayed sequence numbers fail authentication.
             assert!(d.open(&rec[..5], &rec[5..]).is_none());
         }
+    }
+
+    #[test]
+    fn hybrid_shares_follow_rfc10024_and_agree() {
+        for (group, client, server, secret) in [
+            (X25519MLKEM768, 1216, 1120, 64),
+            (SECP256R1MLKEM768, 1249, 1153, 64),
+            (SECP384R1MLKEM1024, 1665, 1665, 80),
+        ] {
+            let ks = KeyShare::new(group).unwrap();
+            assert_eq!(ks.group(), group);
+            let public = ks.public();
+            assert_eq!(public.len(), client, "client share of 0x{group:04x}");
+            assert_eq!(ks.server_share_len(), server);
+            let (reply, expected) = hybrid_server_share(group, &public).unwrap();
+            assert_eq!(reply.len(), server);
+            let shared = ks.shared(&reply).unwrap();
+            assert_eq!(shared.len(), secret);
+            assert_eq!(shared, expected, "both sides derive the same secret");
+            // A forged ciphertext decapsulates (implicit rejection) to another secret.
+            let mut forged = reply.clone();
+            let i = if group == X25519MLKEM768 {
+                0
+            } else {
+                reply.len() - 1
+            };
+            forged[i] ^= 1;
+            assert_ne!(ks.shared(&forged).unwrap(), expected);
+            assert!(ks.shared(&reply[1..]).is_none(), "wrong size");
+        }
+        // X25519MLKEM768 puts the ML-KEM key first: a valid FIPS 203 key.
+        use ml_kem::TryKeyInit;
+        let p = KeyShare::new(X25519MLKEM768).unwrap().public();
+        assert!(ml_kem::EncapsulationKey::<MlKem768>::new_from_slice(&p[..1184]).is_ok());
+    }
+
+    /// RFC 8448 §3: the server Finished of the simple 1-RTT handshake.
+    #[test]
+    fn finished_mac_matches_rfc8448() {
+        let secret =
+            hex::decode("b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38")
+                .unwrap();
+        // CH, SH, EE, Certificate, CertificateVerify from RFC 8448 §3 hash to:
+        let th = "edb7725fa7a3473b031ec8ef65a2485493900138a2b91291407d7951a06110ed";
+        // finished_mac hashes the transcript itself; check the HMAC step
+        // against the published value with a pre-hashed transcript instead.
+        let key = Hash::Sha256.expand_label(&secret, "finished", &[], 32);
+        assert_eq!(
+            hex::encode(&key),
+            "008d3b66f816ea559f96b537e885c31fc068bf492c652f01f288a1d8cdc19fc8"
+        );
+        use hmac::{KeyInit as _, Mac};
+        let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(&key).unwrap();
+        m.update(&hex::decode(th).unwrap());
+        assert_eq!(
+            hex::encode(m.finalize().into_bytes()),
+            "9b9b141d906337fbd2cbdce71df4deda4ab42c309572cb7fffee5454b78f0718"
+        );
     }
 
     #[test]

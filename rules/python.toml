@@ -265,6 +265,14 @@ api = "paramiko"
 confidence = "high"
 
 [[rule]]
+id = "py.hmac.weak"
+pattern = '''\bhmac\.(?:new|digest|HMAC)\s*\([^;\n]*?(?:hashlib\.|['"])(?P<alg>md5|sha1)\b'''
+algorithm = "{alg}"
+operation = "mac"
+api = "hmac"
+confidence = "high"
+
+[[rule]]
 id = "py.hashlib.weak"
 pattern = '''\bhashlib\.(?P<alg>md5|sha1|md4)\s*\(|\bhashlib\.new\s*\(\s*['"](?P<alg2>md5|sha1|md4)['"]'''
 algorithm = "{alg}"

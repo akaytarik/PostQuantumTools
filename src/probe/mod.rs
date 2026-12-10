@@ -169,7 +169,29 @@ pub fn net_finding(
     for (k, v) in ctx {
         d.context.insert((*k).into(), v.clone());
     }
-    finish(d, lang)
+    let mut f = finish(d, lang);
+    if f.replacement.is_some()
+        && let Some(r) = protocol_replacement(rule, primitive)
+    {
+        f.replacement = Some(r.to_string());
+    }
+    f
+}
+
+/// The replacement a protocol finding needs where the algorithm's generic one
+/// would mislead: SSH has its own hybrid key exchange names, and RSA key
+/// transport in TLS is fixed by TLS 1.3 key exchange, not by ML-KEM-768
+/// encryption.
+fn protocol_replacement(rule: &str, primitive: Option<Primitive>) -> Option<&'static str> {
+    match rule {
+        "tls.static-rsa" | "net.static-rsa" | "net.legacy-tls" => Some("TLS 1.3 · X25519MLKEM768"),
+        r if (r.starts_with("ssh.") || r.starts_with("net.ssh-"))
+            && primitive == Some(Primitive::KeyAgree) =>
+        {
+            Some("mlkem768x25519-sha256 · sntrup761x25519-sha512")
+        }
+        _ => None,
+    }
 }
 
 /// TLS ports of implicit-TLS URL schemes.

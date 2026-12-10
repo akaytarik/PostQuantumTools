@@ -55,10 +55,20 @@ const SIG_ALGS: &[u16] = &[
 ];
 const ALPN: &[&str] = &["h2", "http/1.1"];
 
-/// Unpredictable-enough bytes for hello randoms and the probe's throwaway key
-/// shares: SHA-256 over time, process id and a global counter, so concurrent
-/// callers within the same clock tick never repeat.
-pub fn pseudo_random(len: usize) -> Vec<u8> {
+/// Random bytes for hello randoms, padding and the probe's ephemeral key
+/// shares, from the operating system's CSPRNG. Only if that is unavailable
+/// (it never is on supported platforms) does it fall back to SHA-256 over
+/// time, process id and a global counter: unique per call, but predictable,
+/// so the fallback is never preferred.
+pub fn random_bytes(len: usize) -> Vec<u8> {
+    let mut out = vec![0u8; len];
+    if getrandom::fill(&mut out).is_ok() {
+        return out;
+    }
+    fallback_random(len)
+}
+
+fn fallback_random(len: usize) -> Vec<u8> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -112,9 +122,9 @@ pub struct Hello<'a> {
 pub fn client_hello(h: &Hello<'_>) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend(u16b(h.version));
-    body.extend(pseudo_random(32));
+    body.extend(random_bytes(32));
     body.push(32);
-    body.extend(pseudo_random(32));
+    body.extend(random_bytes(32));
     let mut suites: Vec<u16> = h.suites.to_vec();
     suites.push(0x00ff); // TLS_EMPTY_RENEGOTIATION_INFO_SCSV
     body.extend(u16b((suites.len() * 2) as u16));
@@ -211,6 +221,8 @@ pub struct ServerResponse {
     pub group: Option<u16>,
     /// ALPN protocol selected in a TLS ≤ 1.2 ServerHello.
     pub alpn: Option<String>,
+    /// Length of the server's key share (TLS 1.3 ServerHello, not HRR).
+    pub share_len: Option<usize>,
     pub certificates: Vec<Vec<u8>>,
 }
 
@@ -292,7 +304,13 @@ fn parse_server_hello(m: &[u8], r: &mut ServerResponse) {
         };
         match et {
             0x002b if b.len() >= 2 => r.version = u16::from_be_bytes([b[0], b[1]]),
-            0x0033 if b.len() >= 2 => r.group = Some(u16::from_be_bytes([b[0], b[1]])),
+            0x0033 if b.len() >= 2 => {
+                r.group = Some(u16::from_be_bytes([b[0], b[1]]));
+                // ServerHello: group + key_exchange<1..2^16-1>; HRR: group only.
+                if b.len() >= 4 {
+                    r.share_len = Some(u16::from_be_bytes([b[2], b[3]]) as usize);
+                }
+            }
             0x0010 if b.len() >= 3 => {
                 let n = b[2] as usize;
                 r.alpn = b
@@ -313,6 +331,12 @@ pub fn exchange(
 ) -> std::io::Result<ServerResponse> {
     let mut s = opts.open(t)?;
     s.write_all(&client_hello(hello))?;
+    read_flight(&mut s, opts)
+}
+
+/// Reads the server's first flight (until it is complete, the peer closes or
+/// the timeout passes) and parses it.
+fn read_flight(s: &mut impl Read, opts: &ProbeOptions) -> std::io::Result<ServerResponse> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16384];
     let deadline = std::time::Instant::now() + opts.timeout;
@@ -391,6 +415,104 @@ fn scheme_name(code: u16) -> String {
         .find(|s| s.code == code)
         .map(|s| s.name.to_string())
         .unwrap_or_else(|| format!("0x{code:04x}"))
+}
+
+/// Size of the client key share of a standard hybrid group (RFC 10024 §3.1).
+fn hybrid_share_len(group: u16) -> Option<usize> {
+    match group {
+        X25519MLKEM768 => Some(1184 + 32),
+        SECP256R1MLKEM768 => Some(65 + 1184),
+        SECP384R1MLKEM1024 => Some(97 + 1568),
+        _ => None,
+    }
+}
+
+/// Result of a first-flight hybrid handshake.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirstFlight {
+    /// The hybrid handshake completed cryptographically: the server's ML-KEM
+    /// ciphertext was decapsulated, its encrypted flight decrypted and its
+    /// Finished MAC verified. `retried`: after a HelloRetryRequest for the
+    /// same group (stateless retry with a cookie).
+    Verified { retried: bool },
+    /// ServerHello for the hybrid group and a decryptable flight, but the
+    /// server closed before its Finished could be checked.
+    Accepted,
+    /// The server selected the hybrid group but the secret it derived does not
+    /// match the client's: records do not decrypt or Finished does not verify.
+    /// Real post-quantum clients cannot connect.
+    Mismatch(String),
+    /// Reset, timeout, alert, another group or a malformed share.
+    Failed(String),
+}
+
+/// Runs a complete hybrid TLS 1.3 handshake the way browsers start one: a
+/// ClientHello carrying a real-size key share (~1.3-1.8 KB) sent in two TCP
+/// segments (MSS ≈ 1460 bytes), with a real ML-KEM key pair. Servers, load
+/// balancers and middleboxes that only read the first segment or choke on
+/// large key shares fail here although they pass the HelloRetryRequest test;
+/// servers whose hybrid key agreement is broken fail the decryption and
+/// Finished checks. Returns the outcome and the ClientHello size in bytes.
+pub fn first_flight(
+    t: &Target,
+    opts: &ProbeOptions,
+    sni: Option<&str>,
+    group: u16,
+) -> Option<(FirstFlight, usize)> {
+    let len = hybrid_share_len(group)?;
+    // Same parameters as the real hello, to report its size even on failure.
+    let size = client_hello(&Hello {
+        version: 0x0303,
+        versions: &[0x0304],
+        suites: TLS13_SUITES,
+        groups: &[group],
+        shares: &[(group, vec![0; len])],
+        sni,
+        alpn: ALPN,
+        ..Default::default()
+    })
+    .len();
+    let attempt = || -> std::io::Result<tls13::Tls13Info> {
+        let mut s = opts.open(t)?;
+        let _ = s.set_nodelay(true);
+        tls13::handshake_with(
+            &mut s,
+            &tls13::Offer {
+                sni,
+                suites: TLS13_SUITES,
+                alpn: ALPN,
+                groups: &[group],
+                share: group,
+                split: Some(1000),
+            },
+        )
+    };
+    // One retry for transport errors, so a single dropped connection is not
+    // reported as a broken deployment; protocol failures are deterministic.
+    let r = attempt().or_else(|e| match tls13::failure_of(&e) {
+        Some(_) => Err(e),
+        None => attempt(),
+    });
+    let outcome = match r {
+        Ok(info) if info.finished_verified => FirstFlight::Verified {
+            retried: info.retried,
+        },
+        Ok(_) => FirstFlight::Accepted,
+        Err(e) => match tls13::failure_of(&e) {
+            Some(f @ (tls13::Failure::Decrypt | tls13::Failure::Finished)) => {
+                FirstFlight::Mismatch(f.to_string())
+            }
+            Some(tls13::Failure::OtherGroup(g)) => {
+                FirstFlight::Failed(format!("server chose {}", group_name(*g)))
+            }
+            Some(f) => FirstFlight::Failed(f.to_string()),
+            None if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                FirstFlight::Failed("connection closed without a ServerHello".into())
+            }
+            None => FirstFlight::Failed(e.to_string()),
+        },
+    };
+    Some((outcome, size))
 }
 
 /// Does the server accept `group` for TLS 1.3 (HelloRetryRequest naming it)?
@@ -479,7 +601,7 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     let mut preferred = first.group.filter(|_| first.retry || tls13);
     if !first.hello && first.alert.is_some() {
         // Some servers reject an empty key_share; retry with an X25519 share.
-        let fake = [(X25519, pseudo_random(32))];
+        let fake = [(X25519, random_bytes(32))];
         if let Ok(r) = exchange(
             t,
             opts,
@@ -516,6 +638,11 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             }
         }
     }
+    // 2b. A real-size hybrid key share in the first flight, as browsers send it.
+    let flight = [X25519MLKEM768, SECP256R1MLKEM768, SECP384R1MLKEM1024]
+        .into_iter()
+        .find(|g| pq_standard.contains(g))
+        .and_then(|g| first_flight(t, opts, sni, g).map(|(r, size)| (g, r, size)));
     // 3. TLS 1.3 cipher suites, then the encrypted part of a real handshake:
     //    certificate chain, ALPN and the CertificateVerify signature scheme.
     let mut suites_ok: Vec<u16> = Vec::new();
@@ -614,14 +741,29 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     ep.negotiated_group = preferred.map(group_name);
     let pq_all: Vec<u16> = pq_standard.iter().chain(&pq_draft).copied().collect();
     ep.pq_groups = pq_all.iter().map(|g| group_name(*g)).collect();
+    // Preferred group first, then every post-quantum group, each listed once.
+    let mut seen = std::collections::HashSet::new();
     ep.groups = preferred
         .into_iter()
         .chain(pq_all.iter().copied())
+        .filter(|g| seen.insert(*g))
         .map(group_name)
         .collect();
-    ep.groups.dedup();
     // Only standardised ML-KEM counts: the Kyber drafts are being withdrawn.
     ep.pq_ready = !pq_standard.is_empty();
+    let flight_failed = matches!(
+        flight,
+        Some((_, FirstFlight::Failed(_) | FirstFlight::Mismatch(_), _))
+    );
+    if let Some((_, r, size)) = &flight {
+        ep.hybrid_first_flight = Some(!flight_failed);
+        ep.pq_verified = Some(matches!(r, FirstFlight::Verified { .. }));
+        ep.client_hello_bytes = Some(*size);
+    }
+    if flight_failed {
+        // Real post-quantum clients fail or fall back to classical key exchange.
+        ep.pq_ready = false;
+    }
 
     // --- findings ---
     let f = &mut report.findings;
@@ -658,6 +800,69 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             ],
             lang,
         ));
+        if let (
+            Some(last),
+            Some((fg, r @ (FirstFlight::Verified { .. } | FirstFlight::Accepted), size)),
+        ) = (f.last_mut(), &flight)
+        {
+            let detail = match r {
+                FirstFlight::Verified { retried: false } => {
+                    format!(
+                        "verified: {} handshake completed, ML-KEM ciphertext decapsulated, server Finished MAC checked ({size}-byte ClientHello)",
+                        group_name(*fg)
+                    )
+                }
+                FirstFlight::Verified { retried: true } => {
+                    format!(
+                        "verified after a HelloRetryRequest: {} handshake completed, ML-KEM ciphertext decapsulated, server Finished MAC checked ({size}-byte ClientHello)",
+                        group_name(*fg)
+                    )
+                }
+                _ => format!("accepted ({size}-byte ClientHello)"),
+            };
+            last.context.insert("first_flight".into(), detail);
+        }
+        if let Some((fg, FirstFlight::Mismatch(reason), size)) = &flight {
+            let (a, p) = group_alg(*fg);
+            f.push(net_finding(
+                "tls.pq-key-agreement-broken",
+                &endpoint,
+                a,
+                p,
+                Operation::Negotiation,
+                Some(QuantumStatus::Vulnerable),
+                Some(Primitive::Kem),
+                &[
+                    ("group", group_name(*fg)),
+                    ("size", size.to_string()),
+                    ("reason", reason.clone()),
+                ],
+                lang,
+            ));
+        }
+        if let Some((fg, FirstFlight::Failed(reason), size)) = &flight {
+            let c = preferred
+                .filter(|g| !STANDARD_PQ_GROUPS.contains(g) && !DRAFT_PQ_GROUPS.contains(g))
+                .unwrap_or(X25519);
+            let (a, p) = group_alg(c);
+            let share = hybrid_share_len(*fg).unwrap_or(0);
+            f.push(net_finding(
+                "tls.pq-first-flight-failed",
+                &endpoint,
+                a,
+                p,
+                Operation::Negotiation,
+                Some(QuantumStatus::Vulnerable),
+                Some(Primitive::KeyAgree),
+                &[
+                    ("group", group_name(*fg)),
+                    ("share", share.to_string()),
+                    ("size", size.to_string()),
+                    ("reason", reason.clone()),
+                ],
+                lang,
+            ));
+        }
         if !pref_pq {
             // Clients that send a classical key share first get classical key exchange.
             let c = preferred.unwrap_or(X25519);
@@ -799,6 +1004,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn key_share_randomness_comes_from_the_os() {
+        let a = random_bytes(32);
+        let b = random_bytes(32);
+        assert_eq!((a.len(), b.len()), (32, 32));
+        assert_ne!(a, b);
+        assert_eq!(random_bytes(48).len(), 48);
+        assert_eq!(fallback_random(70).len(), 70);
+    }
+
+    #[test]
     fn hello_roundtrip_shape() {
         let h = client_hello(&Hello {
             version: 0x0303,
@@ -919,6 +1134,159 @@ mod tests {
             .find(|f| f.rule_id == "tls.pq-kex")
             .unwrap();
         assert_eq!(pq.status, QuantumStatus::Hybrid);
+    }
+
+    #[test]
+    fn hybrid_share_sizes_follow_rfc10024() {
+        assert_eq!(hybrid_share_len(X25519MLKEM768), Some(1216));
+        assert_eq!(hybrid_share_len(SECP256R1MLKEM768), Some(1249));
+        assert_eq!(hybrid_share_len(SECP384R1MLKEM1024), Some(1665));
+        assert_eq!(hybrid_share_len(X25519), None);
+    }
+
+    #[test]
+    fn mock_first_flight_with_a_real_size_hybrid_share() {
+        let r = run_mock(modern(), None);
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.hybrid_first_flight, Some(true), "{ep:?}");
+        assert!(
+            ep.client_hello_bytes.unwrap() > 1216,
+            "the full share is on the wire"
+        );
+        assert!(ep.pq_ready);
+        let pq = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "tls.pq-kex")
+            .unwrap();
+        assert!(
+            pq.context["first_flight"].starts_with("verified: X25519MLKEM768"),
+            "{:?}",
+            pq.context
+        );
+        assert_eq!(
+            ep.pq_verified,
+            Some(true),
+            "ML-KEM decapsulated, Finished checked"
+        );
+        assert!(!rules(&r).contains(&"tls.pq-first-flight-failed"));
+        assert!(!rules(&r).contains(&"tls.pq-key-agreement-broken"));
+    }
+
+    #[test]
+    fn mock_nist_curve_hybrids_verify_too() {
+        for (group, name) in [
+            (SECP256R1MLKEM768, "SecP256r1MLKEM768"),
+            (SECP384R1MLKEM1024, "SecP384r1MLKEM1024"),
+        ] {
+            let r = run_mock(
+                TlsPersona {
+                    groups: vec![group, X25519],
+                    ..modern()
+                },
+                None,
+            );
+            let ep = &r.endpoints[0];
+            assert_eq!(ep.pq_verified, Some(true), "{name}: {ep:?}");
+            let pq = r
+                .findings
+                .iter()
+                .find(|f| f.rule_id == "tls.pq-kex")
+                .unwrap();
+            assert!(
+                pq.context["first_flight"].contains(name),
+                "{:?}",
+                pq.context
+            );
+        }
+    }
+
+    #[test]
+    fn mock_broken_hybrid_key_agreement_is_caught() {
+        // The server names X25519MLKEM768 with a right-size share, which is all
+        // a group-only check sees, but its secret does not match the client's.
+        let r = run_mock(
+            TlsPersona {
+                broken_hybrid: true,
+                ..modern()
+            },
+            None,
+        );
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.pq_verified, Some(false));
+        assert_eq!(ep.hybrid_first_flight, Some(false));
+        assert!(!ep.pq_ready, "post-quantum clients cannot connect");
+        let f = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "tls.pq-key-agreement-broken")
+            .expect("broken key agreement finding");
+        assert!(f.status.needs_action());
+        assert!(f.title.contains("record decryption failed"), "{}", f.title);
+    }
+
+    #[test]
+    fn mock_wrong_finished_mac_is_caught() {
+        let r = run_mock(
+            TlsPersona {
+                bad_finished: true,
+                ..modern()
+            },
+            None,
+        );
+        let f = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "tls.pq-key-agreement-broken")
+            .expect("Finished mismatch finding");
+        assert!(f.title.contains("Finished"), "{}", f.title);
+    }
+
+    #[test]
+    fn mock_middlebox_dropping_large_client_hellos() {
+        // Passes the HelloRetryRequest test, breaks real post-quantum clients.
+        let r = run_mock(
+            TlsPersona {
+                max_hello: Some(1024),
+                ..modern()
+            },
+            None,
+        );
+        let ep = &r.endpoints[0];
+        assert!(ep.reachable);
+        assert_eq!(
+            ep.pq_groups.first().map(String::as_str),
+            Some("X25519MLKEM768")
+        );
+        assert_eq!(ep.hybrid_first_flight, Some(false));
+        assert!(!ep.pq_ready, "a PQ client cannot connect");
+        let f = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "tls.pq-first-flight-failed")
+            .expect("first-flight finding");
+        assert!(f.status.needs_action());
+        assert_eq!(f.context["share"], "1216");
+        assert!(f.title.contains("X25519MLKEM768"), "{}", f.title);
+    }
+
+    #[test]
+    fn mock_group_list_names_each_group_once() {
+        // The server prefers a PQ group that is not first in the probe's PQ list.
+        let r = run_mock(
+            TlsPersona {
+                groups: vec![SECP256R1MLKEM768, X25519MLKEM768, X25519],
+                ..modern()
+            },
+            None,
+        );
+        let ep = &r.endpoints[0];
+        assert_eq!(ep.negotiated_group.as_deref(), Some("SecP256r1MLKEM768"));
+        let mut unique = ep.groups.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), ep.groups.len(), "{:?}", ep.groups);
+        assert_eq!(ep.groups[0], "SecP256r1MLKEM768");
     }
 
     #[test]

@@ -5,22 +5,24 @@
     "version": "0.1.0"
   },
   "scan": {
-    "started_at": "2026-12-08T20:42:52.193349111Z",
-    "finished_at": "2026-12-08T20:42:52.490946242Z",
-    "duration_ms": 297,
+    "started_at": "2026-12-10T09:41:03.527813325Z",
+    "finished_at": "2026-12-10T09:41:03.882544974Z",
+    "duration_ms": 354,
     "targets": [
       "examples/vulnerable-app"
     ],
     "profile": "nist",
     "lang": "en",
-    "files_scanned": 13,
+    "files_scanned": 14,
     "files_skipped": 0,
-    "bytes_scanned": 6263,
+    "bytes_scanned": 6890,
+    "project": "vulnerable-app",
     "scanners": [
       "source",
       "keys",
       "config",
-      "deps"
+      "deps",
+      "binaries"
     ],
     "risk": {
       "profile": "nist",
@@ -32,24 +34,24 @@
   "summary": {
     "readiness_score": 16,
     "grade": "F",
-    "total_findings": 30,
+    "total_findings": 31,
     "suppressed": 1,
     "by_severity": {
       "critical": 2,
       "high": 11,
       "low": 5,
-      "medium": 11
+      "medium": 12
     },
     "by_status": {
       "broken": 6,
-      "vulnerable": 23
+      "vulnerable": 24
     },
     "by_category": {
       "certificate": 1,
       "code": 14,
       "config": 4,
       "dependency": 8,
-      "infrastructure": 2
+      "infrastructure": 3
     },
     "by_algorithm": {
       "EC": 1,
@@ -61,7 +63,7 @@
       "RSA": 9,
       "RSA-2048": 3,
       "SHA-1": 2,
-      "TLS": 1,
+      "TLS": 2,
       "TLS 1.0": 1,
       "TLS 1.1": 2,
       "TLS 1.2": 1
@@ -84,10 +86,10 @@
       },
       {
         "id": "hygiene",
-        "score": 66,
+        "score": 67,
         "weight": 20,
-        "total": 35,
-        "ready": 23
+        "total": 36,
+        "ready": 24
       },
       {
         "id": "symmetric",
@@ -103,7 +105,54 @@
         "ready": 0
       }
     ],
-    "next_deadline": "2026-12-08"
+    "next_deadline": "2026-12-10",
+    "by_owner": [
+      {
+        "owner": "@example-shop/payments",
+        "findings": 9,
+        "critical": 2,
+        "high": 4,
+        "hndl": 2,
+        "auto_fix": 0,
+        "next_deadline": "2026-12-10"
+      },
+      {
+        "owner": "@example-shop/sre",
+        "findings": 8,
+        "critical": 0,
+        "high": 4,
+        "hndl": 2,
+        "auto_fix": 6,
+        "next_deadline": "2026-12-10"
+      },
+      {
+        "owner": "@example-shop/frontend",
+        "findings": 7,
+        "critical": 0,
+        "high": 2,
+        "hndl": 2,
+        "auto_fix": 1,
+        "next_deadline": "2026-12-10"
+      },
+      {
+        "owner": "@example-shop/identity",
+        "findings": 6,
+        "critical": 0,
+        "high": 1,
+        "hndl": 2,
+        "auto_fix": 0,
+        "next_deadline": "2026-12-10"
+      },
+      {
+        "owner": "@example-shop/security",
+        "findings": 1,
+        "critical": 0,
+        "high": 1,
+        "hndl": 0,
+        "auto_fix": 0,
+        "next_deadline": "2030-12-31"
+      }
+    ]
   },
   "findings": [
     {
@@ -132,7 +181,9 @@
         "api": "pyca/cryptography",
         "asset_class": "Payments",
         "language": "python",
-        "mosca_margin_years": "6"
+        "mosca_margin_years": "6",
+        "owners": "@example-shop/payments",
+        "shelf_life_years": "10"
       },
       "deadline": "2030-12-31",
       "replacement": "X25519MLKEM768 / ML-KEM-768",
@@ -164,7 +215,9 @@
         "api": "pyca/cryptography",
         "asset_class": "Payments",
         "language": "python",
-        "mosca_margin_years": "6"
+        "mosca_margin_years": "6",
+        "owners": "@example-shop/payments",
+        "shelf_life_years": "10"
       },
       "deadline": "2030-12-31",
       "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
@@ -196,7 +249,9 @@
         "api": "nginx",
         "language": "conf",
         "list": "prime256v1:secp384r1",
-        "mosca_margin_years": "1"
+        "mosca_margin_years": "1",
+        "owners": "@example-shop/sre",
+        "shelf_life_years": "5"
       },
       "deadline": "2030-12-31",
       "replacement": "X25519MLKEM768 / ML-KEM-768",
@@ -227,6 +282,8 @@
       "context": {
         "language": "conf",
         "mosca_margin_years": "1",
+        "owners": "@example-shop/sre",
+        "shelf_life_years": "5",
         "suite": "AES256-SHA"
       },
       "deadline": "2030-12-31",
@@ -261,7 +318,9 @@
         "api": "node:crypto",
         "classical_bits": "128",
         "language": "typescript",
-        "mosca_margin_years": "1"
+        "mosca_margin_years": "1",
+        "owners": "@example-shop/frontend",
+        "shelf_life_years": "5"
       },
       "deadline": "2030-12-31",
       "replacement": "X25519MLKEM768 / ML-KEM-768",
@@ -292,9 +351,10 @@
       },
       "context": {
         "api": "nginx",
-        "language": "conf"
+        "language": "conf",
+        "owners": "@example-shop/sre"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "TLS 1.3 + X25519MLKEM768",
       "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
     },
@@ -323,9 +383,10 @@
       },
       "context": {
         "api": "JSSE SSLContext",
-        "language": "java"
+        "language": "java",
+        "owners": "@example-shop/identity"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "TLS 1.3 + X25519MLKEM768",
       "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
     },
@@ -354,9 +415,10 @@
       "context": {
         "api": "pyca/cryptography",
         "asset_class": "Payments",
-        "language": "python"
+        "language": "python",
+        "owners": "@example-shop/payments"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "SHA-256 / SHA-384",
       "remediation": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
     },
@@ -388,7 +450,8 @@
         "api": "pyca/cryptography",
         "asset_class": "Payments",
         "classical_bits": "128",
-        "language": "python"
+        "language": "python",
+        "owners": "@example-shop/payments"
       },
       "deadline": "2035-12-31",
       "replacement": "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)",
@@ -421,7 +484,8 @@
         "api": "pyca/cryptography",
         "asset_class": "Payments",
         "classical_bits": "112",
-        "language": "python"
+        "language": "python",
+        "owners": "@example-shop/payments"
       },
       "deadline": "2035-12-31",
       "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
@@ -452,9 +516,10 @@
       },
       "context": {
         "api": "node:tls",
-        "language": "typescript"
+        "language": "typescript",
+        "owners": "@example-shop/frontend"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "TLS 1.3 + X25519MLKEM768",
       "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
     },
@@ -486,6 +551,7 @@
         "expires_after_deadline": "true",
         "issuer": "shop.example.com",
         "not_after": "2031-12-07",
+        "owners": "@example-shop/sre @example-shop/security",
         "self_signed": "true",
         "subject": "shop.example.com"
       },
@@ -519,9 +585,10 @@
       "context": {
         "api": "hashlib",
         "asset_class": "Payments",
-        "language": "python"
+        "language": "python",
+        "owners": "@example-shop/payments"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "SHA-256 / SHA-384",
       "remediation": "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding. Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
     },
@@ -551,7 +618,8 @@
       "context": {
         "api": "nginx",
         "language": "conf",
-        "list": "TLSv1.1 TLSv1.2"
+        "list": "TLSv1.1 TLSv1.2",
+        "owners": "@example-shop/sre"
       },
       "deadline": "2035-12-31",
       "replacement": "TLS 1.3 + X25519MLKEM768",
@@ -583,7 +651,8 @@
       "context": {
         "api": "terraform tls_private_key",
         "classical_bits": "112",
-        "language": "terraform"
+        "language": "terraform",
+        "owners": "@example-shop/sre"
       },
       "tags": [
         "secret-in-state"
@@ -617,7 +686,40 @@
       "context": {
         "api": "AWS ELB",
         "language": "terraform",
+        "owners": "@example-shop/sre",
         "policy": "ELBSecurityPolicy-2016-08"
+      },
+      "deadline": "2035-12-31",
+      "replacement": "TLS 1.3 + X25519MLKEM768",
+      "remediation": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
+    },
+    {
+      "id": "16a9410b857120cfe5ef",
+      "rule_id": "tf.aws.lb-default-ssl-policy",
+      "category": "infrastructure",
+      "title": "TLS listener grpc sets no ssl_policy, so AWS applies ELBSecurityPolicy-2016-08: TLS 1.0 and RSA key transport, no TLS 1.3 and no post-quantum key exchange",
+      "algorithm": {
+        "id": "tls",
+        "name": "TLS"
+      },
+      "primitive": "protocol",
+      "operation": "configuration",
+      "status": "vulnerable",
+      "severity": "medium",
+      "score": 64,
+      "confidence": "high",
+      "hndl": false,
+      "location": {
+        "path": "deploy/terraform/main.tf",
+        "line": 17,
+        "snippet": "protocol          = \"TLS\""
+      },
+      "context": {
+        "api": "AWS ELB",
+        "owners": "@example-shop/sre",
+        "policy": "ELBSecurityPolicy-2016-08",
+        "protocol": "TLS",
+        "resource": "grpc"
       },
       "deadline": "2035-12-31",
       "replacement": "TLS 1.3 + X25519MLKEM768",
@@ -648,7 +750,8 @@
       "context": {
         "api": "pyca/cryptography",
         "asset_class": "Payments",
-        "language": "python"
+        "language": "python",
+        "owners": "@example-shop/payments"
       },
       "deadline": "2030-12-31",
       "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
@@ -678,7 +781,8 @@
       },
       "context": {
         "api": "JCA KeyPairGenerator",
-        "language": "java"
+        "language": "java",
+        "owners": "@example-shop/identity"
       },
       "deadline": "2035-12-31",
       "replacement": "ML-DSA-65 (signatures) · ML-KEM-768 (key establishment)",
@@ -708,9 +812,10 @@
       },
       "context": {
         "api": "node:crypto",
-        "language": "typescript"
+        "language": "typescript",
+        "owners": "@example-shop/frontend"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "SHA-256 / SHA-384",
       "remediation": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding."
     },
@@ -738,7 +843,8 @@
       },
       "context": {
         "api": "JCA Signature",
-        "language": "java"
+        "language": "java",
+        "owners": "@example-shop/identity"
       },
       "deadline": "2030-12-31",
       "replacement": "ML-DSA-65 (FIPS 204)",
@@ -768,7 +874,8 @@
       },
       "context": {
         "api": "jsonwebtoken / jose",
-        "language": "typescript"
+        "language": "typescript",
+        "owners": "@example-shop/frontend"
       },
       "deadline": "2030-12-31",
       "replacement": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)",
@@ -798,7 +905,9 @@
       "context": {
         "min": "24",
         "mosca_margin_years": "1",
+        "owners": "@example-shop/identity",
         "runtime": "Java",
+        "shelf_life_years": "5",
         "version": "17-jre"
       },
       "deadline": "2030-12-31",
@@ -829,7 +938,9 @@
       "context": {
         "min": "24",
         "mosca_margin_years": "1",
+        "owners": "@example-shop/identity",
         "runtime": "Java",
+        "shelf_life_years": "5",
         "version": "17"
       },
       "deadline": "2030-12-31",
@@ -860,7 +971,9 @@
       "context": {
         "min": "24.7",
         "mosca_margin_years": "1",
+        "owners": "@example-shop/frontend",
         "runtime": "Node.js",
+        "shelf_life_years": "5",
         "version": ">=18"
       },
       "deadline": "2030-12-31",
@@ -894,7 +1007,7 @@
         "language": "python",
         "test": "true"
       },
-      "deadline": "2026-12-08",
+      "deadline": "2026-12-10",
       "replacement": "SHA-256 / SHA-384",
       "remediation": "If the hash is not used for security (e.g. cache keys), pass usedforsecurity=False and suppress the finding. Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding.",
       "suppressed": "policy: MD5 used as a non-security cache key in tests"
@@ -923,6 +1036,7 @@
       "context": {
         "asset_class": "Payments",
         "ecosystem": "pypi",
+        "owners": "@example-shop/payments",
         "package": "cryptography",
         "pqc_support": "none",
         "version": "41.0.7"
@@ -955,6 +1069,7 @@
       "context": {
         "asset_class": "Payments",
         "ecosystem": "pypi",
+        "owners": "@example-shop/payments",
         "package": "pyjwt",
         "pqc_support": "none",
         "version": "2.8.0"
@@ -986,6 +1101,7 @@
       },
       "context": {
         "ecosystem": "maven",
+        "owners": "@example-shop/identity",
         "package": "org.bouncycastle:bcprov-jdk15on",
         "pq_since": "1.79",
         "pqc_support": "none",
@@ -1018,6 +1134,7 @@
       },
       "context": {
         "ecosystem": "npm",
+        "owners": "@example-shop/frontend",
         "package": "jsonwebtoken",
         "pqc_support": "none",
         "version": "^9.0.2"
@@ -1049,6 +1166,7 @@
       },
       "context": {
         "ecosystem": "npm",
+        "owners": "@example-shop/frontend",
         "package": "node-forge",
         "pqc_support": "none",
         "version": "^1.3.1"

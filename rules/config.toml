@@ -1,5 +1,5 @@
-# Server configuration: nginx, Apache httpd, HAProxy, OpenSSL config, OpenVPN, Postfix,
-# Envoy, Traefik, Caddy, Spring Boot, Tomcat, Kafka, Elasticsearch, MySQL/PostgreSQL.
+# Server configuration: nginx, Apache httpd, HAProxy, OpenSSL config, OpenVPN, Postfix, Dovecot,
+# Envoy, Traefik, Caddy, Spring Boot, Tomcat, Kafka, Elasticsearch, MySQL/MariaDB, PostgreSQL.
 languages = ["conf", "ini", "yaml", "properties", "xml", "toml", "json"]
 
 # --- TLS key exchange groups -------------------------------------------------------------
@@ -236,7 +236,7 @@ title.tr = "Postfix TLS protokolleri TLS 1.0'ı hariç tutmuyor ({list})"
 # --- cipher suites, DH, digests ------------------------------------------------------------------
 [[rule]]
 id = "conf.ciphers.legacy"
-pattern = '''\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|ciphers|CipherString|cipher|server\.ssl\.ciphers)\b\s*[=:\s]\s*["']?[^\n;"']*?(?:^|[:,\s"'])(?P<alg>3DES|DES-CBC3-SHA|DES-CBC-SHA|RC4(?:-[\w-]+)?|BF-CBC|DES-EDE3-CBC|DES-CBC|NULL-[\w-]+|EXP-[\w-]+)(?:[:,\s"';]|$)'''
+pattern = '''\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|ciphers|CipherString|cipher|server\.ssl\.ciphers|ssl[_-]cipher|ssl_cipher_list)\b\s*[=:\s]\s*["']?[^\n;"']*?(?:^|[:,\s"'])(?P<alg>3DES|DES-CBC3-SHA|DES-CBC-SHA|RC4(?:-[\w-]+)?|BF-CBC|DES-EDE3-CBC|DES-CBC|NULL-[\w-]+|EXP-[\w-]+)(?:[:,\s"';]|$)'''
 languages = ["conf", "ini", "properties", "yaml", "xml"]
 algorithm = "{alg}"
 operation = "configuration"
@@ -296,3 +296,124 @@ status = "safe"
 confidence = "medium"
 title.en = "OpenVPN pre-shared/TLS-crypt key adds a symmetric layer (quantum-resistant)"
 title.tr = "OpenVPN önceden paylaşılan/TLS-crypt anahtarı simetrik koruma katmanı ekliyor (kuantuma dayanıklı)"
+
+# --- databases, message brokers, search, mail ----------------------------------------------------
+[[rule]]
+id = "conf.postgresql.min-protocol"
+pattern = '''^\s*ssl_min_protocol_version\s*=\s*['"]?(?P<alg>TLSv1\.1|TLSv1)['"]?\s*$'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "PostgreSQL"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.postgresql.groups"
+pattern = '''^\s*ssl_(?:ecdh_curve|groups)\s*=\s*['"]?(?P<list>[^'"\n]+)'''
+languages = ["conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "PostgreSQL"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "high"
+title.en = "PostgreSQL TLS groups have no hybrid post-quantum group ({list})"
+title.tr = "PostgreSQL TLS grupları hibrit post-kuantum grup içermiyor ({list})"
+note.en = "Up to PostgreSQL 17, ssl_ecdh_curve takes a single curve. PostgreSQL 18 renames it to ssl_groups and accepts a colon-separated list: with OpenSSL 3.5 or later use ssl_groups = 'X25519MLKEM768:X25519:prime256v1'."
+note.tr = "PostgreSQL 17'ye kadar ssl_ecdh_curve tek bir eğri alır. PostgreSQL 18 bunu ssl_groups olarak yeniden adlandırır ve iki nokta ile ayrılmış liste kabul eder: OpenSSL 3.5 veya üstüyle ssl_groups = 'X25519MLKEM768:X25519:prime256v1' kullanın."
+
+[[rule]]
+id = "conf.postgresql.password-md5"
+pattern = '''^\s*password_encryption\s*=\s*['"]?(?P<alg>md5)['"]?\s*$'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "PostgreSQL"
+confidence = "high"
+title.en = "PostgreSQL stores new passwords as MD5 hashes"
+title.tr = "PostgreSQL yeni parolaları MD5 özeti olarak saklıyor"
+note.en = "MD5 password authentication is deprecated in PostgreSQL 18 and will be removed in a later major version. Set password_encryption = 'scram-sha-256' and reset each password so a SCRAM verifier is stored."
+note.tr = "MD5 parola kimlik doğrulaması PostgreSQL 18'de kullanımdan kaldırılmıştır ve sonraki bir ana sürümde silinecektir. password_encryption = 'scram-sha-256' ayarlayın ve SCRAM doğrulayıcısı saklanması için her parolayı yeniden belirleyin."
+
+[[rule]]
+id = "conf.postgresql.hba-md5"
+pattern = '''^\s*(?:local|host|hostssl|hostnossl|hostgssenc|hostnogssenc)\s[^\n]*?\s(?P<alg>md5)\b'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "PostgreSQL pg_hba.conf"
+requires = '''(?m)^\s*(?:local|host|hostssl|hostnossl)\s+\S+\s+\S+'''
+case_sensitive = true
+confidence = "high"
+title.en = "pg_hba.conf accepts MD5 password authentication"
+title.tr = "pg_hba.conf MD5 parola kimlik doğrulamasını kabul ediyor"
+
+[[rule]]
+id = "conf.mysql.tls-version"
+pattern = '''^\s*(?:admin[_-])?tls[_-]version\s*=\s*['"]?(?:[^\n]*?[,\s])?(?P<alg>TLSv1\.1|TLSv1)(?:[,\s'"]|$)'''
+languages = ["ini", "conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "MySQL / MariaDB"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.mysql.native-password"
+pattern = '''^\s*(?:default[_-]authentication[_-]plugin|authentication[_-]policy)\s*=\s*['"]?(?:\*\s*,\s*)?(?P<plugin>mysql_native_password)\b'''
+languages = ["ini", "conf"]
+algorithm = "sha1"
+operation = "configuration"
+api = "MySQL"
+status = "weak"
+confidence = "high"
+title.en = "MySQL creates accounts with mysql_native_password (SHA-1 based)"
+title.tr = "MySQL hesapları mysql_native_password (SHA-1 tabanlı) ile oluşturuyor"
+note.en = "mysql_native_password is deprecated since MySQL 8.0.34, disabled by default in 8.4 and removed in 9.0. Use caching_sha2_password and move existing accounts with ALTER USER ... IDENTIFIED WITH caching_sha2_password."
+note.tr = "mysql_native_password MySQL 8.0.34'ten beri kullanımdan kaldırılmış, 8.4'te varsayılan olarak kapatılmış ve 9.0'da silinmiştir. caching_sha2_password kullanın ve mevcut hesapları ALTER USER ... IDENTIFIED WITH caching_sha2_password ile taşıyın."
+
+[[rule]]
+id = "conf.kafka.ssl-protocols"
+pattern = '''^\s*(?:[\w.-]+\.)?ssl\.(?:enabled\.protocols|enabledProtocols|protocol)\s*[=:]\s*['"]?(?:[^\n]*?[,\s])?(?P<alg>TLSv1\.1|TLSv1|SSLv3)(?:[,\s'"]|$)'''
+languages = ["properties", "conf", "yaml"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Kafka / ZooKeeper / JVM services"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.elasticsearch.ssl-protocols"
+pattern = '''\b(?:xpack\.security\.(?:http|transport)\.ssl|xpack\.security\.authc\.realms\.[\w.-]+\.ssl|server\.ssl|elasticsearch\.ssl|ssl)\.supported_?[pP]rotocols\s*:\s*(?:[^\n]*?[,\s\["'])?(?P<alg>TLSv1\.1|TLSv1|SSLv3)(?:[,\s\]"']|$)'''
+languages = ["yaml"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Elasticsearch / Kibana / OpenSearch"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.dovecot.min-protocol"
+pattern = '''^\s*ssl_min_protocol\s*=\s*(?P<alg>SSLv3|TLSv1\.1|TLSv1)\s*$'''
+languages = ["conf"]
+algorithm = "{alg}"
+operation = "configuration"
+api = "Dovecot"
+case_sensitive = true
+confidence = "high"
+
+[[rule]]
+id = "conf.dovecot.curves"
+pattern = '''^\s*ssl_curve_list\s*=\s*(?P<list>[^\n]*\S)'''
+languages = ["conf"]
+algorithm = "ecdh"
+operation = "configuration"
+api = "Dovecot"
+absent = { group = "list", pattern = '''mlkem|kyber''' }
+status = "vulnerable"
+confidence = "medium"
+title.en = "Dovecot ssl_curve_list has no hybrid post-quantum group ({list})"
+title.tr = "Dovecot ssl_curve_list hibrit post-kuantum grup içermiyor ({list})"
+note.en = "The list is handed to OpenSSL. With OpenSSL 3.5 or later, put X25519MLKEM768 first and confirm with: openssl s_client -groups X25519MLKEM768 -connect host:993"
+note.tr = "Liste OpenSSL'e iletilir. OpenSSL 3.5 veya üstüyle X25519MLKEM768'i başa koyun ve şununla doğrulayın: openssl s_client -groups X25519MLKEM768 -connect host:993"

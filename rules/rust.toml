@@ -129,3 +129,41 @@ algorithm = "{alg}"
 operation = "usage"
 api = "RustCrypto / pqcrypto / oqs"
 confidence = "high"
+
+[[rule]]
+id = "rs.jsonwebtoken"
+pattern = '''\bAlgorithm::(?P<alg>RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|EdDSA)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "jsonwebtoken"
+requires = '''\bjsonwebtoken\b'''
+case_sensitive = true
+confidence = "high"
+title.en = "JWT signed with {alg} (jsonwebtoken)"
+title.tr = "{alg} ile imzalanan JWT (jsonwebtoken)"
+
+[[rule]]
+id = "rs.rcgen"
+# Referenced as &PKCS_… (or &rcgen::PKCS_…): import lines are not usages.
+pattern = '''&\s*(?:rcgen::)?PKCS_(?P<alg>RSA_SHA256|RSA_SHA384|RSA_SHA512|RSA_PSS_SHA256|ECDSA_P256_SHA256|ECDSA_P384_SHA384|ECDSA_P521_SHA512|ED25519)\b'''
+algorithm = "{alg}"
+operation = "sign"
+api = "rcgen"
+requires = '''\brcgen\b'''
+case_sensitive = true
+confidence = "high"
+title.en = "Certificate signed with {alg} (rcgen)"
+title.tr = "{alg} ile imzalanan sertifika (rcgen)"
+
+[[rule]]
+id = "rs.rcgen.default"
+pattern = '''\bgenerate_simple_self_signed\s*\(|\bKeyPair::generate\s*\(\s*\)'''
+algorithm = "ecdsa"
+param = "P-256"
+operation = "keygen"
+api = "rcgen"
+requires = '''\brcgen\b'''
+case_sensitive = true
+confidence = "medium"
+title.en = "rcgen default key: ECDSA P-256"
+title.tr = "rcgen varsayılan anahtarı: ECDSA P-256"

@@ -1,10 +1,13 @@
 //! Offline test servers on localhost: a scriptable TLS server (HelloRetryRequest,
-//! a real TLS 1.3 X25519 handshake up to Finished, TLS 1.2/1.1/1.0 hellos, static
+//! a real TLS 1.3 handshake up to Finished with X25519, P-256, P-384 or an
+//! RFC 10024 hybrid share (real ML-KEM encapsulation), TLS 1.2/1.1/1.0 hellos, static
 //! RSA, SMTP STARTTLS) and an SSH server that sends a banner, optional
 //! IGNORE/DEBUG packets, its KEXINIT and an ECDH reply with a host key.
 
-use super::tls::HRR_RANDOM;
-use super::tls13::{KeyShare, handshake_keys};
+use super::tls::{HRR_RANDOM, random_bytes};
+use super::tls13::{
+    KeyShare, finished_mac, handshake_keys, handshake_secrets, hybrid_server_share,
+};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -28,6 +31,14 @@ pub struct TlsPersona {
     pub alpn: Option<&'static str>,
     /// Speak SMTP and wait for STARTTLS first.
     pub smtp_starttls: bool,
+    /// Behave like a broken middlebox: drop the connection when a ClientHello
+    /// is larger than this many bytes (large post-quantum key shares).
+    pub max_hello: Option<usize>,
+    /// Answer hybrid key shares with a right-size share but a secret the
+    /// client cannot derive (a broken ML-KEM implementation).
+    pub broken_hybrid: bool,
+    /// Send a wrong Finished MAC.
+    pub bad_finished: bool,
 }
 
 /// Starts a server on 127.0.0.1; each connection is handled on its own thread.
@@ -208,6 +219,16 @@ fn smtp_preamble(s: &mut TcpStream) -> std::io::Result<()> {
     s.write_all(b"220 ready\r\n")
 }
 
+/// (client, server) key share sizes of the standard hybrid groups.
+fn hybrid_share_sizes(group: u16) -> Option<(usize, usize)> {
+    match group {
+        0x11ec => Some((1184 + 32, 1088 + 32)),
+        0x11eb => Some((65 + 1184, 65 + 1088)),
+        0x11ed => Some((97 + 1568, 97 + 1568)),
+        _ => None,
+    }
+}
+
 fn tls_session(p: &TlsPersona, mut s: TcpStream) -> std::io::Result<()> {
     if p.smtp_starttls {
         smtp_preamble(&mut s)?;
@@ -215,6 +236,9 @@ fn tls_session(p: &TlsPersona, mut s: TcpStream) -> std::io::Result<()> {
     let mut transcript: Vec<u8> = Vec::new();
     loop {
         let msg = read_handshake_message(&mut s)?;
+        if p.max_hello.is_some_and(|max| msg.len() > max) {
+            return Ok(());
+        }
         let ch = parse_client_hello(&msg).ok_or_else(|| std::io::Error::other("bad hello"))?;
         if p.tls13 && ch.versions.contains(&0x0304) {
             let Some(&suite) = p.suites13.iter().find(|x| ch.suites.contains(x)) else {
@@ -243,18 +267,34 @@ fn tls_session(p: &TlsPersona, mut s: TcpStream) -> std::io::Result<()> {
                 continue;
             };
             transcript.extend(&msg);
-            let ks = KeyShare::new(group).ok_or_else(|| std::io::Error::other("group"))?;
-            let shared = ks
-                .shared(client_pub)
-                .ok_or_else(|| std::io::Error::other("share"))?;
+            let (public, shared) = if hybrid_share_sizes(group).is_some() {
+                // Hybrid groups: encapsulate to the client's ML-KEM key.
+                let Some((public, shared)) = hybrid_server_share(group, client_pub) else {
+                    alert(&mut s, 47);
+                    return Ok(());
+                };
+                if p.broken_hybrid {
+                    // A buggy implementation: right-size share, wrong secret.
+                    (vec![0x5a; public.len()], random_bytes(shared.len()))
+                } else {
+                    (public, shared)
+                }
+            } else {
+                let ks = KeyShare::new(group).ok_or_else(|| std::io::Error::other("group"))?;
+                let shared = ks
+                    .shared(client_pub)
+                    .ok_or_else(|| std::io::Error::other("share"))?;
+                (ks.public(), shared)
+            };
             let mut ks_ext = group.to_be_bytes().to_vec();
-            let public = ks.public();
             ks_ext.extend((public.len() as u16).to_be_bytes());
             ks_ext.extend(public);
             let exts = [ext(0x002b, &[0x03, 0x04]), ext(0x0033, &ks_ext)].concat();
             let sh = server_hello(0x0303, &[0x42; 32], &ch.session_id, suite, &exts);
             transcript.extend(&sh);
             let (_, mut keys) = handshake_keys(suite, &shared, &transcript).expect("TLS 1.3 suite");
+            let (hash, _, secret) =
+                handshake_secrets(suite, &shared, &transcript).expect("TLS 1.3 suite");
             s.write_all(&record(0x16, &sh))?;
             s.write_all(&record(0x14, &[1]))?;
             let ee = alpn_ext(p, &ch);
@@ -268,11 +308,22 @@ fn tls_session(p: &TlsPersona, mut s: TcpStream) -> std::io::Result<()> {
             cert_body.extend(entry);
             let mut cv = vec![0x04, 0x03, 0x00, 0x04];
             cv.extend([0xaa; 4]);
+            let (ee_msg, cert_msg, cv_msg) = (
+                handshake_msg(8, &ee_body),
+                handshake_msg(11, &cert_body),
+                handshake_msg(15, &cv),
+            );
+            for m in [&ee_msg, &cert_msg, &cv_msg] {
+                transcript.extend(m);
+            }
+            let mut fin = finished_mac(hash, &secret, &transcript);
+            if p.bad_finished {
+                fin[0] ^= 1;
+            }
             // EncryptedExtensions and Certificate in one record, the rest separately.
-            let first = [handshake_msg(8, &ee_body), handshake_msg(11, &cert_body)].concat();
-            s.write_all(&keys.seal(0x16, &first))?;
-            s.write_all(&keys.seal(0x16, &handshake_msg(15, &cv)))?;
-            s.write_all(&keys.seal(0x16, &handshake_msg(20, &[0x55; 32])))?;
+            s.write_all(&keys.seal(0x16, &[ee_msg, cert_msg].concat()))?;
+            s.write_all(&keys.seal(0x16, &cv_msg))?;
+            s.write_all(&keys.seal(0x16, &handshake_msg(20, &fin)))?;
             // Hold the connection until the client goes away.
             let mut sink = [0u8; 64];
             while s.read(&mut sink).is_ok_and(|n| n > 0) {}

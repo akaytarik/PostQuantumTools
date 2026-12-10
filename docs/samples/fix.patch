@@ -1,0 +1,39 @@
+--- a/examples/vulnerable-app/deploy/nginx/site.conf
++++ b/examples/vulnerable-app/deploy/nginx/site.conf
+@@ -3,7 +3,7 @@
+     server_name shop.example.com;
+     ssl_certificate     /etc/nginx/certs/shop.crt;
+     ssl_certificate_key /etc/nginx/certs/shop.key;
+-    ssl_protocols TLSv1.1 TLSv1.2;
+-    ssl_ecdh_curve prime256v1:secp384r1;
+-    ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:AES256-SHA;
++    ssl_protocols TLSv1.2 TLSv1.3;
++    ssl_ecdh_curve X25519MLKEM768:prime256v1:secp384r1;
++    ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256;
+ }
+--- a/examples/vulnerable-app/deploy/terraform/main.tf
++++ b/examples/vulnerable-app/deploy/terraform/main.tf
+@@ -7,7 +7,7 @@
+   load_balancer_arn = aws_lb.api.arn
+   port              = 443
+   protocol          = "HTTPS"
+-  ssl_policy        = "ELBSecurityPolicy-2016-08"
++  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
+   certificate_arn   = aws_acm_certificate.api.arn
+ }
+ 
+@@ -15,5 +15,6 @@
+   load_balancer_arn = aws_lb.grpc.arn
+   port              = 8443
+   protocol          = "TLS"
++  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"
+   certificate_arn   = aws_acm_certificate.api.arn
+ }
+--- a/examples/vulnerable-app/services/web/src/session.ts
++++ b/examples/vulnerable-app/services/web/src/session.ts
+@@ -16,4 +16,4 @@
+   return crypto.createHash("md5").update(body).digest("hex");
+ }
+ 
+-export const tlsOptions = { minVersion: "TLSv1" as const };
++export const tlsOptions = { minVersion: "TLSv1.2" as const };

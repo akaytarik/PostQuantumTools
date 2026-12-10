@@ -152,7 +152,7 @@ pub fn packet(payload: &[u8]) -> Vec<u8> {
     let mut p = ((payload.len() + pad + 1) as u32).to_be_bytes().to_vec();
     p.push(pad as u8);
     p.extend_from_slice(payload);
-    p.extend(super::tls::pseudo_random(pad));
+    p.extend(super::tls::random_bytes(pad));
     p
 }
 
@@ -192,7 +192,7 @@ fn read_host_key<S: Read + Write>(
     };
     let share = KeyShare::new(group).ok_or_else(|| invalid("unsupported curve"))?;
     let mut ki = vec![MSG_KEXINIT];
-    ki.extend(super::tls::pseudo_random(16));
+    ki.extend(super::tls::random_bytes(16));
     put_string(&mut ki, kex.as_bytes());
     put_string(
         &mut ki,

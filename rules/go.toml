@@ -100,7 +100,8 @@ confidence = "high"
 
 [[rule]]
 id = "go.tls.curvepreferences"
-pattern = '''CurvePreferences\s*:\s*\[\]tls\.CurveID\s*\{(?P<list>[^}]*)\}'''
+# An empty list means Go's defaults (which include X25519MLKEM768): not matched.
+pattern = '''CurvePreferences\s*:\s*\[\]tls\.CurveID\s*\{(?P<list>[^}]*\w[^}]*)\}'''
 algorithm = "ecdh"
 operation = "configuration"
 api = "crypto/tls"

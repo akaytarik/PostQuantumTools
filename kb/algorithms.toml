@@ -776,12 +776,25 @@ name = "MD4"
 family = "MD"
 primitives = ["hash"]
 status = "broken"
-aliases = ["md4", "md2"]
+aliases = ["md4"]
 replacement = "SHA-256"
-summary.en = "MD4/MD2 are completely broken."
-summary.tr = "MD4/MD2 tamamen kırılmıştır."
+summary.en = "MD4 is completely broken: collisions take seconds."
+summary.tr = "MD4 tamamen kırılmıştır: çakışmalar saniyeler içinde bulunur."
 remediation.en = "Replace with SHA-256 or stronger."
 remediation.tr = "SHA-256 veya daha güçlüsüyle değiştirin."
+
+[[algorithm]]
+id = "md2"
+name = "MD2"
+family = "MD"
+primitives = ["hash"]
+status = "broken"
+aliases = ["md2"]
+replacement = "SHA-256"
+summary.en = "MD2 is broken (preimage and collision attacks) and was withdrawn decades ago; it still appears in old certificates and HSM code."
+summary.tr = "MD2 kırılmıştır (ön görüntü ve çakışma saldırıları) ve onlarca yıl önce kullanımdan kalkmıştır; eski sertifikalarda ve HSM kodunda hâlâ görülür."
+remediation.en = "Replace with SHA-256 or stronger; re-issue any certificate signed with md2WithRSAEncryption."
+remediation.tr = "SHA-256 veya daha güçlüsüyle değiştirin; md2WithRSAEncryption ile imzalanmış sertifikaları yeniden düzenleyin."
 
 [[algorithm]]
 id = "sha1"
