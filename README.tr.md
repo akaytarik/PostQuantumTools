@@ -130,8 +130,8 @@ güncellenmesi gerekir. Ağa hiçbir şey gönderilmez.
 $ pqtools --lang tr sniff kayit.pcapng -o trafik.html
 Yakalanan trafik  1 kaynak · 378 paket · 2026-12-09 10:47 UTC
   Oturumlar  ██████████░░░░░░░░░░  21 · %48 post-kuantum
-  Bayt       ████████████░░░░░░░░  111.6 KB · %57 post-kuantum
-  Bugün kaydedilip ileride çözülebilir: 11 klasik oturumda 48.2 KB
+  Bayt       ████████████░░░░░░░░  111,6 KB · %57 post-kuantum
+  Bugün kaydedilip ileride çözülebilir: 11 klasik oturumda 48,2 KB
     Sunucu istemcinin post-kuantum önerisini reddetti          6
     İstemci post-kuantum anahtar değişimi önermedi             5
     TLS 1.3 altı: 2 · RSA anahtar taşıma: 1
@@ -342,6 +342,12 @@ yapılandırma dosyası olmadan aynı değerlendirmeyi üretir.
 - **5 Aralık 2026:** OpenAI ve Anthropic, kullanımdaki bazı kriptografinin
   matematiğinde zayıflıklar bildirdi. NIST PQC standartları etkilenmiyor. İki
   şirket de kendi geçişini 2027'nin ilk yarısına çekti.
+- **4 Aralık 2026:** Hollanda NCSC ve QvC-NL, kurumlardan post-kuantum
+  geçişine hemen başlamalarını istedi; AB yol haritasını destekliyorlar (önce
+  yüksek riskli sistemler, merkezi yönetim için 2030).
+- **3 Aralık 2026:** Cloudflare tamamen post-kuantum olma hedefini 2029'dan
+  2027'ye çekti: post-kuantum sertifikalar, JWT'ler, TLS ve SSH dahil; kritik
+  tedarikçilerinden de post-kuantum kriptografi isteyecek.
 - **3 Aralık 2026:** NIST, araştırmayı inceledikten sonra ML-KEM ve ML-DSA'ya
   güvenmeye devam ettiğini söyledi. Kurumlardan geçişi "agresif biçimde
   hızlandırmalarını" istedi ve daha agresif yeni bir kullanımdan kaldırma

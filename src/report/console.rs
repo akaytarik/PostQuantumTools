@@ -434,7 +434,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
             "  {:<10} {}  {} · {} {pq}",
             t(lang, "report.traffic_bytes"),
             bar(v.pq_bytes_pct as u8, 20),
-            human_bytes(tr.bytes),
+            human_bytes(tr.bytes, lang),
             pct(v.pq_bytes_pct)
         );
     }
@@ -443,7 +443,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
             lang,
             "report.traffic_harvest_value",
             &[
-                ("bytes", &human_bytes(tr.harvestable_bytes)),
+                ("bytes", &human_bytes(tr.harvestable_bytes, lang)),
                 ("sessions", &tr.classical_sessions.to_string()),
             ],
         )
@@ -540,7 +540,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
                 None => e.endpoint.clone(),
             };
             let bytes = if v.has_bytes {
-                human_bytes(e.harvestable_bytes)
+                human_bytes(e.harvestable_bytes, lang)
             } else {
                 "—".into()
             };
@@ -565,7 +565,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
             st.dim(&format!(
                 "{}: {}",
                 t(lang, "report.traffic_other"),
-                human_bytes(tr.other_bytes)
+                human_bytes(tr.other_bytes, lang)
             ))
         );
     }

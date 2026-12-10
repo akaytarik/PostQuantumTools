@@ -124,8 +124,18 @@ fn is_protocol_kex(f: &Finding) -> bool {
     )
 }
 
-fn kb1(bytes: u32) -> String {
-    format!("{:.1}", f64::from(bytes) / 1024.0)
+fn kb1(bytes: u32, lang: Lang) -> String {
+    decimal1(f64::from(bytes) / 1024.0, lang)
+}
+
+/// One decimal place, with the decimal separator of `lang`.
+fn decimal1(x: f64, lang: Lang) -> String {
+    let s = format!("{x:.1}");
+    if lang == Lang::Tr {
+        s.replace('.', ",")
+    } else {
+        s
+    }
 }
 
 /// What the migration of this group of findings does to object sizes.
@@ -193,7 +203,7 @@ pub fn impact(lead: &Finding, group: &[&Finding], p: &Profile, lang: Lang) -> Op
             warnings.push(tf(
                 lang,
                 "plan.size.jwt",
-                &[("alg", &to), ("kb", &kb1(token))],
+                &[("alg", &to), ("kb", &kb1(token, lang))],
             ));
         }
         if group.iter().any(|f| mentions_cookie(f)) {
@@ -204,7 +214,11 @@ pub fn impact(lead: &Finding, group: &[&Finding], p: &Profile, lang: Lang) -> Op
             warnings.push(tf(
                 lang,
                 "plan.size.chain",
-                &[("alg", &to), ("kb", &kb1(per)), ("chain", &kb1(per * 3))],
+                &[
+                    ("alg", &to),
+                    ("kb", &kb1(per, lang)),
+                    ("chain", &kb1(per * 3, lang)),
+                ],
             ));
         } else {
             warnings.push(tf(
@@ -286,7 +300,7 @@ pub fn render(s: &SizeImpact, lang: Lang) -> String {
                 if factor >= 10.0 {
                     format!("{factor:.0}")
                 } else {
-                    format!("{factor:.1}")
+                    decimal1(factor, lang)
                 }
             )
         })
@@ -400,6 +414,20 @@ mod tests {
         assert_eq!(s.to, "SecP384r1MLKEM1024");
         assert_eq!(s.deltas[0].to, 1665);
         assert!(render(&s, Lang::Tr).contains("1.665"));
+        let tr = render(
+            &SizeImpact {
+                from: "RSA".into(),
+                to: "ML-KEM-768".into(),
+                deltas: vec![SizeDelta {
+                    what: "ciphertext",
+                    from: 256,
+                    to: 1088,
+                }],
+                warnings: Vec::new(),
+            },
+            Lang::Tr,
+        );
+        assert!(tr.contains("256 B → 1.088 B (×4,2)"), "{tr}");
 
         let h = finding(
             "py.hashlib.weak",

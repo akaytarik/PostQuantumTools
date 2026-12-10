@@ -462,8 +462,9 @@ fn top<K: Clone + Ord>(m: &BTreeMap<K, u64>) -> Option<K> {
     m.iter().max_by_key(|(_, v)| **v).map(|(k, _)| k.clone())
 }
 
-/// Human-readable byte count (B, KB, MB, GB, TB; powers of 1000).
-pub fn human_bytes(n: u64) -> String {
+/// Human-readable byte count (B, KB, MB, GB, TB; powers of 1000), with the
+/// decimal separator of `lang`.
+pub fn human_bytes(n: u64, lang: Lang) -> String {
     let units = ["B", "KB", "MB", "GB", "TB", "PB"];
     let mut v = n as f64;
     let mut u = 0;
@@ -474,7 +475,13 @@ pub fn human_bytes(n: u64) -> String {
     if u == 0 {
         format!("{n} B")
     } else {
-        format!("{v:.1} {}", units[u])
+        let v = format!("{v:.1}");
+        let v = if lang == Lang::Tr {
+            v.replace('.', ",")
+        } else {
+            v
+        };
+        format!("{v} {}", units[u])
     }
 }
 
@@ -751,11 +758,11 @@ fn finding(
 }
 
 /// Byte count for a finding title; empty when the input had none.
-fn bytes_ctx(n: u64) -> String {
+fn bytes_ctx(n: u64, lang: Lang) -> String {
     if n == 0 {
         String::new()
     } else {
-        human_bytes(n)
+        human_bytes(n, lang)
     }
 }
 
@@ -811,7 +818,7 @@ fn findings_for(out: &mut Vec<Finding>, proto: Proto, ep: &str, a: &Agg, lang: L
                 &base(&[
                     ("kex", k.unwrap_or_default()),
                     ("sessions", a.declined.to_string()),
-                    ("bytes", bytes_ctx(a.declined_bytes)),
+                    ("bytes", bytes_ctx(a.declined_bytes, lang)),
                     (
                         "software",
                         a.software.iter().next().cloned().unwrap_or_default(),
@@ -831,7 +838,7 @@ fn findings_for(out: &mut Vec<Finding>, proto: Proto, ep: &str, a: &Agg, lang: L
                 &base(&[
                     ("kex", k.unwrap_or_default()),
                     ("sessions", a.rest.to_string()),
-                    ("bytes", bytes_ctx(a.rest_bytes)),
+                    ("bytes", bytes_ctx(a.rest_bytes, lang)),
                     ("clients", clients(&a.classical_clients)),
                 ]),
                 lang,
@@ -923,7 +930,7 @@ fn findings_for(out: &mut Vec<Finding>, proto: Proto, ep: &str, a: &Agg, lang: L
             &base(&[
                 ("group", g.unwrap_or_default()),
                 ("sessions", a.declined.to_string()),
-                ("bytes", bytes_ctx(a.declined_bytes)),
+                ("bytes", bytes_ctx(a.declined_bytes, lang)),
             ]),
             lang,
         ));
@@ -939,7 +946,7 @@ fn findings_for(out: &mut Vec<Finding>, proto: Proto, ep: &str, a: &Agg, lang: L
             &base(&[
                 ("group", g.unwrap_or_default()),
                 ("sessions", a.rest.to_string()),
-                ("bytes", bytes_ctx(a.rest_bytes)),
+                ("bytes", bytes_ctx(a.rest_bytes, lang)),
                 ("clients", clients(&a.classical_clients)),
             ]),
             lang,
@@ -992,6 +999,14 @@ pub fn percent(part: u64, whole: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byte_counts_use_the_decimal_separator_of_the_language() {
+        assert_eq!(human_bytes(999, Lang::En), "999 B");
+        assert_eq!(human_bytes(57_160_000, Lang::En), "57.2 MB");
+        assert_eq!(human_bytes(57_160_000, Lang::Tr), "57,2 MB");
+        assert_eq!(human_bytes(111_600, Lang::Tr), "111,6 KB");
+    }
 
     fn tls(version: u16, group: Option<u16>, offered: Option<Vec<u16>>) -> Session {
         let ip: IpAddr = "10.0.0.1".parse().unwrap();

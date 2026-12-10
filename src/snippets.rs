@@ -169,7 +169,7 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
             }
         }
         (JavaScript | TypeScript, Tls) => {
-            "// Node.js built with OpenSSL 3.5+\nconst server = tls.createServer({ ...options, minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768:X25519' });"
+            "// Node.js + OpenSSL 3.5+\nconst server = tls.createServer({ ...options, minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768:X25519' });"
         }
         (JavaScript | TypeScript, Hash) => {
             "const digest = crypto.createHash('sha256').update(data).digest('hex');"

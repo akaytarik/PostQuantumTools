@@ -15,6 +15,28 @@ impact.tr = "Klasik açık anahtar kriptografisini NIST PQC'ye (ML-KEM/ML-DSA/SL
 source = "https://openai.com/index/joint-statement-recent-advances-cryptography/"
 
 [[event]]
+date = "2026-12-04"
+kind = "guidance"
+title.en = "Netherlands: NCSC and the Quantum-safe Cryptography Network call for faster PQC migration"
+title.tr = "Hollanda: NCSC ve Kuantum-Güvenli Kriptografi Ağı (QvC-NL) PQC geçişinin hızlanması çağrısında bulundu"
+body.en = "Half a day after the NSA advisory, the Dutch NCSC and QvC-NL asked organisations to start their post-quantum migration now: migration takes years and harvest-now-decrypt-later attacks are already possible. They back the European Commission's roadmap (high-risk systems first); for central government the cabinet's quantum strategy targets the migration of high-risk use cases by the end of 2030, recalibrated every year."
+body.tr = "NSA tavsiyesinden yarım gün sonra Hollanda NCSC ve QvC-NL, kurumlardan post-kuantum geçişine hemen başlamalarını istedi: geçiş yıllar sürüyor ve şimdi topla-sonra çöz saldırıları bugünden mümkün. Avrupa Komisyonu yol haritasını (önce yüksek riskli sistemler) destekliyorlar; merkezi yönetim için kabinenin kuantum stratejisi yüksek riskli kullanım alanlarının 2030 sonuna kadar taşınmasını hedefliyor ve takvim her yıl yeniden ayarlanıyor."
+impact.en = "European organisations: plan high-risk systems against 2030 (--profile eu) and start with an inventory and a hybrid TLS roll-out."
+impact.tr = "Avrupa'daki kurumlar: yüksek riskli sistemleri 2030'a göre planlayın (--profile eu); envanter ve hibrit TLS yaygınlaştırmasıyla başlayın."
+source = "https://www.dutchitchannel.nl/news/766654/ncsc-pleit-voor-snelle-pqc-migratie"
+
+[[event]]
+date = "2026-12-03"
+kind = "industry"
+title.en = "Cloudflare brings its fully post-quantum target forward from 2029 to 2027"
+title.tr = "Cloudflare tamamen post-kuantum olma hedefini 2029'dan 2027'ye çekti"
+body.en = "'Project Quantum Leap', a day after the joint NSA/CISA/ONCD statement: post-quantum Merkle Tree Certificates ready to issue in Q1 2027, post-quantum JWTs, TLS and SSH in Q2 2027, all products and internal infrastructure post-quantum by the end of 2027, and critical vendors required to protect Cloudflare data with post-quantum cryptography."
+body.tr = "NSA/CISA/ONCD ortak açıklamasından bir gün sonra duyurulan 'Project Quantum Leap': post-kuantum Merkle Tree sertifikaları 2027'nin ilk çeyreğinde, post-kuantum JWT, TLS ve SSH ikinci çeyrekte, tüm ürünler ve iç altyapı 2027 sonunda post-kuantum; kritik tedarikçilerin de Cloudflare verisini post-kuantum kriptografiyle koruması zorunlu olacak."
+impact.en = "Post-quantum authentication (signatures, JWTs, certificates) is now on large providers' 2027 roadmaps, not only key exchange: check JWT and certificate sizes with pqtools plan, and ask your vendors for their dates."
+impact.tr = "Artık yalnızca anahtar değişimi değil, post-kuantum kimlik doğrulama da (imzalar, JWT'ler, sertifikalar) büyük sağlayıcıların 2027 yol haritasında: JWT ve sertifika boyutlarını pqtools plan ile kontrol edin, tedarikçilerinizden tarihlerini isteyin."
+source = "https://blog.cloudflare.com/project-quantum-leap/"
+
+[[event]]
 date = "2026-12-03"
 kind = "standard"
 title.en = "NIST: confident in its PQC standards, a more aggressive deprecation timeline is coming"

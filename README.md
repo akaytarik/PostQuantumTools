@@ -18,8 +18,8 @@ $ pqtools scan examples/vulnerable-app
   PQC readiness ████░░░░░░░░░░░░░░░░  16/100  Grade F
     Key exchange           ░░░░░░░░░░░░   0  (0/12)
     Signatures             ░░░░░░░░░░░░   0  (0/9)
-    Crypto hygiene         ████████░░░░  66  (23/35)
-  Findings: 29 active (+1 suppressed)  2 critical · 11 high · 11 medium · 5 low
+    Crypto hygiene         █████████░░░  67  (24/36)
+  Findings: 30 active (+1 suppressed)  2 critical · 11 high · 12 medium · 5 low
   Harvest-now-decrypt-later exposed: 8
 
   CRITICAL  90  ECDH key agreement (pyca/cryptography)
@@ -455,6 +455,12 @@ The last weeks changed the urgency:
 - **5 Dec 2026:** OpenAI and Anthropic reported weaknesses in the mathematics
   behind some deployed cryptography. NIST's PQC standards are not affected, and
   both companies moved their own migration to the first half of 2027.
+- **4 Dec 2026:** the Dutch NCSC and QvC-NL asked organisations to start their
+  post-quantum migration now, backing the EU roadmap (high-risk systems first,
+  2030 for central government).
+- **3 Dec 2026:** Cloudflare brought its fully post-quantum target forward from
+  2029 to 2027, including post-quantum certificates, JWTs, TLS and SSH, and
+  will require post-quantum cryptography from its critical vendors.
 - **3 Dec 2026:** NIST said it remains confident in ML-KEM and ML-DSA after
   reviewing the research, asked organisations to "aggressively accelerate"
   their transition and announced a revised, more aggressive deprecation

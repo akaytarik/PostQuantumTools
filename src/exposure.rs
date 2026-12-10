@@ -627,12 +627,15 @@ fn expectations(e: &Exposure, lang: Lang) -> Vec<String> {
             lang,
             "exposure.traffic",
             &[
-                ("bytes", &crate::sniff::human_bytes(tr.harvestable_bytes)),
+                (
+                    "bytes",
+                    &crate::sniff::human_bytes(tr.harvestable_bytes, lang),
+                ),
                 ("years", &tr.shelf_life.to_string()),
                 ("pct", &band(lang, tr.probability)),
                 (
                     "expected",
-                    &crate::sniff::human_bytes(tr.expected_bytes.round() as u64),
+                    &crate::sniff::human_bytes(tr.expected_bytes.round() as u64, lang),
                 ),
             ],
         ));

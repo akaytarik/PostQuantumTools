@@ -1,6 +1,6 @@
 # Post-Quantum Readiness Report
 
-**PQC readiness: 16/100 — Grade F** · Compliance profile: NIST IR 8547 (final) · Generated: 2026-12-10 09:41 UTC
+**PQC readiness: 16/100 — Grade F** · Compliance profile: NIST IR 8547 (final) · Generated: 2026-12-10 11:14 UTC
 
 | Summary | |
 |---|---|
@@ -78,9 +78,9 @@
 ## Latest PQC developments
 
 - **2026-12-05** — [OpenAI and Anthropic report weaknesses in some currently deployed cryptography](https://openai.com/index/joint-statement-recent-advances-cryptography/): Prioritise moving classical public-key cryptography to NIST PQC (ML-KEM/ML-DSA/SLH-DSA); do not wait for a quantum computer.
+- **2026-12-04** — [Netherlands: NCSC and the Quantum-safe Cryptography Network call for faster PQC migration](https://www.dutchitchannel.nl/news/766654/ncsc-pleit-voor-snelle-pqc-migratie): European organisations: plan high-risk systems against 2030 (--profile eu) and start with an inventory and a hybrid TLS roll-out.
+- **2026-12-03** — [Cloudflare brings its fully post-quantum target forward from 2029 to 2027](https://blog.cloudflare.com/project-quantum-leap/): Post-quantum authentication (signatures, JWTs, certificates) is now on large providers' 2027 roadmaps, not only key exchange: check JWT and certificate sizes with pqtools plan, and ask your vendors for their dates.
 - **2026-12-03** — [NIST: confident in its PQC standards, a more aggressive deprecation timeline is coming](https://www.nist.gov/node/1924576): The 2030/2035 dates in the nist profile are a ceiling, not a target. Until the new timeline is out, plan against an earlier date: use --profile cnsa2 (2033) or lower crqc_year.
 - **2026-12-02** — [NSA urges National Security Systems to accelerate PQC migration 'immediately'](https://thehackernews.com/2026/12/nsa-urges-immediate-post-quantum.html): Exactly the pqtools workflow: inventory (scan), TLS 1.3 + hybrid groups (probe), certificate reissue plan (plan).
-- **2026-12-02** — [Major technology companies back the US call to accelerate PQC adoption](https://openai.com/index/joint-statement-post-quantum-cryptography/): Clients (browsers, OS, cloud SDKs) already speak X25519MLKEM768 — servers that do not are now the bottleneck.
-- **2026-11-30** — [New quantum algorithm for certain module-lattice problems published](https://thehackernews.com/2026/12/nsa-urges-immediate-post-quantum.html): Keep migrating — but deploy hybrids (X25519MLKEM768, composite signatures), keep hash-based SLH-DSA/LMS as a non-lattice hedge for long-lived roots, and make algorithms swappable (crypto-agility).
 
 <sub>pqtools 0.1.0 · Static analysis can miss cryptography that is configured at runtime or compiled into programs without a recognisable library version; treat this report as an inventory starting point, not a certification.</sub>

@@ -75,7 +75,7 @@ fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
         ),
     ];
     if v.has_bytes {
-        rows.push((t(lang, "report.traffic_bytes"), human_bytes(ts.bytes)));
+        rows.push((t(lang, "report.traffic_bytes"), human_bytes(ts.bytes, lang)));
         rows.push((t(lang, "report.traffic_pq_bytes"), pct(v.pq_bytes_pct)));
         rows.push((
             t(lang, "report.traffic_harvest"),
@@ -83,7 +83,7 @@ fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
                 lang,
                 "report.traffic_harvest_value",
                 &[
-                    ("bytes", &human_bytes(ts.harvestable_bytes)),
+                    ("bytes", &human_bytes(ts.harvestable_bytes, lang)),
                     ("sessions", &ts.classical_sessions.to_string()),
                 ],
             ),
@@ -133,7 +133,10 @@ fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
         );
         for (p, c) in protocols {
             let (b, pb) = if v.has_bytes {
-                (human_bytes(c.bytes), pct(percent(c.pq_bytes, c.bytes)))
+                (
+                    human_bytes(c.bytes, lang),
+                    pct(percent(c.pq_bytes, c.bytes)),
+                )
             } else {
                 ("—".into(), "—".into())
             };
@@ -167,7 +170,7 @@ fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
                 super::protocol_label(&e.protocol),
                 e.sessions,
                 if v.has_bytes {
-                    human_bytes(e.harvestable_bytes)
+                    human_bytes(e.harvestable_bytes, lang)
                 } else {
                     "—".into()
                 }

@@ -432,7 +432,7 @@ fn traffic_card(o: &mut String, r: &ScanReport, lang: Lang) {
         tiles.push((t(lang, "report.traffic_pq_bytes"), pct(v.pq_bytes_pct)));
         tiles.push((
             t(lang, "report.traffic_harvest"),
-            human_bytes(ts.harvestable_bytes),
+            human_bytes(ts.harvestable_bytes, lang),
         ));
     }
     tiles.push((
@@ -574,7 +574,7 @@ fn traffic_card(o: &mut String, r: &ScanReport, lang: Lang) {
                 let _ = write!(
                     o,
                     "<td>{}</td><td>{}</td>",
-                    esc(&human_bytes(c.bytes)),
+                    esc(&human_bytes(c.bytes, lang)),
                     esc(&pct(percent(c.pq_bytes, c.bytes)))
                 );
             }
@@ -601,7 +601,7 @@ fn traffic_card(o: &mut String, r: &ScanReport, lang: Lang) {
                 esc(&super::protocol_label(&e.protocol)),
                 e.sessions,
                 if v.has_bytes {
-                    esc(&human_bytes(e.harvestable_bytes))
+                    esc(&human_bytes(e.harvestable_bytes, lang))
                 } else {
                     "—".into()
                 }
