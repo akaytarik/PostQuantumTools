@@ -1933,3 +1933,75 @@ fn validate_rules_runs_inline_samples_and_completions_generate() {
         Some(2)
     );
 }
+
+#[test]
+fn html_dashboard_separates_safe_signals_and_keeps_data_inert() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("site.conf"),
+        "server {\n  ssl_protocols TLSv1.3;\n  ssl_ecdh_curve X25519MLKEM768:X25519;\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("a<b>.py"),
+        "import hashlib\nh = hashlib.md5(b\"x\")  # pqtools:ignore\n\n\nk = hashlib.sha1(b\"y\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("kex.py"),
+        "from cryptography.hazmat.primitives.asymmetric import ec\nshared = private.exchange(ec.ECDH(), peer)\n",
+    )
+    .unwrap();
+    let html = root.join("r.html");
+    let st = bin()
+        .args(["--lang", "tr", "scan"])
+        .arg(root)
+        .args(["-q", "--fail-on", "never", "-o"])
+        .arg(&html)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let page = std::fs::read_to_string(&html).unwrap();
+    // Hero: what needs action is apart from what is already quantum-safe.
+    assert!(page.contains("Aksiyon gereken"));
+    let safe = &page[page.find("id=\"safe-signals\"").unwrap()..];
+    assert!(
+        safe[..400].contains("X25519MLKEM768 ×1"),
+        "{}",
+        &safe[..400]
+    );
+    // Tabs: the inline-suppressed finding is in the second tab, hidden at first.
+    assert!(page.contains("Aktif (3)"), "active tab");
+    assert!(page.contains("Bastırılan / temel çizgi (1)"));
+    assert!(page.contains("data-state=\"suppressed\""));
+    // Filters, what-if, downloads, theme toggle, expandable detail rows.
+    for id in [
+        "id=\"fstatus\"",
+        "id=\"fhndl\"",
+        "id=\"fmosca\"",
+        "id=\"crqc\"",
+        "id=\"dl-csv\"",
+        "id=\"dl-json\"",
+        "id=\"theme\"",
+        "class=\"exp\"",
+        "class=\"d\" id=\"d0\" hidden",
+    ] {
+        assert!(page.contains(id), "{id}");
+    }
+    assert!(page.contains("min=\"2028\" max=\"2040\""));
+    assert!(page.contains("Mosca marjı"));
+    // The embedded data cannot close its script element.
+    let start = page.find("id=\"pq-data\">").unwrap() + "id=\"pq-data\">".len();
+    let end = start + page[start..].find("</script>").unwrap();
+    let data: serde_json::Value = serde_json::from_str(&page[start..end]).unwrap();
+    assert!(!page[start..end].contains('<'));
+    assert_eq!(data.as_array().unwrap().len(), 4);
+    assert!(
+        data.as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["location"].as_str().unwrap().starts_with("a<b>.py"))
+    );
+    assert!(!page.contains("a<b>.py"));
+}

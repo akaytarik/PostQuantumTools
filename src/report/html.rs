@@ -78,8 +78,9 @@ h2{font-size:15px;margin:0 0 12px;font-weight:600}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0}
 .s-critical{background:var(--critical)}.s-high{background:var(--serious)}.s-medium{background:var(--warning)}.s-low{background:var(--neutral)}.s-info{background:var(--good)}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
-.filters input,.filters select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:5px 8px}
-.filters input{flex:1;min-width:200px}
+.filters input[type=search],.filters select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:5px 8px}
+.filters input[type=search]{flex:1;min-width:200px}
+.chk input{margin:0 4px 0 0;vertical-align:-2px}
 .tbl-wrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th{text-align:left;font-weight:600;color:var(--ink2);border-bottom:1px solid var(--axis);padding:6px 8px;white-space:nowrap;cursor:pointer;user-select:none}
@@ -100,14 +101,48 @@ a{color:var(--accent)}
 details summary{cursor:pointer;color:var(--ink2);font-size:12px;margin-top:8px}
 #tip{position:fixed;pointer-events:none;z-index:10;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.18);display:none;max-width:320px}
 footer{color:var(--ink2);font-size:12px;margin-top:8px}
+.btn{font:inherit;font-size:12px;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:4px 10px;cursor:pointer}
+.btn:hover{background:var(--wash)}
+.btn:focus-visible,.exp:focus-visible,.tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+header .btn{margin-left:8px}
+.pos{flex:1 1 220px;min-width:220px;border-left:3px solid var(--good);padding:2px 0 2px 14px}
+.pos .lbl{color:var(--good-ink);font-size:12px;font-weight:600}
+.pos .val{font-size:24px;font-weight:600;color:var(--good-ink)}
+.pos.none{border-left-color:var(--neutral)}.pos.none .lbl,.pos.none .val{color:var(--ink2)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--axis);margin-bottom:10px}
+.tab{font:inherit;font-size:13px;color:var(--ink2);background:none;border:0;border-bottom:2px solid transparent;padding:6px 12px;cursor:pointer;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+.tab:disabled{opacity:.45;cursor:default}
+.chk{font-size:13px;color:var(--ink2);white-space:nowrap}
+.dl{display:flex;gap:6px;margin-left:auto}
+.exp{font:inherit;background:none;border:1px solid var(--border);border-radius:4px;color:var(--ink2);width:22px;height:22px;line-height:18px;padding:0;cursor:pointer}
+.exp[aria-expanded=true]{transform:rotate(90deg)}
+tr.d td{background:var(--wash);border-bottom:1px solid var(--axis)}
+.detail .lbl{color:var(--ink2);font-size:12px;font-weight:600;margin:6px 0 4px}
+pre.snip{margin:0 0 6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:6px;overflow-x:auto;white-space:pre-wrap}
+dl.ctx{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;margin:0 0 6px;font-size:12px}
+dl.ctx dt{color:var(--ink2)}dl.ctx dd{margin:0;overflow-wrap:anywhere}
+.mtag{display:none;border-color:var(--critical);color:var(--critical)}
+tr.exposed .mtag{display:inline-block}
+.whatif{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:8px}
+.whatif input[type=range]{flex:1;min-width:200px;accent-color:var(--accent)}
+.whatif output{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;min-width:4ch}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (forced-colors:active){.bar,.seg,.meter>i{forced-color-adjust:none;border:1px solid CanvasText}}
-@media print{.filters,#tip{display:none}.viz-root{padding:0}}
+@media print{.filters,#tip,.btn,.tabs,.exp{display:none}.viz-root{padding:0}}
 "#;
 
 const SCRIPT: &str = r#"
 (function(){
+ var root=document.documentElement,KEY='pqtools-theme',tb=document.getElementById('theme');
+ function setTheme(m,save){if(m!=='light'&&m!=='dark')m='auto';
+  if(m==='auto')root.removeAttribute('data-theme');else root.setAttribute('data-theme',m);
+  if(tb){tb.textContent=tb.dataset[m];tb.dataset.mode=m;}
+  if(save){try{localStorage.setItem(KEY,m);}catch(e){return;}}}
+ if(tb){var m0='auto';try{m0=localStorage.getItem(KEY)||'auto';}catch(e){m0='auto';}setTheme(m0,false);
+  tb.addEventListener('click',function(){setTheme({auto:'light',light:'dark',dark:'auto'}[tb.dataset.mode]||'auto',true);});}
  var tip=document.getElementById('tip');
- function show(e){var el=e.target.closest('[data-tip]');if(!el){tip.style.display='none';return;}
+ function show(e){var el=e.target.closest&&e.target.closest('[data-tip]');if(!el){tip.style.display='none';return;}
   tip.textContent=el.getAttribute('data-tip');tip.style.display='block';
   var r=el.getBoundingClientRect(),x=(e.clientX||r.left+r.width/2)+12,y=(e.clientY||r.top)+12;
   var w=tip.offsetWidth,h=tip.offsetHeight;
@@ -116,26 +151,64 @@ const SCRIPT: &str = r#"
  document.addEventListener('mousemove',show);
  document.addEventListener('focusin',show);
  document.addEventListener('focusout',function(){tip.style.display='none';});
- document.querySelectorAll('table.sortable').forEach(function(tb){
-  tb.querySelectorAll('th').forEach(function(th,i){th.tabIndex=0;
-   function sort(){var body=tb.tBodies[0],rows=[].slice.call(body.rows);
+ function detail(r){return r.dataset.d?document.getElementById(r.dataset.d):null;}
+ document.querySelectorAll('table.sortable').forEach(function(tbl){
+  tbl.querySelectorAll('th').forEach(function(th,i){if(th.hasAttribute('data-nosort'))return;th.tabIndex=0;
+   function sort(){var body=tbl.tBodies[0],rows=[].slice.call(body.rows).filter(function(r){return !r.classList.contains('d');});
     var asc=th.getAttribute('aria-sort')!=='ascending';
-    tb.querySelectorAll('th').forEach(function(o){o.removeAttribute('aria-sort');});
+    tbl.querySelectorAll('th').forEach(function(o){o.removeAttribute('aria-sort');});
     th.setAttribute('aria-sort',asc?'ascending':'descending');
     rows.sort(function(a,b){var x=a.cells[i].getAttribute('data-v')||a.cells[i].textContent,
      y=b.cells[i].getAttribute('data-v')||b.cells[i].textContent,nx=parseFloat(x),ny=parseFloat(y);
      var c=(!isNaN(nx)&&!isNaN(ny))?nx-ny:x.localeCompare(y);return asc?c:-c;});
-    rows.forEach(function(r){body.appendChild(r);});}
+    rows.forEach(function(r){body.appendChild(r);var d=detail(r);if(d)body.appendChild(d);});}
    th.addEventListener('click',sort);
    th.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();sort();}});
   });
  });
- var q=document.getElementById('q'),fs=document.getElementById('fsev'),fc=document.getElementById('fcat'),cnt=document.getElementById('count');
- if(q){function apply(){var s=q.value.toLowerCase(),sv=fs.value,ct=fc.value,n=0,rows=document.querySelectorAll('#findings tbody tr');
-   rows.forEach(function(r){var ok=(!sv||r.dataset.sev===sv)&&(!ct||r.dataset.cat===ct)&&(!s||r.textContent.toLowerCase().indexOf(s)>=0);
-    r.style.display=ok?'':'none';if(ok)n++;});
-   cnt.textContent=cnt.dataset.tpl.replace('{shown}',n).replace('{total}',rows.length);}
-  q.addEventListener('input',apply);fs.addEventListener('change',apply);fc.addEventListener('change',apply);apply();}
+ var tbl=document.getElementById('findings');if(!tbl)return;
+ var rows=[].slice.call(tbl.querySelectorAll('tbody tr.f'));
+ var q=document.getElementById('q'),fs=document.getElementById('fsev'),fc=document.getElementById('fcat'),
+  fst=document.getElementById('fstatus'),fh=document.getElementById('fhndl'),fm=document.getElementById('fmosca'),
+  cnt=document.getElementById('count'),tab='active';
+ function open(r){var b=r.querySelector('.exp');return b&&b.getAttribute('aria-expanded')==='true';}
+ function apply(){var s=q.value.toLowerCase(),n=0,total=0;
+  rows.forEach(function(r){var d=detail(r),inTab=r.dataset.state===tab;if(inTab)total++;
+   var text=r.textContent+(d?' '+d.textContent:'');
+   var ok=inTab&&(!fs.value||r.dataset.sev===fs.value)&&(!fc.value||r.dataset.cat===fc.value)
+    &&(!fst.value||r.dataset.status===fst.value)&&(!fh.checked||r.dataset.hndl==='1')
+    &&(!fm.checked||r.classList.contains('exposed'))&&(!s||text.toLowerCase().indexOf(s)>=0);
+   r.hidden=!ok;if(d)d.hidden=!ok||!open(r);if(ok)n++;});
+  cnt.textContent=cnt.dataset.tpl.replace('{shown}',n).replace('{total}',total);}
+ [q,fs,fc,fst,fh,fm].forEach(function(el){el.addEventListener(el.tagName==='INPUT'&&el.type==='search'?'input':'change',apply);});
+ tbl.addEventListener('click',function(e){var b=e.target.closest('.exp');if(!b)return;
+  var r=b.closest('tr'),d=detail(r),x=b.getAttribute('aria-expanded')!=='true';
+  b.setAttribute('aria-expanded',x?'true':'false');if(d)d.hidden=!x;});
+ document.querySelectorAll('.tab').forEach(function(t){t.addEventListener('click',function(){if(t.disabled)return;
+  tab=t.dataset.tab;document.querySelectorAll('.tab').forEach(function(o){o.setAttribute('aria-selected',o===t?'true':'false');});apply();});});
+ var sl=document.getElementById('crqc');
+ if(sl){var base=+sl.dataset.base,out=document.getElementById('whatif-out'),yr=document.getElementById('crqc-year'),
+   be=document.getElementById('whatif-exp'),bo=document.getElementById('whatif-ok'),bar=document.getElementById('whatif-bar');
+  var mosca=function(){var y=+sl.value,dy=y-base,n=0,m=0;yr.textContent=y;
+   rows.forEach(function(r){if(r.dataset.margin===undefined)return;var mg=+r.dataset.margin-dy,e=mg>0;
+    if(r.dataset.state==='active'){m++;if(e)n++;}r.classList.toggle('exposed',e);
+    var d=detail(r),mm=d&&d.querySelector('.mm');if(mm)mm.textContent=mg;});
+   be.style.flex=n+' 1 0';bo.style.flex=(m-n)+' 1 0';be.style.display=n?'':'none';bo.style.display=m-n?'':'none';bar.setAttribute('aria-label',n+'/'+m);
+   out.textContent=out.dataset.tpl.replace('{n}',n).replace('{total}',m).replace('{year}',y);apply();};
+  sl.addEventListener('input',mosca);mosca();}
+ var data=JSON.parse(document.getElementById('pq-data').textContent);
+ function shown(){return rows.filter(function(r){return !r.hidden;}).map(function(r){return data[+r.dataset.i];});}
+ function save(name,type,text){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type}));
+  a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},0);}
+ function cell(v){v=v===null||v===undefined?'':String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;
+  return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
+ var cols=['severity','score','title','algorithm','status','category','location','hndl','deadline','replacement','rule_id','suppressed','id'];
+ document.getElementById('dl-csv').addEventListener('click',function(){
+  var lines=[cols.join(',')].concat(shown().map(function(f){return cols.map(function(c){return cell(f[c]);}).join(',');}));
+  save('pqtools-findings.csv','text/csv;charset=utf-8','﻿'+lines.join('\r\n')+'\r\n');});
+ document.getElementById('dl-json').addEventListener('click',function(){
+  save('pqtools-findings.json','application/json',JSON.stringify(shown(),null,2)+'\n');});
+ apply();
 })();
 "#;
 
@@ -553,39 +626,13 @@ fn traffic_card(o: &mut String, r: &ScanReport, lang: Lang) {
     o.push_str("</section>");
 }
 
-pub fn render(r: &ScanReport, lang: Lang) -> String {
+/// The readiness score, what needs action, and what is already quantum-safe.
+fn hero(o: &mut String, r: &ScanReport, active: &[&Finding], lang: Lang) {
     let s = &r.summary;
-    let profile = profiles::get(&r.scan.profile);
-    let active: Vec<&Finding> = r.active_findings().collect();
     let tr = |k: &str| esc(&t(lang, k));
-    let mut o = String::with_capacity(64 * 1024);
-
-    let _ = write!(
-        o,
-        "<!DOCTYPE html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"generator\" content=\"pqtools {}\"><title>{} — pqtools</title><style>{}</style></head><body><div class=\"viz-root\"><div class=\"wrap\">",
-        lang.code(),
-        esc(&r.tool.version),
-        tr("report.title"),
-        STYLE
-    );
-
-    // Header.
-    let _ = write!(
-        o,
-        "<header><div><h1>{}</h1><div class=\"sub\">{}: {}</div></div><div class=\"sub\">{}: {} · {}: {} · pqtools {}</div></header>",
-        tr("report.title"),
-        tr("report.targets"),
-        esc(&r.scan.targets.join(", ")),
-        tr("report.profile"),
-        esc(profile.map(|p| p.name).unwrap_or(&r.scan.profile)),
-        tr("report.generated"),
-        esc(&super::display_time(&r.scan.finished_at)),
-        esc(&r.tool.version)
-    );
-
-    // Hero + stat tiles.
     let crit_high = s.by_severity.get("critical").copied().unwrap_or(0)
         + s.by_severity.get("high").copied().unwrap_or(0);
+    let action = active.iter().filter(|f| f.status.needs_action()).count();
     let _ = write!(
         o,
         "<section class=\"card hero\" aria-label=\"{rd}\"><div><div class=\"tile\"><div class=\"lbl\">{rd}</div></div><div class=\"hero-num\">{sc}<small>/100</small><span class=\"grade\">{gl} {g}</span></div><div class=\"meter\" role=\"meter\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"{sc}\" aria-label=\"{rd}\"><i style=\"width:{sc}%;background:{mc}\"></i></div></div><div class=\"tiles\">",
@@ -596,14 +643,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         mc = meter_color(s.readiness_score),
     );
     let mut tiles: Vec<(String, String)> = vec![
-        (
-            format!(
-                "{} ({})",
-                t(lang, "report.findings"),
-                t(lang, "report.active")
-            ),
-            active.len().to_string(),
-        ),
+        (t(lang, "report.needs_action"), action.to_string()),
         (t(lang, "report.critical_high"), crit_high.to_string()),
         (t(lang, "report.hndl"), s.hndl_exposed.to_string()),
         (
@@ -634,7 +674,413 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
             r.endpoints.len()
         );
     }
-    o.push_str("</div></section>");
+    o.push_str("</div>");
+    // Positive signals: hybrid or post-quantum cryptography already in use.
+    let mut safe: BTreeMap<&str, usize> = BTreeMap::new();
+    for f in active.iter().filter(|f| !f.status.needs_action()) {
+        *safe.entry(f.algorithm.name.as_str()).or_default() += 1;
+    }
+    let ready_endpoints = r.endpoints.iter().filter(|e| e.pq_ready).count();
+    let n: usize = safe.values().sum::<usize>() + ready_endpoints;
+    let mut algs: Vec<(&str, usize)> = safe.into_iter().collect();
+    algs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let list = algs
+        .iter()
+        .take(6)
+        .map(|(a, c)| format!("{a} ×{c}"))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let _ = write!(
+        o,
+        "<div class=\"pos{none}\" id=\"safe-signals\"><div class=\"lbl\">✓ {}</div><div class=\"val\">{n}</div><div class=\"small\">{}</div><div class=\"muted small\">{}</div></div></section>",
+        tr("report.safe_signals"),
+        esc(&list),
+        if n == 0 {
+            tr("report.no_safe_signals")
+        } else {
+            tr("report.safe_signals_note")
+        },
+        none = if n == 0 { " none" } else { "" },
+    );
+}
+
+/// The CRQC year the report was assessed with.
+fn assessed_crqc_year(r: &ScanReport) -> u16 {
+    r.scan
+        .risk
+        .as_ref()
+        .map(|x| x.crqc_year)
+        .unwrap_or_else(|| crate::config::Config::default().risk.crqc_year)
+}
+
+fn mosca_margin(f: &Finding) -> Option<i32> {
+    if !f.hndl {
+        return None;
+    }
+    f.context.get("mosca_margin_years")?.parse().ok()
+}
+
+/// Mosca what-if: move the CRQC year and see which harvest-now-decrypt-later
+/// findings become (or stop being) exposed. Runs offline in the page.
+fn whatif_card(o: &mut String, r: &ScanReport, lang: Lang) {
+    let tr = |k: &str| esc(&t(lang, k));
+    let margins: Vec<i32> = r.active_findings().filter_map(mosca_margin).collect();
+    if r.active_findings().next().is_none() {
+        return;
+    }
+    let base = assessed_crqc_year(r);
+    let exposed = margins.iter().filter(|m| **m > 0).count();
+    let _ = write!(
+        o,
+        "<section class=\"card\" id=\"whatif\"><h2>{}</h2>",
+        tr("report.whatif_title")
+    );
+    if margins.is_empty() {
+        let _ = write!(
+            o,
+            "<p class=\"muted\">{}</p></section>",
+            tr("report.whatif_none")
+        );
+        return;
+    }
+    let total = margins.len();
+    let pct = exposed * 100 / total;
+    let _ = write!(
+        o,
+        "<div class=\"whatif\"><label for=\"crqc\">{lbl}</label><input type=\"range\" id=\"crqc\" min=\"2028\" max=\"2040\" step=\"1\" value=\"{v}\" data-base=\"{base}\" aria-describedby=\"whatif-out\"><output id=\"crqc-year\" for=\"crqc\">{v}</output></div><div class=\"segbar\" role=\"img\" id=\"whatif-bar\" aria-label=\"{bar}\"><div class=\"seg s-critical\" id=\"whatif-exp\" style=\"flex:{exposed} 1 0\"></div><div class=\"seg s-info\" id=\"whatif-ok\" style=\"flex:{safe} 1 0\"></div></div><p id=\"whatif-out\" aria-live=\"polite\" data-tpl=\"{tpl}\">{text}</p><p class=\"muted small\">{note}</p></section>",
+        lbl = tr("report.whatif_year"),
+        v = base.clamp(2028, 2040),
+        bar = esc(&format!("{exposed}/{total} ({pct}%)")),
+        safe = total - exposed,
+        tpl = esc(&t(lang, "report.whatif_result")),
+        text = esc(&tf(
+            lang,
+            "report.whatif_result",
+            &[
+                ("n", &exposed.to_string()),
+                ("total", &total.to_string()),
+                ("year", &base.to_string()),
+            ]
+        )),
+        note = esc(&tf(
+            lang,
+            "report.whatif_note",
+            &[("year", &base.to_string())]
+        )),
+    );
+}
+
+fn context_label(lang: Lang, key: &str) -> String {
+    crate::i18n::lookup(lang, &format!("report.ctx.{key}")).unwrap_or_else(|| key.to_string())
+}
+
+/// One finding: the visible row and its (collapsed) detail row.
+fn finding_rows(o: &mut String, f: &Finding, i: usize, lang: Lang) {
+    let tr = |k: &str| esc(&t(lang, k));
+    let sev_name = t(lang, &format!("severity.{}", f.severity.as_str()));
+    let status = t(lang, &format!("status.{}", f.status.as_str()));
+    let mut tags = String::new();
+    if f.hndl {
+        tags.push_str("<span class=\"tag\">HNDL</span>");
+    }
+    if let Some(sup) = &f.suppressed {
+        let _ = write!(
+            tags,
+            "<span class=\"tag\" title=\"{}\">{}</span>",
+            esc(sup),
+            tr("report.suppressed")
+        );
+    }
+    let margin = mosca_margin(f).filter(|_| !f.is_suppressed());
+    if margin.is_some() {
+        let _ = write!(
+            tags,
+            "<span class=\"tag mtag\">{}</span>",
+            tr("report.whatif_tag")
+        );
+    }
+    let exposed = margin.is_some_and(|m| m > 0);
+    let state = if f.is_suppressed() {
+        "suppressed"
+    } else {
+        "active"
+    };
+    let _ = write!(
+        o,
+        "<tr class=\"f{exp}\" data-i=\"{i}\" data-d=\"d{i}\" data-state=\"{state}\" data-sev=\"{sv}\" data-cat=\"{cat}\" data-status=\"{st}\" data-hndl=\"{h}\"{mg}{hid}><td class=\"nw\"><button type=\"button\" class=\"exp\" aria-expanded=\"false\" aria-controls=\"d{i}\" aria-label=\"{dl_lbl}\">▸</button></td><td class=\"nw\" data-v=\"{rank}\"><span class=\"dot {cls}\"></span>{sevn}</td><td class=\"n\">{score}</td><td>{title}{tags}<div class=\"muted small\">{alg} · {status} · <code>{rule}</code></div></td><td>{loc}</td><td>{catn}</td><td>{repl}</td><td class=\"nw\" data-v=\"{dl}\">{dl}</td></tr>",
+        exp = if exposed { " exposed" } else { "" },
+        sv = f.severity.as_str(),
+        cat = f.category.as_str(),
+        st = f.status.as_str(),
+        h = if f.hndl { 1 } else { 0 },
+        mg = margin
+            .map(|m| format!(" data-margin=\"{m}\""))
+            .unwrap_or_default(),
+        hid = if f.is_suppressed() { " hidden" } else { "" },
+        dl_lbl = tr("report.details"),
+        rank = 5 - Severity::ALL
+            .iter()
+            .position(|x| *x == f.severity)
+            .unwrap_or(4),
+        cls = sev_class(f.severity),
+        sevn = esc(&sev_name),
+        score = f.score,
+        title = esc(&f.title),
+        alg = esc(&f.algorithm.name),
+        status = esc(&status),
+        rule = esc(&f.rule_id),
+        loc = location_html(f),
+        catn = esc(&t(lang, &format!("category.{}", f.category.as_str()))),
+        repl = esc(f.replacement.as_deref().unwrap_or("")),
+        dl = esc(f.deadline.as_deref().unwrap_or("")),
+    );
+    // Detail row.
+    let _ = write!(
+        o,
+        "<tr class=\"d\" id=\"d{i}\" hidden><td></td><td colspan=\"7\"><div class=\"detail\">"
+    );
+    if let Some(sn) = f.location.snippet.as_deref().filter(|s| !s.is_empty()) {
+        let at = match (&f.location.path, f.location.line) {
+            (Some(p), Some(l)) => format!("{p}:{l}"),
+            (Some(p), None) => p.clone(),
+            _ => String::new(),
+        };
+        let _ = write!(
+            o,
+            "<div class=\"lbl\">{} <span class=\"muted\">{}</span></div><pre class=\"snip\"><code>{}</code></pre>",
+            tr("report.snippet"),
+            esc(&at),
+            esc(sn)
+        );
+    }
+    let _ = write!(
+        o,
+        "<div class=\"lbl\">{}</div><dl class=\"ctx\">",
+        tr("report.context")
+    );
+    let mut row = |k: String, v: String| {
+        let _ = write!(o, "<dt>{}</dt><dd>{v}</dd>", esc(&k));
+    };
+    row(
+        t(lang, "report.ctx.primitive"),
+        esc(&t(lang, &format!("primitive.{}", f.primitive.as_str()))),
+    );
+    row(
+        t(lang, "report.ctx.confidence"),
+        esc(&t(lang, &format!("confidence.{}", f.confidence.as_str()))),
+    );
+    for (k, v) in &f.context {
+        let val = if k == "mosca_margin_years" && margin.is_some() {
+            format!("<span class=\"mm\" data-m=\"{0}\">{0}</span>", esc(v))
+        } else {
+            esc(v)
+        };
+        row(context_label(lang, k), val);
+    }
+    if !f.tags.is_empty() {
+        let tags = f
+            .tags
+            .iter()
+            .map(|t| format!("<span class=\"tag\">{}</span>", esc(t)))
+            .collect::<String>();
+        row(t(lang, "report.ctx.tags"), tags);
+    }
+    if let Some(sup) = &f.suppressed {
+        row(t(lang, "report.suppressed"), esc(sup));
+    }
+    o.push_str("</dl>");
+    if let Some(rem) = &f.remediation {
+        let _ = write!(
+            o,
+            "<div class=\"lbl\">{}</div><p class=\"small\">{}</p>",
+            tr("report.remediation"),
+            esc(rem)
+        );
+    }
+    let _ = write!(
+        o,
+        "<p class=\"muted small\"><code>pqtools explain {}</code></p></div></td></tr>",
+        esc(f.rule_id.split('#').next().unwrap_or(&f.rule_id))
+    );
+}
+
+/// The findings explorer: tabs (active / suppressed and baseline), filters,
+/// expandable rows and downloads of what the filters show.
+fn findings_card(o: &mut String, r: &ScanReport, lang: Lang) {
+    let tr = |k: &str| esc(&t(lang, k));
+    let _ = write!(
+        o,
+        "<section class=\"card\" id=\"findings-card\"><h2>{}</h2>",
+        tr("report.findings")
+    );
+    if r.findings.is_empty() {
+        let _ = write!(
+            o,
+            "<p class=\"muted\">{}</p></section>",
+            tr("report.no_findings")
+        );
+        return;
+    }
+    // Active findings first (in report order), then suppressed ones.
+    let rows: Vec<&Finding> = r
+        .active_findings()
+        .chain(r.findings.iter().filter(|f| f.is_suppressed()))
+        .collect();
+    let n_active = r.active_findings().count();
+    let n_sup = rows.len() - n_active;
+    let _ = write!(
+        o,
+        "<div class=\"tabs\" role=\"tablist\" aria-label=\"{}\"><button type=\"button\" role=\"tab\" class=\"tab\" data-tab=\"active\" aria-selected=\"true\">{}</button><button type=\"button\" role=\"tab\" class=\"tab\" data-tab=\"suppressed\" aria-selected=\"false\"{}>{}</button></div>",
+        tr("report.findings"),
+        esc(&tf(
+            lang,
+            "report.tab_active",
+            &[("n", &n_active.to_string())]
+        )),
+        if n_sup == 0 { " disabled" } else { "" },
+        esc(&tf(
+            lang,
+            "report.tab_suppressed",
+            &[("n", &n_sup.to_string())]
+        )),
+    );
+    let mut cats: BTreeMap<&str, ()> = BTreeMap::new();
+    let mut statuses: BTreeMap<&str, ()> = BTreeMap::new();
+    for f in &rows {
+        cats.insert(f.category.as_str(), ());
+        statuses.insert(f.status.as_str(), ());
+    }
+    let _ = write!(
+        o,
+        "<div class=\"filters\"><input id=\"q\" type=\"search\" placeholder=\"{s}\" aria-label=\"{s}\"><select id=\"fsev\" aria-label=\"{sv}\"><option value=\"\">{sv} — {all}</option>",
+        s = tr("report.search"),
+        sv = tr("report.severity"),
+        all = tr("report.all"),
+    );
+    for sv in Severity::ALL {
+        let _ = write!(
+            o,
+            "<option value=\"{}\">{}</option>",
+            sv.as_str(),
+            esc(&t(lang, &format!("severity.{}", sv.as_str())))
+        );
+    }
+    let _ = write!(
+        o,
+        "</select><select id=\"fstatus\" aria-label=\"{st}\"><option value=\"\">{st} — {all}</option>",
+        st = tr("report.status"),
+        all = tr("report.all"),
+    );
+    for st in statuses.keys() {
+        let _ = write!(
+            o,
+            "<option value=\"{st}\">{}</option>",
+            esc(&t(lang, &format!("status.{st}")))
+        );
+    }
+    let _ = write!(
+        o,
+        "</select><select id=\"fcat\" aria-label=\"{c}\"><option value=\"\">{c} — {all}</option>",
+        c = tr("report.category"),
+        all = tr("report.all"),
+    );
+    for c in cats.keys() {
+        let _ = write!(
+            o,
+            "<option value=\"{c}\">{}</option>",
+            esc(&t(lang, &format!("category.{c}")))
+        );
+    }
+    let _ = write!(
+        o,
+        "</select><label class=\"chk\"><input type=\"checkbox\" id=\"fhndl\"> {}</label><label class=\"chk\"><input type=\"checkbox\" id=\"fmosca\"> {}</label><span id=\"count\" class=\"muted small\" data-tpl=\"{}\"></span><span class=\"dl\"><button type=\"button\" class=\"btn\" id=\"dl-csv\" title=\"{dl}\">⤓ CSV</button><button type=\"button\" class=\"btn\" id=\"dl-json\" title=\"{dl}\">⤓ JSON</button></span></div>",
+        tr("report.hndl_only"),
+        tr("report.whatif_only"),
+        esc(&t(lang, "report.showing")),
+        dl = tr("report.download"),
+    );
+    let _ = write!(
+        o,
+        "<div class=\"tbl-wrap\"><table id=\"findings\" class=\"sortable\"><thead><tr><th data-nosort><span class=\"sr\">{}</span></th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+        tr("report.details"),
+        tr("report.severity"),
+        tr("report.score"),
+        tr("report.title_col"),
+        tr("report.location"),
+        tr("report.category"),
+        tr("report.replacement"),
+        tr("report.deadline")
+    );
+    let mut data = Vec::with_capacity(rows.len());
+    for (i, f) in rows.iter().enumerate() {
+        finding_rows(o, f, i, lang);
+        data.push(serde_json::json!({
+            "id": f.id,
+            "rule_id": f.rule_id,
+            "severity": f.severity.as_str(),
+            "score": f.score,
+            "title": f.title,
+            "algorithm": f.algorithm.name,
+            "algorithm_id": f.algorithm.id,
+            "status": f.status.as_str(),
+            "category": f.category.as_str(),
+            "location": f.location.display(),
+            "hndl": f.hndl,
+            "deadline": f.deadline,
+            "replacement": f.replacement,
+            "suppressed": f.suppressed,
+            "context": f.context,
+            "tags": f.tags,
+        }));
+    }
+    o.push_str("</tbody></table></div>");
+    // `<` is escaped so the data cannot close the script element.
+    let json = serde_json::to_string(&data)
+        .unwrap_or_else(|_| "[]".into())
+        .replace('<', "\\u003c")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
+    let _ = write!(
+        o,
+        "<script type=\"application/json\" id=\"pq-data\">{json}</script></section>"
+    );
+}
+
+pub fn render(r: &ScanReport, lang: Lang) -> String {
+    let s = &r.summary;
+    let profile = profiles::get(&r.scan.profile);
+    let active: Vec<&Finding> = r.active_findings().collect();
+    let tr = |k: &str| esc(&t(lang, k));
+    let mut o = String::with_capacity(64 * 1024);
+
+    let _ = write!(
+        o,
+        "<!DOCTYPE html>\n<html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"generator\" content=\"pqtools {}\"><title>{} — pqtools</title><style>{}</style><script>try{{var m=localStorage.getItem('pqtools-theme');if(m==='light'||m==='dark')document.documentElement.setAttribute('data-theme',m)}}catch(e){{void 0}}</script></head><body><div class=\"viz-root\"><div class=\"wrap\">",
+        lang.code(),
+        esc(&r.tool.version),
+        tr("report.title"),
+        STYLE
+    );
+
+    // Header.
+    let _ = write!(
+        o,
+        "<header><div><h1>{}</h1><div class=\"sub\">{}: {}</div></div><div class=\"sub\">{}: {} · {}: {} · pqtools {} <button type=\"button\" id=\"theme\" class=\"btn\" data-auto=\"{ta}\" data-light=\"{tl}\" data-dark=\"{td}\" aria-label=\"{th}\" title=\"{th}\">{ta}</button></div></header>",
+        tr("report.title"),
+        tr("report.targets"),
+        esc(&r.scan.targets.join(", ")),
+        tr("report.profile"),
+        esc(profile.map(|p| p.name).unwrap_or(&r.scan.profile)),
+        tr("report.generated"),
+        esc(&super::display_time(&r.scan.finished_at)),
+        esc(&r.tool.version),
+        th = tr("report.theme"),
+        ta = esc(&format!("◐ {}", t(lang, "report.theme_auto"))),
+        tl = esc(&format!("☀ {}", t(lang, "report.theme_light"))),
+        td = esc(&format!("☾ {}", t(lang, "report.theme_dark"))),
+    );
+
+    hero(&mut o, r, &active, lang);
 
     traffic_card(&mut o, r, lang);
 
@@ -820,6 +1266,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
 
     // Quantum exposure model.
     exposure_card(&mut o, r, lang);
+    whatif_card(&mut o, r, lang);
 
     // Migration plan summary.
     let plan = crate::plan::build(r, lang);
@@ -892,109 +1339,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         );
     }
 
-    // Findings table.
-    let _ = write!(
-        o,
-        "<section class=\"card\"><h2>{}</h2>",
-        tr("report.findings")
-    );
-    if active.is_empty() {
-        let _ = write!(o, "<p class=\"muted\">{}</p>", tr("report.no_findings"));
-    } else {
-        let mut cats: BTreeMap<&str, ()> = BTreeMap::new();
-        for f in &active {
-            cats.insert(f.category.as_str(), ());
-        }
-        let _ = write!(
-            o,
-            "<div class=\"filters\"><input id=\"q\" type=\"search\" placeholder=\"{}\" aria-label=\"{}\"><select id=\"fsev\" aria-label=\"{}\"><option value=\"\">{} — {}</option>",
-            tr("report.search"),
-            tr("report.search"),
-            tr("report.severity"),
-            tr("report.severity"),
-            tr("report.all")
-        );
-        for sv in Severity::ALL {
-            let _ = write!(
-                o,
-                "<option value=\"{}\">{}</option>",
-                sv.as_str(),
-                esc(&t(lang, &format!("severity.{}", sv.as_str())))
-            );
-        }
-        let _ = write!(
-            o,
-            "</select><select id=\"fcat\" aria-label=\"{}\"><option value=\"\">{} — {}</option>",
-            tr("report.category"),
-            tr("report.category"),
-            tr("report.all")
-        );
-        for c in cats.keys() {
-            let _ = write!(
-                o,
-                "<option value=\"{c}\">{}</option>",
-                esc(&t(lang, &format!("category.{c}")))
-            );
-        }
-        let _ = write!(
-            o,
-            "</select><span id=\"count\" class=\"muted small\" data-tpl=\"{}\"></span></div>",
-            esc(&t(lang, "report.showing"))
-        );
-        let _ = write!(
-            o,
-            "<div class=\"tbl-wrap\"><table id=\"findings\" class=\"sortable\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
-            tr("report.severity"),
-            tr("report.score"),
-            tr("report.title_col"),
-            tr("report.location"),
-            tr("report.category"),
-            tr("report.replacement"),
-            tr("report.deadline")
-        );
-        for f in &active {
-            let sev_name = t(lang, &format!("severity.{}", f.severity.as_str()));
-            let status = t(lang, &format!("status.{}", f.status.as_str()));
-            let mut tags = String::new();
-            if f.hndl {
-                tags.push_str("<span class=\"tag\">HNDL</span>");
-            }
-            let remediation = f
-                .remediation
-                .as_deref()
-                .map(|r| {
-                    format!(
-                        "<details><summary>{}</summary><div class=\"small\">{}</div></details>",
-                        tr("report.remediation"),
-                        esc(r)
-                    )
-                })
-                .unwrap_or_default();
-            let _ = write!(
-                o,
-                "<tr data-sev=\"{sv}\" data-cat=\"{cat}\"><td class=\"nw\" data-v=\"{rank}\"><span class=\"dot {cls}\"></span>{sevn}</td><td class=\"n\">{score}</td><td>{title}{tags}<div class=\"muted small\">{alg} · {status} · <code>{rule}</code></div>{remediation}</td><td>{loc}</td><td>{catn}</td><td>{repl}</td><td class=\"nw\" data-v=\"{dl}\">{dl}</td></tr>",
-                sv = f.severity.as_str(),
-                cat = f.category.as_str(),
-                rank = 5 - Severity::ALL
-                    .iter()
-                    .position(|x| *x == f.severity)
-                    .unwrap_or(4),
-                cls = sev_class(f.severity),
-                sevn = esc(&sev_name),
-                score = f.score,
-                title = esc(&f.title),
-                alg = esc(&f.algorithm.name),
-                status = esc(&status),
-                rule = esc(&f.rule_id),
-                loc = location_html(f),
-                catn = esc(&t(lang, &format!("category.{}", f.category.as_str()))),
-                repl = esc(f.replacement.as_deref().unwrap_or("")),
-                dl = esc(f.deadline.as_deref().unwrap_or("")),
-            );
-        }
-        o.push_str("</tbody></table></div>");
-    }
-    o.push_str("</section>");
+    findings_card(&mut o, r, lang);
 
     // Endpoints.
     if !r.endpoints.is_empty() {
