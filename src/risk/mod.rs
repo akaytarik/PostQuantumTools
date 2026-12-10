@@ -97,6 +97,19 @@ fn criticality_shift(c: Option<&str>) -> i32 {
 
 impl Engine {
     pub fn new(config: Config, lang: Lang) -> anyhow::Result<Self> {
+        if config
+            .risk
+            .profile
+            .trim()
+            .eq_ignore_ascii_case(profiles::CUSTOM_ID)
+        {
+            let Some(def) = &config.risk.custom_profile else {
+                anyhow::bail!(
+                    "profile 'custom' needs a [risk.custom_profile] section in the configuration"
+                );
+            };
+            profiles::register_custom(def)?;
+        }
         let profile = profiles::get(&config.risk.profile).ok_or_else(|| {
             anyhow::anyhow!(
                 "unknown profile '{}' (available: {})",
@@ -180,6 +193,13 @@ impl Engine {
                 Some(n) if n < p.min_mlkem => {
                     (QuantumStatus::Weak, format!("ML-KEM-{}", p.min_mlkem))
                 }
+                _ if p.hybrid_required => (
+                    QuantumStatus::Weak,
+                    format!(
+                        "X25519MLKEM768 / SecP384r1MLKEM1024 ({})",
+                        p.id.to_uppercase()
+                    ),
+                ),
                 _ => return None,
             },
             // Hybrid KEMs carry the strength of their ML-KEM component.
@@ -202,6 +222,10 @@ impl Engine {
                 Some(n) if n < p.min_mldsa => {
                     (QuantumStatus::Weak, format!("ML-DSA-{}", p.min_mldsa))
                 }
+                _ if p.hybrid_required => (
+                    QuantumStatus::Weak,
+                    format!("composite ML-DSA-{} ({})", p.min_mldsa, p.id.to_uppercase()),
+                ),
                 _ => return None,
             },
             _ => return None,
@@ -393,6 +417,9 @@ impl Engine {
             crqc_year: r.crqc_year,
             migration_years: r.migration_years,
             shelf_life: r.shelf_life,
+            custom_profile: (self.profile.id == profiles::CUSTOM_ID)
+                .then(|| r.custom_profile.clone())
+                .flatten(),
         });
         report.summary = summarize(report, self);
     }

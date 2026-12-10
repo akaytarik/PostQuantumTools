@@ -1,6 +1,13 @@
 //! Compliance profiles: regulatory migration timelines and strength requirements.
+//!
+//! Besides the built-in profiles, a configuration may define one custom profile
+//! (`[risk.custom_profile]`, selected with `profile = "custom"`). It is
+//! registered once per process and recorded in the report, so `report`, `plan`
+//! and `merge` resolve it without the configuration file.
 
 use crate::i18n::Lang;
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Milestone {
@@ -26,6 +33,10 @@ pub struct Profile {
     pub min_mlkem: u32,
     /// Minimum ML-DSA parameter (44 / 65 / 87).
     pub min_mldsa: u32,
+    /// Lattice post-quantum algorithms must be combined with a classical one
+    /// (hybrid key exchange, composite signatures); stand-alone ML-KEM / ML-DSA
+    /// fall short. Hash-based signatures are exempt.
+    pub hybrid_required: bool,
     pub milestones: &'static [Milestone],
     pub references: &'static [&'static str],
     pub note_en: &'static str,
@@ -57,6 +68,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 256,
         min_mlkem: 512,
         min_mldsa: 44,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2030-12-31",
@@ -89,6 +101,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 384,
         min_mlkem: 1024,
         min_mldsa: 87,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2025-12-31",
@@ -143,6 +156,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 256,
         min_mlkem: 768,
         min_mldsa: 65,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2026-12-31",
@@ -177,6 +191,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 256,
         min_mlkem: 768,
         min_mldsa: 65,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2030-12-31",
@@ -211,6 +226,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 256,
         min_mlkem: 768,
         min_mldsa: 65,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2028-12-31",
@@ -239,6 +255,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 384,
         min_mlkem: 1024,
         min_mldsa: 87,
+        hybrid_required: false,
         milestones: &[m(
             "2030-12-31",
             "Cease use of traditional asymmetric cryptography",
@@ -261,6 +278,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 256,
         min_mlkem: 768,
         min_mldsa: 65,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2026-04-30",
@@ -285,6 +303,113 @@ pub static PROFILES: &[Profile] = &[
         note_tr: "Kanada Hükümeti: yüksek öncelikli sistemler 2031 sonuna, tüm sistemler 2035 sonuna kadar.",
     },
     Profile {
+        id: "bsi",
+        name: "BSI TR-02102-1 (2026-01)",
+        region: "Germany",
+        kex_deadline: "2031-12-31",
+        signature_deadline: "2035-12-31",
+        final_deadline: "2035-12-31",
+        min_aes_bits: 128,
+        min_hash_bits: 256,
+        min_mlkem: 768,
+        min_mldsa: 65,
+        hybrid_required: true,
+        milestones: &[
+            m(
+                "2030-12-31",
+                "EU roadmap: high-risk use cases migrated (BSI co-signed the NIS CG roadmap)",
+                "AB yol haritası: yüksek riskli kullanım alanları taşınmış (BSI, NIS CG yol haritasını imzaladı)",
+            ),
+            m(
+                "2031-12-31",
+                "Classical key agreement on its own no longer recommended: only in hybrid with ML-KEM-768/1024",
+                "Klasik anahtar anlaşması tek başına artık önerilmez: yalnızca ML-KEM-768/1024 ile hibrit",
+            ),
+            m(
+                "2035-12-31",
+                "Classical signatures on their own no longer recommended",
+                "Klasik imzalar tek başına artık önerilmez",
+            ),
+        ],
+        references: &[
+            "https://www.bsi.bund.de/EN/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/Technische-Richtlinien/TR-nach-Thema-sortiert/tr02102/tr02102_node.html",
+        ],
+        note_en: "BSI TR-02102-1 (2026-01): post-quantum key establishment only as a hybrid with a classical scheme (ML-KEM-768 or ML-KEM-1024, e.g. X25519MLKEM768 / SecP384r1MLKEM1024 in TLS); stand-alone classical key agreement is recommended until the end of 2031, classical signatures until the end of 2035. Hash-based signatures (LMS/XMSS, SLH-DSA) may be used alone.",
+        note_tr: "BSI TR-02102-1 (2026-01): post-kuantum anahtar kurulumu yalnızca klasik bir şemayla hibrit olarak (ML-KEM-768 veya ML-KEM-1024; TLS'te ör. X25519MLKEM768 / SecP384r1MLKEM1024); tek başına klasik anahtar anlaşması 2031 sonuna, klasik imzalar 2035 sonuna kadar önerilir. Hash tabanlı imzalar (LMS/XMSS, SLH-DSA) tek başına kullanılabilir.",
+    },
+    Profile {
+        id: "anssi",
+        name: "ANSSI (France) — hybrid mandatory",
+        region: "France",
+        kex_deadline: "2030-12-31",
+        signature_deadline: "2030-12-31",
+        final_deadline: "2030-12-31",
+        min_aes_bits: 128,
+        min_hash_bits: 256,
+        min_mlkem: 768,
+        min_mldsa: 65,
+        hybrid_required: true,
+        milestones: &[
+            m(
+                "2027-01-01",
+                "Quantum threat part of ANSSI qualification requirements for the most critical products",
+                "Kuantum tehdidi en kritik ürünler için ANSSI nitelendirme gerekliliklerinin parçası",
+            ),
+            m(
+                "2028-01-01",
+                "Quantum threat part of qualification requirements for the other products concerned",
+                "Kuantum tehdidi ilgili diğer ürünler için nitelendirme gerekliliklerinin parçası",
+            ),
+            m(
+                "2030-12-31",
+                "Sensitive systems migrated; no new products without post-quantum mechanisms after this date",
+                "Hassas sistemler taşınmış; bu tarihten sonra post-kuantum mekanizması olmayan ürün devreye alınmaz",
+            ),
+        ],
+        references: &[
+            "https://cyber.gouv.fr/cryptographie-post-quantique-faq",
+            "https://cyber.gouv.fr/sites/default/files/document/follow_up_position_paper_on_post_quantum_cryptography.pdf",
+        ],
+        note_en: "ANSSI requires post-quantum algorithms to be hybridised with a classical one wherever they are deployed (mandatory in the regulated scope); only hash-based signatures may be used alone. Its December 2026 notice keeps the end of 2030 as the deadline for sensitive systems.",
+        note_tr: "ANSSI, post-kuantum algoritmaların kullanıldığı her yerde klasik bir algoritmayla hibrit olmasını şart koşar (düzenlemeye tabi kapsamda zorunlu); yalnızca hash tabanlı imzalar tek başına kullanılabilir. Aralık 2026 duyurusu hassas sistemler için son tarihi 2030 sonu olarak korur.",
+    },
+    Profile {
+        id: "pci",
+        name: "PCI DSS v4.0.1 / financial sector",
+        region: "Payment card industry / finance",
+        kex_deadline: "2030-12-31",
+        signature_deadline: "2035-12-31",
+        final_deadline: "2035-12-31",
+        min_aes_bits: 128,
+        min_hash_bits: 256,
+        min_mlkem: 768,
+        min_mldsa: 65,
+        hybrid_required: false,
+        milestones: &[
+            m(
+                "2025-03-31",
+                "Requirement 12.3.3 in force: documented inventory of cipher suites and protocols, reviewed at least every 12 months, with a plan for anticipated changes",
+                "Gereklilik 12.3.3 yürürlükte: şifre takımları ve protokollerin belgelenmiş envanteri, en az 12 ayda bir gözden geçirilir ve beklenen değişiklikler için plan yapılır",
+            ),
+            m(
+                "2030-12-31",
+                "Harvest-now-decrypt-later exposed key exchange (cardholder data in transit) migrated — NIST IR 8547 deprecation",
+                "Şimdi topla-sonra çöz riskine açık anahtar değişimi (aktarılan kart sahibi verisi) taşınmış — NIST IR 8547 kullanımdan kaldırma",
+            ),
+            m(
+                "2035-12-31",
+                "Quantum-vulnerable algorithms disallowed (NIST IR 8547)",
+                "Kuantuma karşı savunmasız algoritmalar yasak (NIST IR 8547)",
+            ),
+        ],
+        references: &[
+            "https://www.pcisecuritystandards.org/document_library/",
+            "https://csrc.nist.gov/pubs/ir/8547/final",
+        ],
+        note_en: "PCI DSS sets no post-quantum deadline of its own: it requires \"strong cryptography\" per industry standards and, in requirement 12.3.3, a yearly reviewed cryptographic inventory with a response plan. This profile applies the NIST IR 8547 dates to that inventory; card data in transit is treated as harvest-now-decrypt-later exposed.",
+        note_tr: "PCI DSS'in kendine ait bir post-kuantum son tarihi yoktur: sektör standartlarına göre \"güçlü kriptografi\" ve 12.3.3 gerekliliğinde yılda bir gözden geçirilen, müdahale planı olan bir kriptografik envanter ister. Bu profil NIST IR 8547 tarihlerini bu envantere uygular; aktarılan kart verisi şimdi topla-sonra çöz riskine açık kabul edilir.",
+    },
+    Profile {
         id: "tr",
         name: "Türkiye (recommended, EU-aligned)",
         region: "Türkiye",
@@ -295,6 +420,7 @@ pub static PROFILES: &[Profile] = &[
         min_hash_bits: 256,
         min_mlkem: 768,
         min_mldsa: 65,
+        hybrid_required: false,
         milestones: &[
             m(
                 "2026-12-31",
@@ -320,13 +446,172 @@ pub static PROFILES: &[Profile] = &[
     },
 ];
 
+/// Id of the profile defined in `[risk.custom_profile]`.
+pub const CUSTOM_ID: &str = "custom";
+
+/// A profile defined in the configuration (`[risk.custom_profile]`). Every field
+/// left out is taken from `base` (default `nist`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CustomProfile {
+    /// Built-in profile the unset fields come from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Deadline for quantum-vulnerable key establishment (YYYY-MM-DD).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kex_deadline: Option<String>,
+    /// Deadline for quantum-vulnerable signatures (YYYY-MM-DD).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature_deadline: Option<String>,
+    /// Date by which everything quantum-vulnerable must be gone (YYYY-MM-DD).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub final_deadline: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_aes_bits: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_hash_bits: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_mlkem: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_mldsa: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hybrid_required: Option<bool>,
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+impl CustomProfile {
+    /// Builds the profile, checking dates and parameter sets.
+    pub fn build(&self) -> anyhow::Result<Profile> {
+        use anyhow::{bail, ensure};
+        let base_id = self.base.as_deref().unwrap_or("nist");
+        let Some(base) = PROFILES
+            .iter()
+            .find(|p| p.id == base_id.trim().to_ascii_lowercase())
+        else {
+            bail!(
+                "[risk.custom_profile] base: unknown profile '{base_id}' (available: {})",
+                PROFILES.iter().map(|p| p.id).collect::<Vec<_>>().join(", ")
+            );
+        };
+        let fmt = time::macros::format_description!("[year]-[month]-[day]");
+        let date =
+            |field: &str, v: &Option<String>, dflt: &'static str| -> anyhow::Result<&'static str> {
+                match v {
+                    None => Ok(dflt),
+                    Some(d) => {
+                        time::Date::parse(d.trim(), &fmt).map_err(|_| {
+                            anyhow::anyhow!(
+                                "[risk.custom_profile] {field}: '{d}' is not a YYYY-MM-DD date"
+                            )
+                        })?;
+                        Ok(leak(d.trim().to_string()))
+                    }
+                }
+            };
+        let kex = date("kex_deadline", &self.kex_deadline, base.kex_deadline)?;
+        let sig = date(
+            "signature_deadline",
+            &self.signature_deadline,
+            base.signature_deadline,
+        )?;
+        let fin = date("final_deadline", &self.final_deadline, base.final_deadline)?;
+        ensure!(
+            kex <= fin && sig <= fin,
+            "[risk.custom_profile] final_deadline ({fin}) must not be earlier than kex_deadline ({kex}) or signature_deadline ({sig})"
+        );
+        let pick =
+            |field: &str, v: Option<u32>, dflt: u32, allowed: &[u32]| -> anyhow::Result<u32> {
+                let v = v.unwrap_or(dflt);
+                ensure!(
+                    allowed.contains(&v),
+                    "[risk.custom_profile] {field} = {v}: expected one of {allowed:?}"
+                );
+                Ok(v)
+            };
+        let base_name = base.name;
+        Ok(Profile {
+            id: CUSTOM_ID,
+            name: leak(
+                self.name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| format!("Custom ({base_name})")),
+            ),
+            region: base.region,
+            kex_deadline: kex,
+            signature_deadline: sig,
+            final_deadline: fin,
+            min_aes_bits: pick(
+                "min_aes_bits",
+                self.min_aes_bits,
+                base.min_aes_bits,
+                &[128, 192, 256],
+            )?,
+            min_hash_bits: pick(
+                "min_hash_bits",
+                self.min_hash_bits,
+                base.min_hash_bits,
+                &[224, 256, 384, 512],
+            )?,
+            min_mlkem: pick(
+                "min_mlkem",
+                self.min_mlkem,
+                base.min_mlkem,
+                &[512, 768, 1024],
+            )?,
+            min_mldsa: pick("min_mldsa", self.min_mldsa, base.min_mldsa, &[44, 65, 87])?,
+            hybrid_required: self.hybrid_required.unwrap_or(base.hybrid_required),
+            milestones: &[],
+            references: base.references,
+            note_en: "Custom profile from [risk.custom_profile] in .pqtools.toml.",
+            note_tr: ".pqtools.toml içindeki [risk.custom_profile] ile tanımlanan özel profil.",
+        })
+    }
+}
+
+/// The registered custom profile and the definition it was built from.
+static CUSTOM: Mutex<Option<(CustomProfile, &'static Profile)>> = Mutex::new(None);
+
+/// Registers `[risk.custom_profile]` so `get("custom")` finds it. Registering the
+/// same definition again returns the profile built the first time.
+pub fn register_custom(def: &CustomProfile) -> anyhow::Result<&'static Profile> {
+    let mut slot = CUSTOM.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((d, p)) = slot.as_ref()
+        && d == def
+    {
+        return Ok(p);
+    }
+    let p: &'static Profile = Box::leak(Box::new(def.build()?));
+    *slot = Some((def.clone(), p));
+    Ok(p)
+}
+
+/// The custom profile registered in this process, if any.
+pub fn custom() -> Option<&'static Profile> {
+    CUSTOM
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(_, p)| *p)
+}
+
 pub fn get(id: &str) -> Option<&'static Profile> {
     let id = id.trim().to_ascii_lowercase();
+    if id == CUSTOM_ID {
+        return custom();
+    }
     PROFILES.iter().find(|p| p.id == id)
 }
 
 pub fn ids() -> Vec<&'static str> {
-    PROFILES.iter().map(|p| p.id).collect()
+    let mut v: Vec<&'static str> = PROFILES.iter().map(|p| p.id).collect();
+    v.push(CUSTOM_ID);
+    v
 }
 
 #[cfg(test)]
@@ -347,5 +632,61 @@ mod tests {
         }
         assert!(get("CNSA2").is_some());
         assert!(get("nope").is_none());
+        for id in ["bsi", "anssi", "pci"] {
+            assert!(get(id).is_some(), "{id}");
+        }
+        assert!(get("bsi").unwrap().hybrid_required);
+        assert!(get("anssi").unwrap().hybrid_required);
+        assert!(!get("pci").unwrap().hybrid_required);
+    }
+
+    #[test]
+    fn custom_profile_inherits_and_validates() {
+        let def = CustomProfile {
+            base: Some("cnsa2".into()),
+            name: Some("Acme Bank 2029".into()),
+            kex_deadline: Some("2029-06-30".into()),
+            min_mlkem: Some(768),
+            ..Default::default()
+        };
+        let p = def.build().unwrap();
+        assert_eq!(p.id, CUSTOM_ID);
+        assert_eq!(p.name, "Acme Bank 2029");
+        assert_eq!(p.kex_deadline, "2029-06-30");
+        assert_eq!(p.signature_deadline, "2030-12-31", "from cnsa2");
+        assert_eq!(p.min_aes_bits, 256, "from cnsa2");
+        assert_eq!(p.min_mlkem, 768);
+        let bad = |d: CustomProfile| d.build().unwrap_err().to_string();
+        assert!(
+            bad(CustomProfile {
+                kex_deadline: Some("2029-13-01".into()),
+                ..Default::default()
+            })
+            .contains("kex_deadline")
+        );
+        assert!(
+            bad(CustomProfile {
+                min_mlkem: Some(700),
+                ..Default::default()
+            })
+            .contains("min_mlkem")
+        );
+        assert!(
+            bad(CustomProfile {
+                base: Some("nope".into()),
+                ..Default::default()
+            })
+            .contains("base")
+        );
+        assert!(
+            bad(CustomProfile {
+                final_deadline: Some("2029-01-01".into()),
+                ..Default::default()
+            })
+            .contains("final_deadline")
+        );
+        let reg = register_custom(&def).unwrap();
+        assert!(std::ptr::eq(reg, register_custom(&def).unwrap()));
+        assert_eq!(get("custom").unwrap().name, "Acme Bank 2029");
     }
 }

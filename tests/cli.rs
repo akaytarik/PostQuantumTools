@@ -1673,3 +1673,109 @@ fn exposure_models_the_crqc_timeline() {
     assert!(md.starts_with("# Kuantum maruziyeti"), "{md}");
     assert!(md.contains("| 2035 sonuna kadar | %"), "{md}");
 }
+
+/// `[risk.custom_profile]` drives deadlines and minimums, travels with the
+/// report, and hybrid-mandatory profiles (ANSSI, BSI) mark stand-alone ML-KEM.
+#[test]
+fn custom_and_hybrid_mandatory_profiles() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        src.join("kem.go"),
+        "package kem\n\nimport \"crypto/mlkem\"\n\nfunc New() { k, _ := mlkem.GenerateKey768(); _ = k }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("rsa.py"),
+        "from cryptography.hazmat.primitives.asymmetric import ec, rsa\nk = rsa.generate_private_key(public_exponent=65537, key_size=3072)\nshared = e.exchange(ec.ECDH(), peer)\n",
+    )
+    .unwrap();
+    let cfg = dir.path().join("custom.toml");
+    std::fs::write(
+        &cfg,
+        "[risk]\nprofile = \"custom\"\n\n[risk.custom_profile]\nbase = \"eu\"\nname = \"Acme Bank PQC policy\"\nkex_deadline = \"2029-06-30\"\nsignature_deadline = \"2030-06-30\"\nfinal_deadline = \"2032-12-31\"\nmin_mlkem = 1024\n",
+    )
+    .unwrap();
+    let report = dir.path().join("r.json");
+    let st = bin()
+        .args(["scan", "-q", "--config"])
+        .arg(&cfg)
+        .arg(&src)
+        .arg("-o")
+        .arg(&report)
+        .status()
+        .unwrap();
+    assert_eq!(st.code(), Some(0));
+    let r = json(&report);
+    assert_eq!(r["scan"]["profile"], "custom");
+    assert_eq!(
+        r["scan"]["risk"]["custom_profile"]["name"],
+        "Acme Bank PQC policy"
+    );
+    let find = |r: &serde_json::Value, rule: &str| {
+        r["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["rule_id"].as_str().unwrap().starts_with(rule))
+            .cloned()
+            .unwrap_or_else(|| panic!("{rule} not found"))
+    };
+    let kem = find(&r, "go.mlkem");
+    assert_eq!(kem["status"], "weak", "ML-KEM-768 below min_mlkem 1024");
+    let rsa = find(&r, "py.cryptography.rsa-keygen");
+    assert_eq!(rsa["deadline"], "2032-12-31", "final deadline");
+    let ecdh = find(&r, "py.cryptography.ecdh");
+    assert_eq!(ecdh["deadline"], "2029-06-30", "key-exchange deadline");
+
+    // The definition travels with the report: re-rendering needs no config.
+    let md = dir.path().join("r.md");
+    let st = bin()
+        .args(["report", "-q"])
+        .arg(&report)
+        .arg("-o")
+        .arg(&md)
+        .status()
+        .unwrap();
+    assert_eq!(st.code(), Some(0));
+    assert!(
+        std::fs::read_to_string(&md)
+            .unwrap()
+            .contains("Acme Bank PQC policy")
+    );
+
+    // ANSSI: hybridisation is mandatory, so stand-alone ML-KEM-768 falls short.
+    let anssi = dir.path().join("anssi.json");
+    bin()
+        .args(["scan", "-q", "--no-config", "--profile", "anssi"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&anssi)
+        .status()
+        .unwrap();
+    let kem = find(&json(&anssi), "go.mlkem");
+    assert_eq!(kem["status"], "weak");
+    // NIST accepts it.
+    let nist = dir.path().join("nist.json");
+    bin()
+        .args(["scan", "-q", "--no-config", "--profile", "nist"])
+        .arg(&src)
+        .arg("-o")
+        .arg(&nist)
+        .status()
+        .unwrap();
+    assert_eq!(find(&json(&nist), "go.mlkem")["status"], "safe");
+
+    // profile = "custom" without a definition is an error.
+    let bad = dir.path().join("bad.toml");
+    std::fs::write(&bad, "[risk]\nprofile = \"custom\"\n").unwrap();
+    let out = bin()
+        .args(["scan", "-q", "--config"])
+        .arg(&bad)
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("[risk.custom_profile]"));
+}

@@ -130,7 +130,7 @@ pub struct OutputArgs {
     /// Output file(s); the format is inferred from the extension (.json, .cdx.json, .sarif, .html, .md, .csv).
     #[arg(short, long, value_name = "FILE")]
     pub output: Vec<PathBuf>,
-    /// Compliance profile (nist, cnsa2, eu, us-federal, uk, au, ca, tr).
+    /// Compliance profile (nist, cnsa2, eu, us-federal, uk, au, ca, bsi, anssi, pci, tr, custom).
     #[arg(long)]
     pub profile: Option<String>,
     /// Exit with code 1 when an active finding reaches this severity (critical, high, medium, low, never).
@@ -924,6 +924,7 @@ fn reassess_loaded(
                 cfg.risk.crqc_year = r.crqc_year;
                 cfg.risk.migration_years = r.migration_years;
                 cfg.risk.shelf_life = r.shelf_life;
+                cfg.risk.custom_profile = r.custom_profile.clone();
             } else if !report.scan.profile.is_empty() {
                 cfg.risk.profile = report.scan.profile.clone();
             }
@@ -950,6 +951,7 @@ fn narrow_to_owners(report: &mut ScanReport, owners: &[String], lang: Lang) -> R
     let mut cfg = Config::default();
     if let Some(r) = &report.scan.risk {
         cfg.risk.profile = r.profile.clone();
+        cfg.risk.custom_profile = r.custom_profile.clone();
     } else if !report.scan.profile.is_empty() {
         cfg.risk.profile = report.scan.profile.clone();
     }
@@ -1578,6 +1580,9 @@ fn cmd_profiles(id: Option<&str>, lang: Lang) -> Result<i32> {
                 p.min_mlkem,
                 p.min_mldsa
             );
+            if p.hybrid_required {
+                println!("  {}", t(lang, "cli.profile_hybrid"));
+            }
             for m in p.milestones {
                 println!(
                     "  {}  {}",

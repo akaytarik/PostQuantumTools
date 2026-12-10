@@ -827,6 +827,10 @@ pub struct RiskSettings {
     pub crqc_year: u16,
     pub migration_years: u16,
     pub shelf_life: u16,
+    /// Definition of the `custom` profile, so later commands resolve it
+    /// without the configuration file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_profile: Option<crate::kb::profiles::CustomProfile>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

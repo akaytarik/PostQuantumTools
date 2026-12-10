@@ -73,6 +73,9 @@ pub struct RiskConfig {
     pub shelf_life: u16,
     /// Per-path data classification.
     pub assets: Vec<AssetClass>,
+    /// Organisation-specific deadlines and minimum strengths, used with
+    /// `profile = "custom"`.
+    pub custom_profile: Option<crate::kb::profiles::CustomProfile>,
 }
 
 impl Default for RiskConfig {
@@ -83,6 +86,7 @@ impl Default for RiskConfig {
             migration_years: 3,
             shelf_life: 5,
             assets: Vec::new(),
+            custom_profile: None,
         }
     }
 }
@@ -174,7 +178,8 @@ pub const TEMPLATE: &str = r#"# pqtools configuration — https://github.com/aka
 # rules = ["./pqtools-rules"]   # extra rule packs
 
 [risk]
-# Compliance profile: nist, cnsa2, eu, us-federal, uk, au, ca, tr
+# Compliance profile: nist, cnsa2, eu, us-federal, uk, au, ca, bsi, anssi, pci, tr
+# or "custom" with the [risk.custom_profile] section below
 profile = "nist"
 # Mosca's theorem: data is at risk when  shelf_life + migration_years > crqc_year - this year
 crqc_year = 2033
@@ -187,6 +192,20 @@ shelf_life = 5
 # path = "services/payments/**"
 # shelf_life = 10
 # criticality = "critical"
+
+# Your own deadlines and minimum strengths (select with profile = "custom");
+# every field left out comes from `base`.
+# [risk.custom_profile]
+# base = "nist"
+# name = "Acme Bank PQC policy"
+# kex_deadline = "2029-12-31"         # harvest-now-decrypt-later exposed key exchange
+# signature_deadline = "2031-12-31"
+# final_deadline = "2033-12-31"
+# min_aes_bits = 256                  # 128 | 192 | 256
+# min_hash_bits = 384                 # 224 | 256 | 384 | 512
+# min_mlkem = 1024                    # 512 | 768 | 1024
+# min_mldsa = 87                      # 44 | 65 | 87
+# hybrid_required = true              # stand-alone ML-KEM / ML-DSA fall short
 
 [policy]
 # Fail CI when a finding reaches this severity: critical, high, medium, low
