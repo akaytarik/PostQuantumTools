@@ -831,6 +831,7 @@ pub fn scan(target: &Path, opts: &ScanOptions) -> Result<ScanReport> {
     walk.hidden = true;
     walk.follow_links = false;
     walk.system = SYSTEM_TREES.iter().map(|s| s.to_string()).collect();
+    walk.changed_since = None;
     let sub = ScanOptions {
         targets: vec![root.clone()],
         walk,

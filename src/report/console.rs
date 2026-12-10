@@ -130,6 +130,9 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
             r.scan.duration_ms
         );
     }
+    if let Some(c) = &r.scan.changed_since {
+        let _ = writeln!(o, "{}: {}", t(lang, "report.changed_since"), c);
+    }
     let _ = writeln!(o);
     let _ = writeln!(
         o,

@@ -2,6 +2,7 @@
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Directories skipped unless `include_vendored` is set.
@@ -45,6 +46,9 @@ pub struct WalkOptions {
     /// package databases), not as source code or configuration: the system
     /// directories of a container image.
     pub system: Vec<String>,
+    /// Only files that differ from this git commit (plus untracked files):
+    /// `scan --changed-since`. Not applied inside container images.
+    pub changed_since: Option<String>,
 }
 
 impl Default for WalkOptions {
@@ -57,6 +61,7 @@ impl Default for WalkOptions {
             follow_links: false,
             exclude: Vec::new(),
             system: Vec::new(),
+            changed_since: None,
         }
     }
 }
@@ -90,6 +95,30 @@ pub struct Entry {
 
 /// Lists candidate files below `root` (or `root` itself if it is a file).
 pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
+    walk_only(root, opts, None)
+}
+
+/// [`walk`], keeping only the files in `only` (absolute canonical paths).
+pub fn walk_only(
+    root: &Path,
+    opts: &WalkOptions,
+    only: Option<&HashSet<PathBuf>>,
+) -> anyhow::Result<Vec<Entry>> {
+    let canonical_root = match only {
+        Some(_) => Some(std::fs::canonicalize(root)?),
+        None => None,
+    };
+    let selected = |path: &Path| match (only, &canonical_root) {
+        (Some(set), Some(croot)) => {
+            let rel = path.strip_prefix(root).unwrap_or(path);
+            if rel.as_os_str().is_empty() {
+                set.contains(croot)
+            } else {
+                set.contains(&croot.join(rel))
+            }
+        }
+        _ => true,
+    };
     let mut excludes: Vec<String> = opts.exclude.clone();
     if !opts.include_vendored {
         excludes.extend(DEFAULT_EXCLUDES.iter().map(|s| s.to_string()));
@@ -101,6 +130,9 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
     let system = build_globs(opts.system.clone())?;
     let mut out = Vec::new();
     if root.is_file() {
+        if !selected(root) {
+            return Ok(out);
+        }
         let size = root.metadata()?.len();
         let rel = root
             .file_name()
@@ -129,6 +161,9 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> anyhow::Result<Vec<Entry>> {
             continue;
         }
         let path = e.path();
+        if !selected(path) {
+            continue;
+        }
         let rel = path
             .strip_prefix(root)
             .unwrap_or(path)

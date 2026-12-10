@@ -217,6 +217,14 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         t(lang, "report.files"),
         r.scan.files_scanned
     );
+    if let Some(c) = &r.scan.changed_since {
+        let _ = writeln!(
+            o,
+            "| {} | `{}` |",
+            t(lang, "report.changed_since"),
+            c.replace('|', "\\|").replace('`', "'")
+        );
+    }
     let _ = writeln!(
         o,
         "\n## {}\n\n| | {} | |\n|---|---:|---|",

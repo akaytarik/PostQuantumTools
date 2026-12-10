@@ -2,6 +2,7 @@
 //! infrastructure-as-code and dependency manifests.
 
 pub mod binary;
+pub mod changed;
 pub mod config;
 pub mod deps;
 pub mod der;
@@ -272,7 +273,13 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
             }
             continue;
         }
-        let entries = walker::walk(target, &opts.walk)?;
+        let entries = match &opts.walk.changed_since {
+            Some(reference) => {
+                let (_, files) = changed::changed_files(target, reference)?;
+                walker::walk_only(target, &opts.walk, Some(&files))?
+            }
+            None => walker::walk(target, &opts.walk)?,
+        };
         let mut outputs: Vec<FileOutput> = entries
             .par_iter()
             .map(|e| {
@@ -431,5 +438,6 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
     report.scan.files_skipped = skipped.into_inner();
     report.scan.bytes_scanned = bytes.into_inner();
     report.scan.scanners = opts.scanners.names();
+    report.scan.changed_since = opts.walk.changed_since.clone();
     Ok(report)
 }

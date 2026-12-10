@@ -108,6 +108,15 @@ pub enum Command {
         #[arg(long, value_name = "PATH")]
         rules: Vec<PathBuf>,
     },
+    /// Check custom rule packs and run the samples written next to each rule
+    /// (`# expect: <code that must match>`, `# ok: <code that must not>`).
+    /// Exits with 1 when a pack does not load or a sample fails.
+    ValidateRules(ValidateRulesArgs),
+    /// Print a shell completion script: `pqtools completions bash > /etc/bash_completion.d/pqtools`.
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
     /// Evaluate Mosca's theorem: is data with this shelf life at risk?
     Mosca {
         /// Years the data must stay confidential (x).
@@ -120,6 +129,16 @@ pub enum Command {
         #[arg(long, default_value_t = 2033)]
         crqc_year: u16,
     },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ValidateRulesArgs {
+    /// Rule pack files or directories of `.toml` packs.
+    #[arg(required = true)]
+    pub paths: Vec<PathBuf>,
+    /// Output format: text or json.
+    #[arg(short, long, default_value = "text")]
+    pub format: String,
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -172,6 +191,10 @@ pub struct ScanArgs {
     /// Also scan vendored and build directories (node_modules, vendor, target ...).
     #[arg(long)]
     pub include_vendored: bool,
+    /// Only scan files that differ from this git commit, branch or tag (staged,
+    /// unstaged and untracked files included), e.g. origin/main in a pull request.
+    #[arg(long, value_name = "GIT_REF")]
+    pub changed_since: Option<String>,
     /// Scanners to run (source, keys, config, deps). Default: all.
     #[arg(long, value_delimiter = ',')]
     pub scanners: Vec<String>,
@@ -547,6 +570,14 @@ pub fn run(cli: Cli) -> Result<i32> {
         Command::Profiles { id } => cmd_profiles(id.as_deref(), lang),
         Command::Algorithms { status } => cmd_algorithms(status.as_deref(), lang),
         Command::Rules { language, rules } => cmd_rules(language.as_deref(), &rules),
+        Command::ValidateRules(a) => cmd_validate_rules(a, lang),
+        Command::Completions { shell } => {
+            let mut cmd = <Cli as clap::CommandFactory>::command();
+            let mut out = Vec::new();
+            clap_complete::generate(shell, &mut cmd, "pqtools", &mut out);
+            print_out(&String::from_utf8_lossy(&out))?;
+            Ok(0)
+        }
         Command::Mosca {
             shelf_life,
             migration,
@@ -650,6 +681,10 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
     };
     walk.exclude = cfg.scan.exclude.clone();
     walk.exclude.extend(a.exclude.iter().cloned());
+    if let Some(r) = &a.changed_since {
+        scan::changed::check_ref(r)?;
+        walk.changed_since = Some(r.clone());
+    }
     let mut extra_rules = cfg.scan.rules.clone();
     extra_rules.extend(a.rules.iter().cloned());
     let scanners = if a.scanners.is_empty() {
@@ -1617,6 +1652,17 @@ fn cmd_algorithms(status: Option<&str>, lang: Lang) -> Result<i32> {
         );
     }
     Ok(0)
+}
+
+fn cmd_validate_rules(a: ValidateRulesArgs, lang: Lang) -> Result<i32> {
+    let v = crate::validate::validate(&a.paths)?;
+    let body = match a.format.as_str() {
+        "text" => crate::validate::render_text(&v, lang),
+        "json" => serde_json::to_string_pretty(&v)? + "\n",
+        other => bail!("unknown format '{other}' (available: text, json)"),
+    };
+    print_out(&body)?;
+    Ok(if v.passed() { 0 } else { 1 })
 }
 
 fn cmd_rules(language: Option<&str>, extra: &[PathBuf]) -> Result<i32> {

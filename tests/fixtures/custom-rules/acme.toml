@@ -1,0 +1,30 @@
+# Example custom rule pack for `pqtools validate-rules` and `scan --rules`.
+# Samples next to each rule are run by validate-rules:
+#   # expect[...]: code the rule must report   (options: a language, alg=<id>)
+#   # ok: code the rule must not report
+languages = ["python"]
+
+[[rule]]
+id = "acme.crypto.legacy-digest"
+pattern = '''\bacme_crypto\.digest\(\s*["'](?P<alg>md5|sha1)["']'''
+algorithm = "{alg}"
+operation = "digest"
+api = "acme_crypto.digest"
+title.en = "Internal acme_crypto digest with {alg}"
+title.tr = "Dahili acme_crypto özeti {alg} ile"
+# expect: h = acme_crypto.digest("md5", body)
+# expect[alg=sha1]: h = acme_crypto.digest('sha1', body)
+# ok: h = acme_crypto.digest("sha256", body)
+# ok: # acme_crypto.digest("md5", body) is gone
+
+[[rule]]
+id = "acme.crypto.rsa-keygen"
+languages = ["python", "go"]
+pattern = '''\bacme_?crypto\.(?:new_rsa_key|NewRSAKey)\(\s*(?P<bits>\d{3,4})'''
+algorithm = "rsa"
+operation = "keygen"
+title.en = "Internal RSA-{bits} key generation"
+title.tr = "Dahili RSA-{bits} anahtar üretimi"
+# expect[alg=rsa]: key = acme_crypto.new_rsa_key(2048)
+# expect[go]: key, err := acmecrypto.NewRSAKey(3072)
+# ok: key = acme_crypto.new_mldsa_key(65)

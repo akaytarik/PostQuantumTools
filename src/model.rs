@@ -818,6 +818,10 @@ pub struct ScanMeta {
     /// Risk settings the report was assessed with (kept when it is re-rendered).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk: Option<RiskSettings>,
+    /// `scan --changed-since`: only files that differ from this git commit
+    /// (and untracked files) were read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_since: Option<String>,
 }
 
 /// The Mosca / profile inputs of an assessment.

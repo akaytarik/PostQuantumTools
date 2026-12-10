@@ -595,7 +595,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         g = esc(&s.grade),
         mc = meter_color(s.readiness_score),
     );
-    let tiles: [(String, String); 5] = [
+    let mut tiles: Vec<(String, String)> = vec![
         (
             format!(
                 "{} ({})",
@@ -612,6 +612,9 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         ),
         (t(lang, "report.files"), r.scan.files_scanned.to_string()),
     ];
+    if let Some(c) = &r.scan.changed_since {
+        tiles.push((t(lang, "report.changed_since"), c.clone()));
+    }
     for (l, v) in &tiles {
         let _ = write!(
             o,

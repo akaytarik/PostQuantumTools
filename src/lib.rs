@@ -22,3 +22,4 @@ pub mod scan;
 pub mod sizes;
 pub mod sniff;
 pub mod snippets;
+pub mod validate;

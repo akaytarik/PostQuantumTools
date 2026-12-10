@@ -1779,3 +1779,157 @@ fn custom_and_hybrid_mandatory_profiles() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("[risk.custom_profile]"));
 }
+
+#[test]
+fn changed_since_scans_only_the_files_a_change_touches() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(
+        root.join("legacy.py"),
+        "import hashlib\nh = hashlib.md5(b'x')\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("tls.go"),
+        "var c = tls.Config{MinVersion: tls.VersionTLS10}\n",
+    )
+    .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "base"]);
+    std::fs::write(
+        root.join("tls.go"),
+        "var c = tls.Config{MinVersion: tls.VersionTLS11}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("sign.py"),
+        "import hashlib\nh = hashlib.sha1(b'x')\n",
+    )
+    .unwrap();
+    let report = root.join("r.json");
+    let st = bin()
+        .arg("scan")
+        .arg(root)
+        .args(["-q", "--changed-since", "HEAD", "--fail-on", "never", "-o"])
+        .arg(&report)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let r = json(&report);
+    let mut paths: Vec<String> = r["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["location"]["path"].as_str().unwrap().to_string())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths, ["sign.py", "tls.go"]);
+    assert_eq!(r["scan"]["changed_since"], "HEAD");
+    assert_eq!(r["scan"]["files_scanned"], 2);
+
+    // Option-like and unknown references are refused (exit 2).
+    for bad in ["--output=x", "no-such-branch"] {
+        let o = bin()
+            .arg("scan")
+            .arg(root)
+            .args(["-q", &format!("--changed-since={bad}")])
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(2), "{bad}");
+    }
+}
+
+#[test]
+fn validate_rules_runs_inline_samples_and_completions_generate() {
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/custom-rules");
+    let o = bin().arg("validate-rules").arg(&pack).output().unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(0), "{text}");
+    assert!(text.contains("acme.crypto.legacy-digest"), "{text}");
+    assert!(text.contains("0 failed"), "{text}");
+
+    // A broken sample and a built-in id fail (exit 1), in Turkish too.
+    let dir = tempfile::tempdir().unwrap();
+    let src = std::fs::read_to_string(pack.join("acme.toml"))
+        .unwrap()
+        .replace(
+            "# ok: h = acme_crypto.digest(\"sha256\", body)",
+            "# ok: h = acme_crypto.digest(\"sha1\", body)",
+        )
+        .replace("\"acme.crypto.rsa-keygen\"", "\"py.hashlib.weak\"");
+    let bad = dir.path().join("bad.toml");
+    std::fs::write(&bad, src).unwrap();
+    let o = bin()
+        .args(["--lang", "tr", "validate-rules"])
+        .arg(&bad)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{text}");
+    assert!(text.contains("satır 17: # ok eşleşti"), "{text}");
+    assert!(text.contains("yerleşik"), "{text}");
+    let o = bin()
+        .args(["validate-rules", "-f", "json"])
+        .arg(&bad)
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["summary"]["failed"], 2);
+    assert_eq!(
+        v["packs"][0]["rules"][1]["errors"][0]["args"]["id"],
+        "py.hashlib.weak"
+    );
+
+    // The validated pack also loads into a scan.
+    let src_dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        src_dir.path().join("app.py"),
+        "import acme_crypto\nh = acme_crypto.digest(\"md5\", body)\n",
+    )
+    .unwrap();
+    let out = src_dir.path().join("r.json");
+    let st = bin()
+        .arg("scan")
+        .arg(src_dir.path())
+        .args(["-q", "--fail-on", "never", "--rules"])
+        .arg(&pack)
+        .arg("-o")
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    assert!(rule_ids(&json(&out)).contains(&"acme.crypto.legacy-digest".to_string()));
+
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let o = bin().args(["completions", shell]).output().unwrap();
+        assert!(o.status.success(), "{shell}");
+        let s = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            s.contains("validate-rules") && s.contains("changed-since"),
+            "{shell}"
+        );
+    }
+    assert_eq!(
+        bin()
+            .args(["completions", "tcsh"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+}
