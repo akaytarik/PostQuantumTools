@@ -19,4 +19,6 @@ pub mod probe;
 pub mod report;
 pub mod risk;
 pub mod scan;
+pub mod sizes;
 pub mod sniff;
+pub mod snippets;

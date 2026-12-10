@@ -206,6 +206,23 @@ wave_label = "Dalga"
 readiness_after = "Dalga sonrası hazırlık"
 remaining = "Açık kalan"
 owners = "Sahipler"
+size_label = "Boyut"
+before = "Önce"
+after_code = "Sonra"
+examples = "Boyut etkisi ve kod örnekleri"
+
+[plan.size]
+signature = "imza"
+public-key = "açık anahtar"
+ciphertext = "şifreli metin"
+client-share = "istemci anahtar payı"
+server-share = "sunucu anahtar payı"
+jwt = "JWT: {alg} ile bir belirteç yaklaşık {kb} KB'a (base64url) çıkar — 4 KB'lık çerez sınırını ve birçok proxy ile yük dengeleyicinin 8 KB'lık istek başlığı sınırını kontrol edin."
+cookie = "Çerezler en fazla 4.096 bayt taşır: post-kuantum imzalı oturumları sunucu tarafında tutun veya opak bir oturum kimliği gönderin."
+db = "{from} baytlık imzalara göre boyutlandırılmış veritabanı sütunları, protobuf/ASN.1 alanları ve sabit arabellekler (ör. BINARY(64), VARCHAR(255)) {to} bayt alabilmelidir."
+handshake = "ClientHello yaklaşık {n} bayta çıkar ve iki TCP segmentine yayılır: tek paketlik ClientHello bekleyen ara cihazlar onu düşürebilir — `pqtools probe` ile kontrol edin."
+chain = "Her {alg} sertifikası yaklaşık {kb} KB anahtar ve imza taşır; üç sertifikalık bir zincir her tam el sıkışmaya yaklaşık {chain} KB ekler (QUIC'in 3× büyütme sınırı bir tur gecikmeye yol açabilir)."
+kem = "Saklanan veya iletilen anahtar taşıma değerleri mesaj başına {from} bayttan {to} bayta çıkar: mesaj boyutu sınırlarını, sütunları ve sabit arabellekleri kontrol edin."
 
 [diff]
 title = "post-kuantum hazırlığındaki değişim"

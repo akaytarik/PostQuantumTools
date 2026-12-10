@@ -71,6 +71,12 @@ pub struct WorkItem {
     /// CODEOWNERS owners of the files, the one with most findings first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<String>,
+    /// How much larger signatures, keys and key shares become.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_impact: Option<crate::sizes::SizeImpact>,
+    /// The line found next to its post-quantum equivalent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_example: Option<crate::snippets::CodeExample>,
 }
 
 /// Owners of a group of findings, by number of findings (then name).
@@ -228,6 +234,9 @@ fn loc_string(f: &Finding) -> String {
 }
 
 pub fn build(report: &ScanReport, lang: Lang) -> Plan {
+    let profile = crate::kb::profiles::get(&report.scan.profile)
+        .or_else(|| crate::kb::profiles::get("nist"))
+        .expect("built-in nist profile");
     let mut groups: BTreeMap<(WaveId, String, String, String), Vec<&Finding>> = BTreeMap::new();
     for f in report.active_findings().filter(|f| f.status.needs_action()) {
         let key = (
@@ -264,6 +273,13 @@ pub fn build(report: &ScanReport, lang: Lang) -> Plan {
         let lead = fs.iter().max_by_key(|f| f.score).copied().unwrap_or(fs[0]);
         let deadline = fs.iter().filter_map(|f| f.deadline.clone()).min();
         let auto_fix = crate::fix::is_fixable(&rule_id);
+        let size_impact = crate::sizes::impact(lead, &fs, profile, lang);
+        // The example's "before" is the highest-scoring finding that has a source line.
+        let code_example = fs
+            .iter()
+            .filter(|f| f.location.snippet.is_some())
+            .max_by_key(|f| f.score)
+            .and_then(|f| crate::snippets::example(f, profile));
         let item = WorkItem {
             rule_id,
             algorithm,
@@ -285,6 +301,8 @@ pub fn build(report: &ScanReport, lang: Lang) -> Plan {
             finding_ids: fs.iter().map(|f| f.id.clone()).collect(),
             auto_fix,
             owners: owners_of(&fs),
+            size_impact,
+            code_example,
         };
         let w = &mut waves[WaveId::ALL.iter().position(|x| *x == wave).unwrap_or(4)];
         w.items.push(item);
@@ -420,6 +438,27 @@ pub fn render_text(p: &Plan, lang: Lang) -> String {
                     it.owners.join(", ")
                 );
             }
+            if let Some(s) = &it.size_impact {
+                let _ = writeln!(
+                    o,
+                    "     {}: {}",
+                    t(lang, "plan.size_label"),
+                    crate::sizes::render(s, lang)
+                );
+                for w in &s.warnings {
+                    let _ = writeln!(o, "       ! {w}");
+                }
+            }
+            if let Some(e) = &it.code_example {
+                let _ = writeln!(o, "     {} ({}):", t(lang, "plan.before"), e.language);
+                for l in e.before.lines() {
+                    let _ = writeln!(o, "       - {l}");
+                }
+                let _ = writeln!(o, "     {}:", t(lang, "plan.after_code"));
+                for l in e.after.lines() {
+                    let _ = writeln!(o, "       + {l}");
+                }
+            }
         }
         o.push('\n');
     }
@@ -529,8 +568,58 @@ pub fn render_markdown(p: &Plan, lang: Lang) -> String {
             );
         }
         o.push('\n');
+        let detailed: Vec<&WorkItem> = w
+            .items
+            .iter()
+            .filter(|it| it.size_impact.is_some() || it.code_example.is_some())
+            .collect();
+        if !detailed.is_empty() {
+            let _ = writeln!(o, "### {}\n", t(lang, "plan.examples"));
+            for it in detailed {
+                let _ = writeln!(
+                    o,
+                    "**{}** · {}\n",
+                    crate::report::markdown::cell(&it.algorithm),
+                    crate::report::markdown::code(&it.rule_id)
+                );
+                if let Some(s) = &it.size_impact {
+                    let _ = writeln!(
+                        o,
+                        "- {}: {}",
+                        t(lang, "plan.size_label"),
+                        crate::sizes::render(s, lang)
+                    );
+                    for warn in &s.warnings {
+                        let _ = writeln!(o, "- ⚠ {warn}");
+                    }
+                    o.push('\n');
+                }
+                if let Some(e) = &it.code_example {
+                    let fence = md_fence_lang(&e.language);
+                    let _ = writeln!(
+                        o,
+                        "{} ({}):\n\n```{fence}\n{}\n```\n\n{}:\n\n```{fence}\n{}\n```\n",
+                        t(lang, "plan.before"),
+                        e.language,
+                        e.before.replace("```", "``\u{200b}`"),
+                        t(lang, "plan.after_code"),
+                        e.after
+                    );
+                }
+            }
+        }
     }
     o
+}
+
+/// Info string for a fenced code block.
+fn md_fence_lang(l: &str) -> &str {
+    match l {
+        "nginx" | "apache" | "haproxy" | "openssl" | "sshd" | "postgresql" => "",
+        "envoy" => "yaml",
+        "shell" => "sh",
+        other => other,
+    }
 }
 
 #[cfg(test)]

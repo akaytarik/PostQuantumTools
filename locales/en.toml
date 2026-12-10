@@ -208,6 +208,23 @@ wave_label = "Wave"
 readiness_after = "Readiness after"
 remaining = "Still open"
 owners = "Owners"
+size_label = "Size"
+before = "Before"
+after_code = "After"
+examples = "Size impact and code examples"
+
+[plan.size]
+signature = "signature"
+public-key = "public key"
+ciphertext = "ciphertext"
+client-share = "client key share"
+server-share = "server key share"
+jwt = "JWT: with {alg} a token grows to about {kb} KB (base64url) — check the 4 KB cookie limit and the 8 KB request-header limit of many proxies and load balancers."
+cookie = "Cookies hold at most 4,096 bytes: keep post-quantum signed sessions server-side or send an opaque session id."
+db = "Database columns, protobuf/ASN.1 fields and fixed buffers sized for {from}-byte signatures (e.g. BINARY(64), VARCHAR(255)) must hold {to} bytes."
+handshake = "The ClientHello grows to about {n} bytes and spans two TCP segments: middleboxes that expect a one-packet ClientHello may drop it — check with `pqtools probe`."
+chain = "Each {alg} certificate carries about {kb} KB of key and signature; a three-certificate chain adds about {chain} KB to every full handshake (QUIC's 3× amplification limit may cost a round trip)."
+kem = "Stored or transmitted key-transport values grow from {from} to {to} bytes per message: check message size limits, columns and fixed buffers."
 
 [diff]
 title = "change in post-quantum readiness"
