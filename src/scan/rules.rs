@@ -1,7 +1,8 @@
 //! Declarative detection rules (TOML rule packs).
 //!
 //! Rule packs are embedded from `rules/*.toml`; additional packs can be loaded
-//! at runtime with `--rules <dir|file>`. See `docs/rules.md` for the format.
+//! at runtime with `--rules <dir|file>`. See `docs/writing-rules.md` for the
+//! format and `docs/rules.md` for the reference of every built-in rule.
 
 use super::lang::Language;
 use crate::i18n::LText;
@@ -266,6 +267,29 @@ fn compile(def: RuleDef, pack: &str, default_langs: &[String]) -> Result<Rule> {
         note: def.note,
         tags: def.tags,
     })
+}
+
+/// Ids of the rules in the embedded packs, read once without compiling any
+/// pattern.
+pub fn builtin_pack_ids() -> &'static std::collections::HashSet<String> {
+    #[derive(Deserialize)]
+    struct Ids {
+        #[serde(default)]
+        rule: Vec<IdOnly>,
+    }
+    #[derive(Deserialize)]
+    struct IdOnly {
+        id: String,
+    }
+    static IDS: std::sync::LazyLock<std::collections::HashSet<String>> =
+        std::sync::LazyLock::new(|| {
+            BUILTIN_PACKS
+                .iter()
+                .filter_map(|(_, src)| toml::from_str::<Ids>(src).ok())
+                .flat_map(|p| p.rule.into_iter().map(|r| r.id))
+                .collect()
+        });
+    &IDS
 }
 
 /// Parses one rule pack.

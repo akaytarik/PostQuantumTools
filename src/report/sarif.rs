@@ -7,6 +7,30 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 const INFO_URI: &str = "https://github.com/akaytarik/PostQuantumTools";
+/// `HEAD` follows the repository's default branch, whatever its name.
+const DOCS_URI: &str = "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs";
+
+/// Where a rule is documented: its entry in the rule reference for built-in
+/// rules, the rule-writing guide for a custom pack's.
+fn help_uri(rule_id: &str) -> String {
+    if crate::scan::rules::builtin_pack_ids().contains(rule_id)
+        || crate::explain::BUILTIN_RULES.contains(&rule_id)
+    {
+        format!("{DOCS_URI}/rules.md#{}", github_anchor(rule_id))
+    } else {
+        format!("{DOCS_URI}/writing-rules.md")
+    }
+}
+
+/// The anchor GitHub gives the heading `` ### `rule_id` `` in
+/// `docs/rules.md`: lower case, punctuation other than `-` and `_` dropped.
+fn github_anchor(rule_id: &str) -> String {
+    rule_id
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
 
 /// One SARIF rule describes every result of a pqtools rule, so its text is
 /// derived from all of them: the algorithm family when the rule only ever
@@ -87,7 +111,7 @@ fn rule_entry(rule_id: &str, findings: &[&Finding], lang: Lang) -> Value {
         "shortDescription": { "text": short },
         "fullDescription": { "text": full },
         "help": { "text": help.clone(), "markdown": help },
-        "helpUri": format!("{INFO_URI}/blob/main/docs/writing-rules.md"),
+        "helpUri": help_uri(rule_id),
         "defaultConfiguration": { "level": worst.severity.sarif_level() },
         "properties": {
             "tags": tags,
@@ -262,11 +286,21 @@ mod tests {
         let single = rule("single");
         let text = single["shortDescription"]["text"].as_str().unwrap();
         assert!(text.contains("RSA") && !text.contains("1024"), "{text}");
+        // Rules of a custom pack link to the rule-writing guide, built-in
+        // rules to their entry in the reference.
         assert!(
             single["helpUri"]
                 .as_str()
                 .unwrap()
-                .ends_with("/blob/main/docs/writing-rules.md")
+                .ends_with("/blob/HEAD/docs/writing-rules.md")
+        );
+        assert_eq!(
+            help_uri("conf.nginx.ecdh-curve"),
+            format!("{DOCS_URI}/rules.md#confnginxecdh-curve")
+        );
+        assert_eq!(
+            help_uri("net.server-declined-pq"),
+            format!("{DOCS_URI}/rules.md#netserver-declined-pq")
         );
 
         let results = run["results"].as_array().unwrap();
