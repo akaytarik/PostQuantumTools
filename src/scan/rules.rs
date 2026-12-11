@@ -11,6 +11,7 @@ use regex::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// Embedded rule packs (name, TOML source).
 pub static BUILTIN_PACKS: &[(&str, &str)] = &[
@@ -128,9 +129,21 @@ pub struct Rule {
 }
 
 /// All rules, indexed by language with a `RegexSet` prefilter per language.
+///
+/// A prefilter is compiled the first time a file of its language is scanned:
+/// most repositories use a handful of the 31 languages, and commands that
+/// only list or explain rules need none, so start-up stays fast.
 pub struct RuleSet {
     pub rules: Vec<Rule>,
-    by_lang: HashMap<Language, (Vec<usize>, RegexSet)>,
+    by_lang: HashMap<Language, Prefilter>,
+}
+
+struct Prefilter {
+    /// Indices into `RuleSet::rules`.
+    idx: Vec<usize>,
+    /// `None` when the set could not be built (size limit): every rule of the
+    /// language is then a candidate, which is slower but finds the same.
+    set: OnceLock<Option<RegexSet>>,
 }
 
 fn build_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
@@ -268,10 +281,13 @@ pub fn parse_pack(name: &str, src: &str) -> Result<Vec<Rule>> {
 impl RuleSet {
     /// Builds the rule set from the embedded packs plus optional extra files/directories.
     pub fn load(extra: &[impl AsRef<Path>]) -> Result<Self> {
-        let mut rules = Vec::new();
-        for (name, src) in BUILTIN_PACKS {
-            rules.extend(parse_pack(name, src)?);
-        }
+        use rayon::prelude::*;
+        // Packs compile in parallel; the order of the rules stays the same.
+        let packs: Vec<Vec<Rule>> = BUILTIN_PACKS
+            .par_iter()
+            .map(|(name, src)| parse_pack(name, src))
+            .collect::<Result<_>>()?;
+        let mut rules: Vec<Rule> = packs.into_iter().flatten().collect();
         for p in extra {
             let p = p.as_ref();
             let files: Vec<std::path::PathBuf> = if p.is_dir() {
@@ -306,31 +322,44 @@ impl RuleSet {
                 by_lang.entry(*l).or_default().push(i);
             }
         }
-        let mut compiled = HashMap::new();
-        for (lang, idx) in by_lang {
-            let set = RegexSetBuilder::new(idx.iter().map(|&i| rules[i].regex.as_str()))
-                .case_insensitive(true)
-                .multi_line(true)
-                .size_limit(200 * (1 << 20))
-                .build()
-                .context("building rule prefilter")?;
-            compiled.insert(lang, (idx, set));
-        }
-        Ok(RuleSet {
-            rules,
-            by_lang: compiled,
-        })
+        let by_lang = by_lang
+            .into_iter()
+            .map(|(lang, idx)| {
+                (
+                    lang,
+                    Prefilter {
+                        idx,
+                        set: OnceLock::new(),
+                    },
+                )
+            })
+            .collect();
+        Ok(RuleSet { rules, by_lang })
     }
 
     /// Rules for a language that match somewhere in `text`.
     pub fn candidates(&self, lang: Language, text: &str) -> Vec<&Rule> {
-        let Some((idx, set)) = self.by_lang.get(&lang) else {
+        let Some(pf) = self.by_lang.get(&lang) else {
             return Vec::new();
         };
-        set.matches(text)
-            .into_iter()
-            .map(|m| &self.rules[idx[m]])
-            .collect()
+        let set = pf.set.get_or_init(|| {
+            // Case-insensitive for every rule: a prefilter may only ever
+            // match more than the rules themselves.
+            RegexSetBuilder::new(pf.idx.iter().map(|&i| self.rules[i].regex.as_str()))
+                .case_insensitive(true)
+                .multi_line(true)
+                .size_limit(200 * (1 << 20))
+                .build()
+                .ok()
+        });
+        match set {
+            Some(set) => set
+                .matches(text)
+                .into_iter()
+                .map(|m| &self.rules[pf.idx[m]])
+                .collect(),
+            None => pf.idx.iter().map(|&i| &self.rules[i]).collect(),
+        }
     }
 
     pub fn len(&self) -> usize {

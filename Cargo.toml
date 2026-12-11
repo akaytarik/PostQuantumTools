@@ -58,3 +58,9 @@ tempfile = "3.27.0"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Dependencies (regex above all) optimised in debug and test builds: the
+# CLI tests run the binary dozens of times. pqtools itself stays unoptimised
+# for debugging.
+[profile.dev.package."*"]
+opt-level = 2
