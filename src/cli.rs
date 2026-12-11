@@ -903,11 +903,21 @@ fn cmd_sniff(a: SniffArgs, lang: Lang, color: bool) -> Result<i32> {
     let mut report = crate::sniff::run(&a.inputs, &opts)?;
     if !a.out.quiet {
         for i in &report.issues {
+            // A capture that was read up to a damaged record is a source,
+            // not a skipped file.
+            let partial = report
+                .traffic
+                .as_ref()
+                .is_some_and(|t| t.sources.contains(&i.target));
             eprintln!(
                 "{}",
                 tf(
                     lang,
-                    "cli.sniff_skipped",
+                    if partial {
+                        "cli.sniff_partial"
+                    } else {
+                        "cli.sniff_skipped"
+                    },
                     &[
                         ("path", &report::console::terminal_safe(&i.target)),
                         ("error", &report::console::terminal_safe(&i.message)),
