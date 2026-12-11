@@ -23,7 +23,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#certpublic-key",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -52,7 +52,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#confciphersstatic-rsa",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -81,7 +81,7 @@
                 "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
                 "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#confnginxecdh-curve",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -110,7 +110,7 @@
                 "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
                 "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#confnginxprotocols-legacy",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -139,7 +139,7 @@
                 "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
                 "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#confnginxprotocols-no13",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -168,7 +168,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#deplibrary",
               "defaultConfiguration": {
                 "level": "note"
               },
@@ -197,7 +197,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#deplibrary-upgrade",
               "defaultConfiguration": {
                 "level": "note"
               },
@@ -226,7 +226,7 @@
                 "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
                 "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#depruntime-outdated",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -255,7 +255,7 @@
                 "text": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly.",
                 "markdown": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#javajcakeypairgenerator",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -284,7 +284,7 @@
                 "text": "Plan the move to ML-DSA-65 (FIPS 204), or composite ML-DSA + ECDSA certificates during the transition. Long-lived trust anchors and firmware/code signing should be prioritised (SLH-DSA, LMS/XMSS).",
                 "markdown": "Plan the move to ML-DSA-65 (FIPS 204), or composite ML-DSA + ECDSA certificates during the transition. Long-lived trust anchors and firmware/code signing should be prioritised (SLH-DSA, LMS/XMSS)."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#javajcasignature",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -313,7 +313,7 @@
                 "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
                 "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#javajssesslcontext-legacy",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -342,7 +342,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#jsjwtalgorithm",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -371,7 +371,7 @@
                 "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
                 "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#jsnodeecdh",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -400,7 +400,7 @@
                 "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
                 "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#jsnodetls-minversion",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -429,7 +429,7 @@
                 "text": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding.",
                 "markdown": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). If used only as a non-security checksum, document and suppress the finding."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#jsnodeweak-hash",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -458,7 +458,7 @@
                 "text": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly.",
                 "markdown": "Determine whether the key is used for signatures (→ ML-DSA) or key agreement (→ ML-KEM / hybrid X25519MLKEM768) and plan the migration accordingly."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pycryptographyec-keygen",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -487,7 +487,7 @@
                 "text": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing.",
                 "markdown": "Use a hybrid key exchange: X25519MLKEM768 (TLS 1.3, RFC 10024), mlkem768x25519-sha256 (SSH) or ML-KEM in IKEv2 (RFC 9370). For application-level encryption use HPKE with ML-KEM / X-Wing."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pycryptographyecdh",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -516,7 +516,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pycryptographyrsa-keygen",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -545,7 +545,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pycryptographyrsa-padding",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -574,7 +574,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pycryptographyrsa-pss",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -603,7 +603,7 @@
                 "text": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out.",
                 "markdown": "Replace with SHA-256 (SHA-384/512 for CNSA 2.0). HMAC-SHA1 is not broken but should be phased out."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pycryptographyweak-hash",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -632,7 +632,7 @@
                 "text": "Follow the replacement and deadline given in each result. Inline suppression: add `pqtools:ignore[py.hashlib.weak]` on the line.",
                 "markdown": "Follow the replacement and deadline given in each result. Inline suppression: add `pqtools:ignore[py.hashlib.weak]` on the line."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#pyhashlibweak",
               "defaultConfiguration": {
                 "level": "error"
               },
@@ -661,7 +661,7 @@
                 "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
                 "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#tfawslb-default-ssl-policy",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -690,7 +690,7 @@
                 "text": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.",
                 "markdown": "Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#tfawslb-ssl-policy",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -719,7 +719,7 @@
                 "text": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction.",
                 "markdown": "For encryption / key transport move to ML-KEM-768 (FIPS 203), ideally in a hybrid construction (e.g. X25519MLKEM768 in TLS 1.3, HPKE with ML-KEM). For signatures move to ML-DSA-65 (FIPS 204); use SLH-DSA (FIPS 205) or LMS/XMSS for long-lived roots and firmware signing. Keep keys ≥ 3072 bit until migrated and isolate RSA behind a crypto-agile abstraction."
               },
-              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/main/docs/writing-rules.md",
+              "helpUri": "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/docs/rules.md#tftlsprivate-key",
               "defaultConfiguration": {
                 "level": "warning"
               },
@@ -926,7 +926,7 @@
           "ruleId": "conf.nginx.protocols-legacy",
           "level": "error",
           "message": {
-            "text": "TLS 1.1 configured (nginx). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-10)"
+            "text": "TLS 1.1 configured (nginx). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-11)"
           },
           "locations": [
             {
@@ -962,7 +962,7 @@
           "ruleId": "java.jsse.sslcontext-legacy",
           "level": "error",
           "message": {
-            "text": "TLS 1.1 configured (JSSE SSLContext). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-10)"
+            "text": "TLS 1.1 configured (JSSE SSLContext). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-11)"
           },
           "locations": [
             {
@@ -998,7 +998,7 @@
           "ruleId": "py.cryptography.weak-hash",
           "level": "error",
           "message": {
-            "text": "SHA-1 hash (pyca/cryptography). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
+            "text": "SHA-1 hash (pyca/cryptography). Replace with: SHA-256 / SHA-384 (deadline 2026-12-11)"
           },
           "locations": [
             {
@@ -1106,7 +1106,7 @@
           "ruleId": "js.node.tls-minversion",
           "level": "error",
           "message": {
-            "text": "TLS 1.0 configured (node:tls). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-10)"
+            "text": "TLS 1.0 configured (node:tls). Replace with: TLS 1.3 + X25519MLKEM768 (deadline 2026-12-11)"
           },
           "locations": [
             {
@@ -1178,7 +1178,7 @@
           "ruleId": "py.hashlib.weak",
           "level": "error",
           "message": {
-            "text": "SHA-1 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
+            "text": "SHA-1 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-11)"
           },
           "locations": [
             {
@@ -1429,7 +1429,7 @@
           "ruleId": "js.node.weak-hash",
           "level": "warning",
           "message": {
-            "text": "MD5 hash (node:crypto). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
+            "text": "MD5 hash (node:crypto). Replace with: SHA-256 / SHA-384 (deadline 2026-12-11)"
           },
           "locations": [
             {
@@ -1642,7 +1642,7 @@
           "ruleId": "py.hashlib.weak",
           "level": "note",
           "message": {
-            "text": "MD5 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-10)"
+            "text": "MD5 hash (hashlib). Replace with: SHA-256 / SHA-384 (deadline 2026-12-11)"
           },
           "locations": [
             {
