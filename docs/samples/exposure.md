@@ -45,4 +45,4 @@ _… and 14 more (use --format json for all)_
 - Expected: 0.6 of 16 other quantum-vulnerable finding(s) are still in use when a CRQC exists.
 - 6 finding(s) use cryptography that is already broken: exposed today, whatever the quantum timeline.
 
-_A model, not a forecast: expert-survey ranges, log-normal arrival times, no CRQC before 2026-12-10. Brackets read the survey from its most optimistic to its most pessimistic answers. Change the assumptions with --shelf-life, --migration-years, --crqc-10y and --crqc-15y._
+_A model, not a forecast: expert-survey ranges, log-normal arrival times, no CRQC before 2026-12-11. Brackets read the survey from its most optimistic to its most pessimistic answers. Change the assumptions with --shelf-life, --migration-years, --crqc-10y and --crqc-15y._

@@ -45,4 +45,4 @@ _… ve 14 bulgu daha (tamamı için --format json)_
 - Beklenen: kuantuma açık diğer 16 bulgudan 0,6 tanesi, CRQC ortaya çıktığında hâlâ kullanımda olur.
 - 6 bulgu zaten kırılmış kriptografi kullanıyor: kuantum takviminden bağımsız olarak bugün açık.
 
-_Bu bir kehanet değil, bir modeldir: uzman anketi aralıkları, log-normal ortaya çıkış süresi ve 2026-12-10 tarihine kadar CRQC olmadığı varsayımı. Parantez içindeki aralık, anketin en iyimser ve en kötümser okumasıdır. Varsayımları --shelf-life, --migration-years, --crqc-10y ve --crqc-15y ile değiştirebilirsiniz._
+_Bu bir kehanet değil, bir modeldir: uzman anketi aralıkları, log-normal ortaya çıkış süresi ve 2026-12-11 tarihine kadar CRQC olmadığı varsayımı. Parantez içindeki aralık, anketin en iyimser ve en kötümser okumasıdır. Varsayımları --shelf-life, --migration-years, --crqc-10y ve --crqc-15y ile değiştirebilirsiniz._

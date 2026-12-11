@@ -37,7 +37,9 @@ note.en = "Use acme_sign_mldsa() from acme-crypto 4.0."
 | `hash` | a second finding `<rule>#hash` is added when the hash is broken or weak |
 
 Other named groups are stored in the finding's context and can be used in
-titles as `{name}`.
+titles as `{name}`. A regex cannot use a name twice, so alternatives of one
+value are numbered (`len`, `len2`, `len3` …): reserved groups match by prefix,
+and other numbered groups share the context key of their base name.
 
 ## Optional keys
 

@@ -785,3 +785,46 @@ fn inline_ignore_in_keys_config_and_deps() {
             .starts_with("VERIFY_KEY = ")
     );
 }
+
+/// Windows checkouts get CRLF line ends: every fixture must give the same
+/// findings, at the same lines and columns, with `\r\n` as with `\n`.
+#[test]
+fn crlf_files_give_the_same_findings() {
+    let rules = RuleSet::load(&[] as &[&str]).unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rules");
+    let key = |f: &pqtools::model::Finding| {
+        (
+            f.rule_id.clone(),
+            f.algorithm.name.clone(),
+            f.location.line,
+            f.location.column,
+            f.location.snippet.clone(),
+        )
+    };
+    let mut differ = Vec::new();
+    for e in std::fs::read_dir(&dir).unwrap().flatten() {
+        let p = e.path();
+        let Some(l) = lang::detect(&p) else { continue };
+        let lf = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        let a: BTreeSet<_> = source::scan_text(&rules, l, &name, &lf, Lang::En)
+            .findings
+            .iter()
+            .map(key)
+            .collect();
+        let b: BTreeSet<_> = source::scan_text(&rules, l, &name, &crlf, Lang::En)
+            .findings
+            .iter()
+            .map(key)
+            .collect();
+        if a != b {
+            differ.push((
+                name,
+                a.difference(&b).cloned().collect::<Vec<_>>(),
+                b.difference(&a).cloned().collect::<Vec<_>>(),
+            ));
+        }
+    }
+    assert!(differ.is_empty(), "LF vs CRLF differ: {differ:#?}");
+}

@@ -14,7 +14,7 @@
 
 These algorithms are already broken classically. Replace them before any post-quantum work: they are exploitable today.
 
-**Deadline:** 2026-12-10
+**Deadline:** 2026-12-11
 
 | Effort (S/M/L) | Algorithm | Rule | Replace with | Findings | Location |
 |---|---|---|---|---:|---|

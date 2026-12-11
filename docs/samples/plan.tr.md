@@ -14,7 +14,7 @@
 
 Bu algoritmalar klasik olarak zaten kırık. Post-kuantum çalışmasından önce değiştirin: bugün istismar edilebilirler.
 
-**Son tarih:** 2026-12-10
+**Son tarih:** 2026-12-11
 
 | Efor (K/O/B) | Algoritma | Kural | Yerine | Bulgular | Konum |
 |---|---|---|---|---:|---|

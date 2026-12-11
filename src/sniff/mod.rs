@@ -283,9 +283,22 @@ pub fn run(inputs: &[PathBuf], opts: &SniffOptions) -> anyhow::Result<ScanReport
         match capture::open(f) {
             Ok((r, capture::Kind::Pcap | capture::Kind::PcapNg)) => {
                 match read_capture(r, &mut an, &mut agg) {
-                    Ok(()) => {
+                    Ok((n, cut)) => {
                         report.scan.files_scanned += 1;
-                        sources.push(name);
+                        sources.push(name.clone());
+                        // A capture copied while tcpdump was still writing, or
+                        // damaged at the end, keeps the packets before the
+                        // damage; the issue says where reading stopped.
+                        if let Some(e) = cut {
+                            report.issues.push(ScanIssue {
+                                target: name,
+                                message: crate::i18n::tf(
+                                    opts.lang,
+                                    "cli.sniff_cut_short",
+                                    &[("n", &n.to_string()), ("error", &e.to_string())],
+                                ),
+                            });
+                        }
                     }
                     Err(e) => fail(&mut report, name, &e),
                 }
@@ -408,13 +421,26 @@ fn is_input_name(p: &Path) -> bool {
 }
 
 /// Streams a capture through the analyzer; finished sessions go to `agg`.
+///
+/// Returns the number of packets read and, when a damaged or cut-off record
+/// stops reading after at least one packet, the error that stopped it: the
+/// packets before it are kept, as Wireshark does. A capture whose header or
+/// first record cannot be read is an error.
 fn read_capture(
     r: Box<dyn std::io::BufRead>,
     an: &mut flows::Analyzer,
     agg: &mut Aggregator,
-) -> std::io::Result<()> {
+) -> std::io::Result<(u64, Option<std::io::Error>)> {
     let mut rd = capture::Reader::new(r)?;
-    while let Some(p) = rd.next_packet()? {
+    let mut n = 0u64;
+    loop {
+        let p = match rd.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => return Ok((n, None)),
+            Err(e) if n > 0 => return Ok((n, Some(e))),
+            Err(e) => return Err(e),
+        };
+        n += 1;
         if let Some(seg) = packet::decode(p.linktype, &p.data) {
             an.packet(p.ts, &seg);
         }
@@ -422,7 +448,6 @@ fn read_capture(
             agg.add(&s);
         }
     }
-    Ok(())
 }
 
 #[derive(Default)]
@@ -1066,6 +1091,39 @@ mod tests {
         assert_eq!(classify(&s).1, Blame::Client, "lists beat versions");
         s.kex = Some("mlkem768x25519-sha256".into());
         assert_eq!(classify(&s).0, Kex::Pq);
+    }
+
+    /// A capture cut off in the middle of a record (copied while tcpdump was
+    /// still writing) keeps every packet before the cut.
+    #[test]
+    fn cut_off_capture_keeps_the_packets_before_the_cut() {
+        let gz = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/sniff/lab.pcapng.gz"
+        ))
+        .unwrap();
+        let clean = capture::gunzip(&gz, 1 << 24).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("whole.pcapng");
+        std::fs::write(&whole, &clean).unwrap();
+        let cut = dir.path().join("cut.pcapng");
+        std::fs::write(&cut, &clean[..clean.len() - 5]).unwrap();
+        let full = run(std::slice::from_ref(&whole), &SniffOptions::default()).unwrap();
+        let part = run(std::slice::from_ref(&cut), &SniffOptions::default()).unwrap();
+        assert!(full.issues.is_empty());
+        assert_eq!(part.issues.len(), 1, "{:?}", part.issues);
+        assert!(
+            part.issues[0].message.contains("cut-off"),
+            "{:?}",
+            part.issues
+        );
+        let (f, p) = (full.traffic.unwrap(), part.traffic.unwrap());
+        assert_eq!(p.sources.len(), 1);
+        assert_eq!(p.packets + 1, f.packets);
+        assert!(p.sessions > 0);
+        // Nothing readable at all is still an error.
+        std::fs::write(&cut, &clean[..40]).unwrap();
+        assert!(run(std::slice::from_ref(&cut), &SniffOptions::default()).is_err());
     }
 
     /// Captures come from anywhere: no corruption of a real one may panic.

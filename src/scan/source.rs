@@ -133,6 +133,16 @@ pub struct FileResult {
 /// Scans one text file with the rule set.
 pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lang) -> FileResult {
     let mut out = FileResult::default();
+    // Rule patterns are written for `\n` line ends (`\n\s*-` in YAML lists,
+    // `$` before a newline). A CRLF file is matched as if it had them: only
+    // the `\r` before each `\n` goes, so line numbers and columns stay put.
+    let lf;
+    let raw = if raw.contains("\r\n") {
+        lf = raw.replace("\r\n", "\n");
+        lf.as_str()
+    } else {
+        raw
+    };
     let stripped = strip_comments(lang, raw);
     let cands = rules.candidates(lang, &stripped);
     if cands.is_empty() {
@@ -271,9 +281,17 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                 if RESERVED.iter().any(|r| name.starts_with(r)) {
                     continue;
                 }
+                // Alternatives of one value are numbered (`len`, `len2` …)
+                // because a regex cannot repeat a group name: they share
+                // the context key, the first that matched wins.
+                let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                let key = if base.is_empty() { name } else { base };
                 if let Some(v) = caps.name(name) {
+                    if key != name && d.context.contains_key(key) {
+                        continue;
+                    }
                     d.context
-                        .insert(name.to_string(), v.as_str().trim().to_string());
+                        .insert(key.to_string(), v.as_str().trim().to_string());
                 }
             }
             if let Some(suite) = &resolved.suite {
