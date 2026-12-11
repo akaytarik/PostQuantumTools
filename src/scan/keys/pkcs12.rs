@@ -163,8 +163,10 @@ fn friendly_name(attrs: &der::Tlv<'_>) -> Option<String> {
         let (bmp, _) = der::read(set.value)?;
         let units: Vec<u16> = bmp
             .value
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_be_bytes(*c))
             .collect();
         return String::from_utf16(&units).ok();
     }

@@ -1943,8 +1943,11 @@ fn html_dashboard_separates_safe_signals_and_keeps_data_inert() {
         "server {\n  ssl_protocols TLSv1.3;\n  ssl_ecdh_curve X25519MLKEM768:X25519;\n}\n",
     )
     .unwrap();
+    // A file name with markup in it. `<` and `>` are not allowed in Windows
+    // file names; `&` and `'` must be escaped just the same.
+    let name = if cfg!(windows) { "a&b'.py" } else { "a<b>.py" };
     std::fs::write(
-        root.join("a<b>.py"),
+        root.join(name),
         "import hashlib\nh = hashlib.md5(b\"x\")  # pqtools:ignore\n\n\nk = hashlib.sha1(b\"y\")\n",
     )
     .unwrap();
@@ -2001,7 +2004,8 @@ fn html_dashboard_separates_safe_signals_and_keeps_data_inert() {
         data.as_array()
             .unwrap()
             .iter()
-            .any(|f| f["location"].as_str().unwrap().starts_with("a<b>.py"))
+            .any(|f| f["location"].as_str().unwrap().starts_with(name))
     );
-    assert!(!page.contains("a<b>.py"));
+    // Outside the inert data the name only ever appears escaped.
+    assert!(!page[..start].contains(name) && !page[end..].contains(name));
 }

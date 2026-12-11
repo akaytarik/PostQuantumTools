@@ -1093,8 +1093,8 @@ fn hcl_block(doc: &Doc, i: usize) -> (usize, usize) {
     }
     let mut depth = 0;
     let mut end = doc.cur.len();
-    for j in i..doc.cur.len() {
-        depth += braces(&doc.cur[j]);
+    for (j, line) in doc.cur.iter().enumerate().skip(i) {
+        depth += braces(line);
         if depth < 0 {
             end = j;
             break;
