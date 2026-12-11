@@ -133,6 +133,16 @@ pub struct FileResult {
 /// Scans one text file with the rule set.
 pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lang) -> FileResult {
     let mut out = FileResult::default();
+    // Rule patterns are written for `\n` line ends (`\n\s*-` in YAML lists,
+    // `$` before a newline). A CRLF file is matched as if it had them: only
+    // the `\r` before each `\n` goes, so line numbers and columns stay put.
+    let lf;
+    let raw = if raw.contains("\r\n") {
+        lf = raw.replace("\r\n", "\n");
+        lf.as_str()
+    } else {
+        raw
+    };
     let stripped = strip_comments(lang, raw);
     let cands = rules.candidates(lang, &stripped);
     if cands.is_empty() {

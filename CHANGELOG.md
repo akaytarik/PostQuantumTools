@@ -219,6 +219,9 @@ All notable changes to pqtools. The format follows
   rejecting the whole capture with "truncated capture".
 - Rule capture groups numbered because a regex cannot repeat a name (`len`,
   `len2` …) share one context key, so reports no longer show `len2`.
+- Files with CRLF line ends (a Windows checkout) are matched like LF files:
+  rules that span lines, such as Istio `cipherSuites:` lists, no longer miss
+  them.
 - `pqtools scan` exits with code 2 when none of its targets can be read (a
   mistyped path, an unreadable image) instead of reporting a clean result that
   passes `--fail-on`; with several targets the unreadable ones stay listed as
