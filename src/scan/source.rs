@@ -271,9 +271,17 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
                 if RESERVED.iter().any(|r| name.starts_with(r)) {
                     continue;
                 }
+                // Alternatives of one value are numbered (`len`, `len2` …)
+                // because a regex cannot repeat a group name: they share
+                // the context key, the first that matched wins.
+                let base = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                let key = if base.is_empty() { name } else { base };
                 if let Some(v) = caps.name(name) {
+                    if key != name && d.context.contains_key(key) {
+                        continue;
+                    }
                     d.context
-                        .insert(name.to_string(), v.as_str().trim().to_string());
+                        .insert(key.to_string(), v.as_str().trim().to_string());
                 }
             }
             if let Some(suite) = &resolved.suite {
