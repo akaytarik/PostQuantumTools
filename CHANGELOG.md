@@ -181,6 +181,20 @@ All notable changes to pqtools. The format follows
 
 ### Changed
 
+- **Start-up is about 8× faster.** The rule prefilter of a language is
+  compiled the first time a file of that language is scanned instead of all
+  31 up front, and the embedded packs compile in parallel: an empty scan takes
+  0.07 s instead of 0.52 s, `examples/vulnerable-app` 0.13 s instead of
+  0.56 s, a 6,300-file tree 0.46 s instead of 0.93 s. Findings are unchanged.
+  Dependencies are optimised in debug and test builds, so the test suite runs
+  in about 10 seconds instead of 90.
+- SARIF rules link to their own entry in the rule reference
+  (`docs/rules.md#…`); rules of custom packs link to the rule-writing guide.
+  Links use `blob/HEAD`, which follows the default branch.
+- The HTML report labels every finding detail (endpoint, group, sessions,
+  NIST category, OID …) in English and Turkish instead of showing raw keys.
+- `pqtools mosca` also accepts `--migration-years`, the spelling of
+  `exposure` and `.pqtools.toml`; `--scanners` help lists `binaries`.
 - HMAC-MD5 and HMAC-SHA1 are reported as weak, not broken: collisions do not
   break HMAC. Dedicated `weak-hmac` rules for JavaScript, C#, PHP and Elixir and
   a new `py.hmac.weak`.
@@ -200,6 +214,11 @@ All notable changes to pqtools. The format follows
 
 ### Fixed
 
+- `pqtools sniff` keeps the packets before a damaged or cut-off record (a
+  capture copied while tcpdump was still writing) and warns, instead of
+  rejecting the whole capture with "truncated capture".
+- Rule capture groups numbered because a regex cannot repeat a name (`len`,
+  `len2` …) share one context key, so reports no longer show `len2`.
 - `pqtools scan` exits with code 2 when none of its targets can be read (a
   mistyped path, an unreadable image) instead of reporting a clean result that
   passes `--fail-on`; with several targets the unreadable ones stay listed as
