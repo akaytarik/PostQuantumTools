@@ -123,7 +123,7 @@ pub enum Command {
         #[arg(long, default_value_t = 5)]
         shelf_life: u16,
         /// Years needed to migrate (y).
-        #[arg(long, default_value_t = 3)]
+        #[arg(long, visible_alias = "migration-years", default_value_t = 3)]
         migration: u16,
         /// Year a cryptographically relevant quantum computer is assumed (z).
         #[arg(long, default_value_t = 2033)]
@@ -195,7 +195,7 @@ pub struct ScanArgs {
     /// unstaged and untracked files included), e.g. origin/main in a pull request.
     #[arg(long, value_name = "GIT_REF")]
     pub changed_since: Option<String>,
-    /// Scanners to run (source, keys, config, deps). Default: all.
+    /// Scanners to run (source, keys, config, deps, binaries). Default: all.
     #[arg(long, value_delimiter = ',')]
     pub scanners: Vec<String>,
     /// Maximum file size in MiB.
@@ -334,7 +334,7 @@ pub struct PlanArgs {
     /// Glob pattern to exclude (repeatable, when scanning).
     #[arg(long, value_name = "GLOB")]
     pub exclude: Vec<String>,
-    /// Scanners to run (source, keys, config, deps). Default: all.
+    /// Scanners to run (source, keys, config, deps, binaries). Default: all.
     #[arg(long, value_delimiter = ',')]
     pub scanners: Vec<String>,
     /// Only keep findings in files CODEOWNERS assigns to this owner (repeatable;
