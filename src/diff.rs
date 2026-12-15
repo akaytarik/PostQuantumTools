@@ -50,7 +50,12 @@ pub fn compare(base: &ScanReport, head: &ScanReport) -> Diff {
 /// suppressed: safe and hybrid findings stay visible in the inventory.
 /// Returns how many were suppressed.
 pub fn apply_baseline(report: &mut ScanReport, baseline: &ScanReport) -> usize {
-    let ids: HashSet<&str> = baseline.findings.iter().map(|f| f.id.as_str()).collect();
+    let ids: HashSet<&str> = baseline
+        .findings
+        .iter()
+        .filter(|f| f.status.needs_action() || f.suppressed.as_deref() == Some("baseline"))
+        .map(|f| f.id.as_str())
+        .collect();
     let mut n = 0;
     for f in report.findings.iter_mut() {
         if f.suppressed.is_none() && f.status.needs_action() && ids.contains(f.id.as_str()) {
@@ -195,5 +200,12 @@ mod tests {
         c.findings = vec![safe];
         assert_eq!(apply_baseline(&mut c, &a), 0);
         assert!(!c.findings[0].is_suppressed());
+
+        let mut dup = ScanReport::new();
+        let mut active = a.findings[0].clone();
+        active.suppressed = None;
+        dup.findings = vec![active];
+        assert_eq!(apply_baseline(&mut dup, &a), 1);
+        assert_eq!(apply_baseline(&mut dup, &a), 0);
     }
 }

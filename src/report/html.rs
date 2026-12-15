@@ -158,9 +158,10 @@ const SCRIPT: &str = r#"
     var asc=th.getAttribute('aria-sort')!=='ascending';
     tbl.querySelectorAll('th').forEach(function(o){o.removeAttribute('aria-sort');});
     th.setAttribute('aria-sort',asc?'ascending':'descending');
+    var num=/^-?\d+(?:\.\d+)?$/;
     rows.sort(function(a,b){var x=a.cells[i].getAttribute('data-v')||a.cells[i].textContent,
-     y=b.cells[i].getAttribute('data-v')||b.cells[i].textContent,nx=parseFloat(x),ny=parseFloat(y);
-     var c=(!isNaN(nx)&&!isNaN(ny))?nx-ny:x.localeCompare(y);return asc?c:-c;});
+     y=b.cells[i].getAttribute('data-v')||b.cells[i].textContent;
+     var c=(num.test(x.trim())&&num.test(y.trim()))?parseFloat(x)-parseFloat(y):x.localeCompare(y);return asc?c:-c;});
     rows.forEach(function(r){body.appendChild(r);var d=detail(r);if(d)body.appendChild(d);});}
    th.addEventListener('click',sort);
    th.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();sort();}});
@@ -200,7 +201,7 @@ const SCRIPT: &str = r#"
  function shown(){return rows.filter(function(r){return !r.hidden;}).map(function(r){return data[+r.dataset.i];});}
  function save(name,type,text){var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type}));
   a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},0);}
- function cell(v){v=v===null||v===undefined?'':String(v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;
+ function cell(v){v=v===null||v===undefined?'':String(v);if(/^(?:[=+\-@\t\r]|\s+[=+\-@])/.test(v))v="'"+v;
   return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
  var cols=['severity','score','title','algorithm','status','category','location','hndl','deadline','replacement','rule_id','suppressed','id'];
  document.getElementById('dl-csv').addEventListener('click',function(){
@@ -265,9 +266,9 @@ fn bar_rows(o: &mut String, rows: &[(String, usize, String)]) {
 
 /// The CRQC timeline model (`pqtools exposure`): when a CRQC may exist and
 /// what each year of migration delay costs harvest-exposed data.
-fn exposure_card(o: &mut String, r: &ScanReport, lang: Lang) {
-    use crate::exposure::{analyse, band, pct, point_labels};
-    let e = analyse(r, Default::default(), lang);
+fn exposure_card(o: &mut String, r: &ScanReport, plan: &crate::plan::Plan, lang: Lang) {
+    use crate::exposure::{analyse_with_plan, band, pct, point_labels};
+    let e = analyse_with_plan(r, plan, Default::default(), lang);
     if e.findings.is_empty() {
         return;
     }
@@ -585,8 +586,9 @@ fn traffic_card(o: &mut String, r: &ScanReport, lang: Lang) {
     if !ts.top_exposed.is_empty() {
         let _ = write!(
             o,
-            "<h2 style=\"margin-top:18px\">{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>Endpoint</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            "<h2 style=\"margin-top:18px\">{}</h2><div class=\"tbl-wrap\"><table><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
             tr("report.traffic_top"),
+            tr("report.endpoint"),
             tr("report.traffic_server_name"),
             tr("report.protocol"),
             tr("report.traffic_sessions_col"),
@@ -677,7 +679,7 @@ fn hero(o: &mut String, r: &ScanReport, active: &[&Finding], lang: Lang) {
     o.push_str("</div>");
     // Positive signals: hybrid or post-quantum cryptography already in use.
     let mut safe: BTreeMap<&str, usize> = BTreeMap::new();
-    for f in active.iter().filter(|f| !f.status.needs_action()) {
+    for f in active.iter().filter(|f| f.status.is_positive()) {
         *safe.entry(f.algorithm.name.as_str()).or_default() += 1;
     }
     let ready_endpoints = r.endpoints.iter().filter(|e| e.pq_ready).count();
@@ -745,11 +747,12 @@ fn whatif_card(o: &mut String, r: &ScanReport, lang: Lang) {
     }
     let total = margins.len();
     let pct = exposed * 100 / total;
+    let lo = base.min(2028);
+    let hi = base.max(2040);
     let _ = write!(
         o,
-        "<div class=\"whatif\"><label for=\"crqc\">{lbl}</label><input type=\"range\" id=\"crqc\" min=\"2028\" max=\"2040\" step=\"1\" value=\"{v}\" data-base=\"{base}\" aria-describedby=\"whatif-out\"><output id=\"crqc-year\" for=\"crqc\">{v}</output></div><div class=\"segbar\" role=\"img\" id=\"whatif-bar\" aria-label=\"{bar}\"><div class=\"seg s-critical\" id=\"whatif-exp\" style=\"flex:{exposed} 1 0\"></div><div class=\"seg s-info\" id=\"whatif-ok\" style=\"flex:{safe} 1 0\"></div></div><p id=\"whatif-out\" aria-live=\"polite\" data-tpl=\"{tpl}\">{text}</p><p class=\"muted small\">{note}</p></section>",
+        "<div class=\"whatif\"><label for=\"crqc\">{lbl}</label><input type=\"range\" id=\"crqc\" min=\"{lo}\" max=\"{hi}\" step=\"1\" value=\"{base}\" data-base=\"{base}\" aria-describedby=\"whatif-out\"><output id=\"crqc-year\" for=\"crqc\">{base}</output></div><div class=\"segbar\" role=\"img\" id=\"whatif-bar\" aria-label=\"{bar}\"><div class=\"seg s-critical\" id=\"whatif-exp\" style=\"flex:{exposed} 1 0\"></div><div class=\"seg s-info\" id=\"whatif-ok\" style=\"flex:{safe} 1 0\"></div></div><p id=\"whatif-out\" aria-live=\"polite\" data-tpl=\"{tpl}\">{text}</p><p class=\"muted small\">{note}</p></section>",
         lbl = tr("report.whatif_year"),
-        v = base.clamp(2028, 2040),
         bar = esc(&format!("{exposed}/{total} ({pct}%)")),
         safe = total - exposed,
         tpl = esc(&t(lang, "report.whatif_result")),
@@ -1264,12 +1267,11 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         o.push_str("</tbody></table></div><p class=\"muted small\"><code>pqtools report report.json --owner @org/team -o team.html</code></p></section>");
     }
 
-    // Quantum exposure model.
-    exposure_card(&mut o, r, lang);
+    // Migration plan & quantum exposure model.
+    let plan = crate::plan::build(r, lang);
+    exposure_card(&mut o, r, &plan, lang);
     whatif_card(&mut o, r, lang);
 
-    // Migration plan summary.
-    let plan = crate::plan::build(r, lang);
     if !plan.waves.is_empty() {
         let _ = write!(
             o,
@@ -1299,7 +1301,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
                     "{sc}/100 ({g})<div class=\"meter\" role=\"meter\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"{sc}\" aria-label=\"{label}\" style=\"width:110px;margin-top:4px\"><i style=\"width:{sc}%;background:{c}\"></i></div>",
                     sc = x.readiness_score,
                     g = esc(&x.grade),
-                    label = esc(&tr("plan.readiness_after")),
+                    label = tr("plan.readiness_after"),
                     c = meter_color(x.readiness_score),
                 ),
                 None => "—".into(),
@@ -1345,8 +1347,9 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
     if !r.endpoints.is_empty() {
         let _ = write!(
             o,
-            "<section class=\"card\"><h2>{}</h2><div class=\"tbl-wrap\"><table class=\"sortable\"><thead><tr><th>Endpoint</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
+            "<section class=\"card\"><h2>{}</h2><div class=\"tbl-wrap\"><table class=\"sortable\"><thead><tr><th>{}</th><th>{}</th><th>{}</th><th>{}</th><th>{}</th></tr></thead><tbody>",
             tr("report.endpoints"),
+            tr("report.endpoint"),
             tr("report.protocol"),
             tr("report.pq_ready"),
             tr("report.group"),
@@ -1611,5 +1614,54 @@ mod tests {
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("</html>"));
         assert!(!html.contains("{}"));
+    }
+
+    #[test]
+    fn excludes_unknown_from_safe_signals_and_adapts_crqc_slider() {
+        use crate::model::{
+            AlgorithmRef, Category, Confidence, Finding, Location, Operation, Primitive,
+            QuantumStatus, RiskSettings,
+        };
+        let mut r = ScanReport::new();
+        r.scan.risk = Some(RiskSettings {
+            profile: "nist".into(),
+            crqc_year: 2026,
+            migration_years: 3,
+            shelf_life: 10,
+            custom_profile: None,
+        });
+        let mut f = Finding {
+            id: "test-1".into(),
+            rule_id: "x.unknown".into(),
+            category: Category::Code,
+            title: "unknown cipher".into(),
+            algorithm: AlgorithmRef {
+                id: "custom-unknown".into(),
+                name: "custom-unknown".into(),
+                param: None,
+                bits: None,
+            },
+            primitive: Primitive::Unknown,
+            operation: Operation::Configuration,
+            status: QuantumStatus::Unknown,
+            severity: Severity::Info,
+            score: 0,
+            confidence: Confidence::Medium,
+            hndl: true,
+            location: Location::file("src/a.py", 1, 1),
+            context: Default::default(),
+            tags: Vec::new(),
+            deadline: None,
+            replacement: None,
+            remediation: None,
+            asset: None,
+            suppressed: None,
+        };
+        f.context.insert("mosca_margin_years".into(), "5".into());
+        r.findings.push(f);
+
+        let html = render(&r, Lang::Tr);
+        assert!(html.contains("<div class=\"val\">0</div>"));
+        assert!(html.contains("min=\"2026\" max=\"2040\" step=\"1\" value=\"2026\""));
     }
 }

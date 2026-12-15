@@ -98,7 +98,7 @@ fn is_tls_protocol(v: &str) -> bool {
 
 /// HCL with the contents of strings, comments and heredocs replaced by
 /// spaces (newlines and byte offsets kept), so braces can be counted.
-fn mask_hcl(text: &str) -> Vec<u8> {
+pub(crate) fn mask_hcl(text: &str) -> Vec<u8> {
     let b = text.as_bytes();
     let mut out = b.to_vec();
     let mut i = 0;
@@ -213,15 +213,20 @@ fn terraform_listeners(text: &str) -> Vec<Listener> {
             let line = &text[pos..end];
             if !first
                 && depth == 0
+                && !masked[pos..end].iter().all(|b| b.is_ascii_whitespace())
                 && let Some(a) = ATTR.captures(line)
             {
                 match &a["k"] {
                     "protocol" => {
-                        if let Some(s) = a.name("s") {
+                        if let Some(s) = a.name("s")
+                            && masked[pos..end].contains(&b'=')
+                        {
                             protocol = Some((line_no, s.as_str().to_string()));
                         }
                     }
-                    "ssl_policy" => has_policy = true,
+                    "ssl_policy" if masked[pos..end].contains(&b'=') => {
+                        has_policy = true;
+                    }
                     _ => {}
                 }
             }

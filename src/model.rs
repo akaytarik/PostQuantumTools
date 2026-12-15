@@ -784,9 +784,26 @@ impl TrafficSummary {
         for (k, v) in o.key_exchange {
             *self.key_exchange.entry(k).or_default() += v;
         }
-        self.top_exposed.extend(o.top_exposed);
-        self.top_exposed
-            .sort_by_key(|e| std::cmp::Reverse(e.harvestable_bytes));
+        for ep in o.top_exposed {
+            if let Some(cur) = self
+                .top_exposed
+                .iter_mut()
+                .find(|x| x.endpoint == ep.endpoint && x.protocol == ep.protocol)
+            {
+                if cur.server_name.is_none() {
+                    cur.server_name = ep.server_name;
+                }
+                cur.sessions += ep.sessions;
+                cur.harvestable_bytes += ep.harvestable_bytes;
+            } else {
+                self.top_exposed.push(ep);
+            }
+        }
+        self.top_exposed.sort_by(|a, b| {
+            b.harvestable_bytes
+                .cmp(&a.harvestable_bytes)
+                .then_with(|| a.endpoint.cmp(&b.endpoint))
+        });
         self.top_exposed.truncate(10);
     }
 }
@@ -1020,11 +1037,15 @@ impl ScanReport {
             .endpoints
             .iter()
             .flat_map(|e| {
-                [
+                let mut v = vec![
                     e.id.clone(),
                     format!("{}:{}", e.host, e.port),
                     e.host.clone(),
-                ]
+                ];
+                if e.host.contains(':') && !e.host.starts_with('[') {
+                    v.push(format!("[{}]:{}", e.host, e.port));
+                }
+                v
             })
             .collect();
         for i in &mut self.issues {
@@ -1040,7 +1061,7 @@ impl ScanReport {
     /// Removes duplicates after merging overlapping reports: findings by their
     /// stable fingerprint, certificates and keys by id (keeping every location
     /// they were found at), libraries by id, manifest and version, endpoints by
-    /// id (one that was reached wins over one that was not), issues by target
+    /// id (reachable wins and merges fields/traffic), issues by target
     /// and message, and repeated targets.
     pub fn dedup(&mut self) {
         use std::collections::{HashMap, HashSet};
@@ -1075,6 +1096,98 @@ impl ScanReport {
             }
             *v = out;
         }
+        fn merge_vec_unique(dst: &mut Vec<String>, src: Vec<String>) {
+            for s in src {
+                if !dst.contains(&s) {
+                    dst.push(s);
+                }
+            }
+        }
+        fn merge_endpoint(dst: &mut EndpointAsset, mut src: EndpointAsset) {
+            if !dst.reachable && src.reachable {
+                let old_traffic = dst.traffic.take();
+                *dst = src;
+                if dst.traffic.is_none() {
+                    dst.traffic = old_traffic;
+                }
+                return;
+            }
+            if !src.reachable {
+                if let Some(t) = src.traffic.take() {
+                    if let Some(dt) = &mut dst.traffic {
+                        merge_traffic(dt, t);
+                    } else {
+                        dst.traffic = Some(t);
+                    }
+                }
+                return;
+            }
+            dst.pq_ready |= src.pq_ready;
+            if dst.negotiated_version.is_none() {
+                dst.negotiated_version = src.negotiated_version;
+            }
+            if dst.negotiated_group.is_none() {
+                dst.negotiated_group = src.negotiated_group;
+            }
+            if dst.negotiated_cipher.is_none() {
+                dst.negotiated_cipher = src.negotiated_cipher;
+            }
+            if dst.banner.is_none() {
+                dst.banner = src.banner;
+            }
+            if dst.alpn.is_none() {
+                dst.alpn = src.alpn;
+            }
+            if dst.signature_scheme.is_none() {
+                dst.signature_scheme = src.signature_scheme;
+            }
+            if dst.starttls.is_none() {
+                dst.starttls = src.starttls;
+            }
+            if dst.strict_kex.is_none() {
+                dst.strict_kex = src.strict_kex;
+            }
+            if dst.host_key.is_none() {
+                dst.host_key = src.host_key;
+            }
+            if dst.hybrid_first_flight.is_none() {
+                dst.hybrid_first_flight = src.hybrid_first_flight;
+            }
+            if dst.client_hello_bytes.is_none() {
+                dst.client_hello_bytes = src.client_hello_bytes;
+            }
+            if dst.pq_verified.is_none() {
+                dst.pq_verified = src.pq_verified;
+            }
+            merge_vec_unique(&mut dst.versions, src.versions);
+            merge_vec_unique(&mut dst.groups, src.groups);
+            merge_vec_unique(&mut dst.pq_groups, src.pq_groups);
+            merge_vec_unique(&mut dst.cipher_suites, src.cipher_suites);
+            merge_vec_unique(&mut dst.host_key_algorithms, src.host_key_algorithms);
+            merge_vec_unique(&mut dst.macs, src.macs);
+            merge_vec_unique(&mut dst.certificates, src.certificates);
+            if let Some(st) = src.traffic.take() {
+                match &mut dst.traffic {
+                    Some(dt) => merge_traffic(dt, st),
+                    None => dst.traffic = Some(st),
+                }
+            }
+        }
+        fn merge_traffic(dst: &mut EndpointTraffic, src: EndpointTraffic) {
+            dst.sessions += src.sessions;
+            dst.pq_sessions += src.pq_sessions;
+            dst.bytes += src.bytes;
+            dst.pq_bytes += src.pq_bytes;
+            dst.harvestable_bytes += src.harvestable_bytes;
+            dst.server_declined += src.server_declined;
+            dst.client_no_pq += src.client_no_pq;
+            dst.clients += src.clients;
+            for name in src.server_names {
+                if !dst.server_names.contains(&name) {
+                    dst.server_names.push(name);
+                }
+            }
+        }
         by_key(&mut self.findings, |f| f.id.clone());
         merge_locations(&mut self.certificates, |c| &c.id, |c| &mut c.locations);
         merge_locations(&mut self.keys, |k| &k.id, |k| &mut k.locations);
@@ -1094,8 +1207,7 @@ impl ScanReport {
         let mut index: HashMap<String, usize> = HashMap::new();
         for e in std::mem::take(&mut self.endpoints) {
             match index.get(&e.id) {
-                Some(&i) if !endpoints[i].reachable && e.reachable => endpoints[i] = e,
-                Some(_) => {}
+                Some(&i) => merge_endpoint(&mut endpoints[i], e),
                 None => {
                     index.insert(e.id.clone(), endpoints.len());
                     endpoints.push(e);

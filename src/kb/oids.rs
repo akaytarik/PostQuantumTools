@@ -430,6 +430,13 @@ pub static OIDS: &[OidInfo] = &[
         "sha512",
     ),
     o(
+        "2.16.840.1.101.3.4.2.7",
+        "sha3",
+        Some("224"),
+        None,
+        "sha3-224",
+    ),
+    o(
         "2.16.840.1.101.3.4.2.8",
         "sha3",
         Some("256"),
@@ -453,14 +460,14 @@ pub static OIDS: &[OidInfo] = &[
     o(
         "2.16.840.1.101.3.4.2.11",
         "sha3",
-        Some("128"),
+        Some("SHAKE128"),
         None,
         "shake128",
     ),
     o(
         "2.16.840.1.101.3.4.2.12",
         "sha3",
-        Some("256"),
+        Some("SHAKE256"),
         None,
         "shake256",
     ),

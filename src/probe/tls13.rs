@@ -570,12 +570,24 @@ fn parse_server_hello(m: &[u8]) -> Option<ServerHello> {
 /// Reads plaintext records until a ServerHello (or HRR) message is complete.
 fn read_server_hello(s: &mut impl Read) -> io::Result<(ServerHello, Vec<u8>)> {
     let mut buf = Vec::new();
+    let mut ccs = 0usize;
     for _ in 0..16 {
         let (h, body) = read_record(s)?;
         match h[0] {
-            0x15 => return Err(fail(Failure::Alert(*body.get(1).unwrap_or(&0)))),
+            0x15 => {
+                if body.len() >= 2 && body[0] == 1 && body[1] != 0 {
+                    continue;
+                }
+                return Err(fail(Failure::Alert(*body.get(1).unwrap_or(&0))));
+            }
             0x16 => buf.extend(body),
-            0x14 => continue,
+            0x14 => {
+                ccs += 1;
+                if ccs > 2 {
+                    return Err(invalid("too many ChangeCipherSpec records"));
+                }
+                continue;
+            }
             _ => return Err(invalid("unexpected record before ServerHello")),
         }
         if let Some((2, msg)) = take_messages(&mut buf).into_iter().next() {
@@ -669,6 +681,10 @@ pub fn handshake<S: Read + Write>(
 /// (see [`failure_of`]); transport errors are passed through.
 pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Result<Tls13Info> {
     let mut share = KeyShare::new(offer.share).ok_or_else(|| invalid("key generation failed"))?;
+    let mut rnd = [0u8; 32];
+    rnd.copy_from_slice(&random_bytes(32));
+    let mut sid = [0u8; 32];
+    sid.copy_from_slice(&random_bytes(32));
     let hello = |share: &KeyShare, cookie: Option<&[u8]>| {
         let shares = [(share.group(), share.public())];
         client_hello(&Hello {
@@ -680,6 +696,8 @@ pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Resu
             sni: offer.sni,
             alpn: offer.alpn,
             cookie,
+            random: Some(rnd),
+            session_id: Some(sid),
         })
     };
     let ch1 = hello(&share, None);
@@ -698,26 +716,34 @@ pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Resu
     let mut info = Tls13Info::default();
     if sh.retry {
         info.retried = true;
-        let hash = Hash::for_suite(sh.cipher).ok_or_else(|| invalid("unknown cipher suite"))?;
-        let group = sh
-            .group
-            .ok_or_else(|| invalid("HelloRetryRequest without group"))?;
-        if !offer.groups.contains(&group) {
-            return Err(fail(Failure::OtherGroup(group)));
+        let hrr_cipher = sh.cipher;
+        let hash = Hash::for_suite(hrr_cipher).ok_or_else(|| invalid("unknown cipher suite"))?;
+        if let Some(group) = sh.group {
+            if !offer.groups.contains(&group) {
+                return Err(fail(Failure::OtherGroup(group)));
+            }
+            share = KeyShare::new(group)
+                .ok_or_else(|| invalid("unsupported HelloRetryRequest group"))?;
+        } else if sh.cookie.is_none() {
+            return Err(invalid("HelloRetryRequest without group or cookie"));
         }
-        share =
-            KeyShare::new(group).ok_or_else(|| invalid("unsupported HelloRetryRequest group"))?;
         // Transcript: message_hash(ClientHello1) || HelloRetryRequest || ClientHello2.
         let mut t = vec![254, 0, 0, hash.output_len() as u8];
         t.extend(hash.digest(&transcript));
         t.extend(&sh_msg);
         let ch2 = hello(&share, sh.cookie.as_deref());
         s.write_all(&ch2)?;
+        s.flush()?;
         t.extend(&ch2[5..]);
         transcript = t;
         (sh, sh_msg) = read_server_hello(s)?;
         if sh.retry {
             return Err(invalid("second HelloRetryRequest"));
+        }
+        if sh.cipher != hrr_cipher {
+            return Err(invalid(
+                "ServerHello changed cipher suite after HelloRetryRequest",
+            ));
         }
     }
     if sh.version != 0x0304 {
@@ -738,6 +764,7 @@ pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Resu
     info.cipher = sh.cipher;
     info.group = share.group();
     let mut buf = Vec::new();
+    let mut ccs = 0usize;
     for _ in 0..64 {
         let (h, body) = match read_record(s) {
             Ok(r) => r,
@@ -747,14 +774,28 @@ pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Resu
             Err(e) => return Err(e),
         };
         let (typ, content) = match h[0] {
-            0x14 => continue, // middlebox-compatibility ChangeCipherSpec
-            0x15 => return Err(fail(Failure::Alert(*body.get(1).unwrap_or(&0)))),
+            0x14 => {
+                ccs += 1;
+                if ccs > 2 {
+                    return Err(invalid("too many ChangeCipherSpec records"));
+                }
+                continue; // middlebox-compatibility ChangeCipherSpec
+            }
+            0x15 => {
+                if body.len() >= 2 && body[0] == 1 && body[1] != 0 {
+                    continue;
+                }
+                return Err(fail(Failure::Alert(*body.get(1).unwrap_or(&0))));
+            }
             0x17 => server
                 .open(&h, &body)
                 .ok_or_else(|| fail(Failure::Decrypt))?,
             _ => return Err(invalid("unexpected record type")),
         };
         if typ == 0x15 {
+            if content.len() >= 2 && content[0] == 1 && content[1] != 0 {
+                continue;
+            }
             return Err(fail(Failure::Alert(*content.get(1).unwrap_or(&0))));
         }
         if typ != 0x16 {
@@ -780,7 +821,7 @@ pub fn handshake_with<S: Read + Write>(s: &mut S, offer: &Offer<'_>) -> io::Resu
             transcript.extend(&msg);
         }
     }
-    Ok(info)
+    Err(invalid("handshake did not reach Finished"))
 }
 
 #[cfg(test)]

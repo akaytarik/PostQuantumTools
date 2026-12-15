@@ -73,6 +73,35 @@ fn path_kind(v: &str) -> LogKind {
     }
 }
 
+fn parse_json_val(v: &serde_json::Value) -> Option<String> {
+    Some(match v {
+        serde_json::Value::Null => return None,
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .filter(|x| !x.is_null())
+            .map(|x| {
+                x.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| x.to_string())
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        serde_json::Value::Bool(b) => if *b { "T" } else { "F" }.to_string(),
+        other => other.to_string(),
+    })
+}
+
+fn header_kv<'a>(h: &'a str, sep: &str) -> (&'a str, &'a str) {
+    if h.starts_with("separator") {
+        h.split_once([' ', '\t']).unwrap_or((h, ""))
+    } else {
+        h.split_once(sep)
+            .or_else(|| h.split_once([' ', '\t']))
+            .unwrap_or((h, ""))
+    }
+}
+
 /// Streams the rows of a Zeek log (TSV or JSON lines) to `f`, one at a
 /// time, with the log's kind as far as it is known; returns the kind.
 pub fn for_each(r: impl BufRead, mut f: impl FnMut(LogKind, Row)) -> std::io::Result<LogKind> {
@@ -95,19 +124,7 @@ pub fn for_each(r: impl BufRead, mut f: impl FnMut(LogKind, Row)) -> std::io::Re
             };
             let row: Row = o
                 .into_iter()
-                .map(|(k, v)| {
-                    let s = match v {
-                        serde_json::Value::String(s) => s,
-                        serde_json::Value::Array(a) => a
-                            .iter()
-                            .map(|x| x.as_str().map(str::to_string).unwrap_or(x.to_string()))
-                            .collect::<Vec<_>>()
-                            .join(","),
-                        serde_json::Value::Bool(b) => if b { "T" } else { "F" }.to_string(),
-                        other => other.to_string(),
-                    };
-                    (k, s)
-                })
+                .filter_map(|(k, v)| parse_json_val(&v).map(|s| (k, s)))
                 .collect();
             if kind == LogKind::Other {
                 kind = kind_of_fields(row.keys().map(String::as_str));
@@ -116,7 +133,7 @@ pub fn for_each(r: impl BufRead, mut f: impl FnMut(LogKind, Row)) -> std::io::Re
             continue;
         }
         if let Some(h) = line.strip_prefix('#') {
-            let (k, v) = h.split_once([' ', '\t']).unwrap_or((h, ""));
+            let (k, v) = header_kv(h, &sep);
             match k {
                 "separator" => sep = unescape(v),
                 "set_separator" => set_sep = v.split(&sep).next().unwrap_or(",").to_string(),
@@ -149,6 +166,171 @@ pub fn for_each(r: impl BufRead, mut f: impl FnMut(LogKind, Row)) -> std::io::Re
     Ok(kind)
 }
 
+/// Zero-BTreeMap row accessor for hot TSV/JSON streaming paths.
+struct FieldMap<'a> {
+    idx: &'a HashMap<String, usize>,
+    line: &'a str,
+    spans: &'a [(usize, usize)],
+    unset: &'a str,
+    empty: &'a str,
+    set_sep: &'a str,
+}
+
+impl<'a> FieldMap<'a> {
+    fn get_cow(&self, name: &str) -> Option<std::borrow::Cow<'a, str>> {
+        let &i = self.idx.get(name)?;
+        let &(start, end) = self.spans.get(i)?;
+        let raw = &self.line[start..end];
+        if raw == self.unset {
+            return None;
+        }
+        let raw = if raw == self.empty { "" } else { raw };
+        if self.set_sep == "," || !raw.contains(self.set_sep) {
+            Some(std::borrow::Cow::Borrowed(raw))
+        } else {
+            Some(std::borrow::Cow::Owned(raw.replace(self.set_sep, ",")))
+        }
+    }
+}
+
+enum FastRow<'a> {
+    Tsv(FieldMap<'a>),
+    Json(&'a serde_json::Map<String, serde_json::Value>),
+}
+
+impl FastRow<'_> {
+    fn get(&self, name: &str) -> Option<String> {
+        match self {
+            FastRow::Tsv(m) => m.get_cow(name).map(|c| c.into_owned()),
+            FastRow::Json(o) => o.get(name).and_then(parse_json_val),
+        }
+    }
+}
+
+fn stream_indexed(
+    mut r: impl BufRead,
+    mut on_row: impl FnMut(LogKind, &FastRow<'_>),
+) -> std::io::Result<LogKind> {
+    let mut sep = "\t".to_string();
+    let mut set_sep = ",".to_string();
+    let mut unset = "-".to_string();
+    let mut empty = "(empty)".to_string();
+    let mut col_idx: HashMap<String, usize> = HashMap::new();
+    let mut kind = LogKind::Other;
+    let mut path = None;
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut line_buf = String::new();
+    loop {
+        line_buf.clear();
+        if r.read_line(&mut line_buf)? == 0 {
+            break;
+        }
+        let line = line_buf
+            .strip_suffix('\n')
+            .unwrap_or(&line_buf)
+            .trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('{') {
+            let Ok(serde_json::Value::Object(o)) = serde_json::from_str(line) else {
+                continue;
+            };
+            if kind == LogKind::Other {
+                kind = kind_of_fields(o.keys().map(String::as_str));
+            }
+            on_row(kind, &FastRow::Json(&o));
+            continue;
+        }
+        if let Some(h) = line.strip_prefix('#') {
+            let (k, v) = header_kv(h, &sep);
+            match k {
+                "separator" => sep = unescape(v),
+                "set_separator" => set_sep = v.split(&sep).next().unwrap_or(",").to_string(),
+                "unset_field" => unset = v.to_string(),
+                "empty_field" => empty = v.to_string(),
+                "path" => path = Some(path_kind(v)),
+                "fields" => {
+                    col_idx.clear();
+                    for (i, name) in v.split(&sep).enumerate() {
+                        col_idx.insert(name.to_string(), i);
+                    }
+                    kind =
+                        path.unwrap_or_else(|| kind_of_fields(col_idx.keys().map(String::as_str)));
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if col_idx.is_empty() {
+            continue;
+        }
+        spans.clear();
+        if sep.is_empty() {
+            spans.push((0, line.len()));
+        } else {
+            let mut start = 0;
+            for (end, _) in line.match_indices(&sep) {
+                spans.push((start, end));
+                start = end + sep.len();
+            }
+            spans.push((start, line.len()));
+        }
+        let row = FastRow::Tsv(FieldMap {
+            idx: &col_idx,
+            line,
+            spans: &spans,
+            unset: &unset,
+            empty: &empty,
+            set_sep: &set_sep,
+        });
+        on_row(kind, &row);
+    }
+    Ok(kind)
+}
+
+/// Streams `(uid, session)` from an ssl.log / ssh.log without per-row BTreeMap allocation.
+pub(crate) fn for_each_session(
+    r: impl BufRead,
+    kind: LogKind,
+    mut f: impl FnMut(Option<String>, Session),
+) -> std::io::Result<()> {
+    stream_indexed(r, |_, row| {
+        if let Some((uid, s)) = session_from(kind, |k| row.get(k)) {
+            f(uid, s);
+        }
+    })?;
+    Ok(())
+}
+
+/// Streams `(uid, bytes, is_udp)` from a conn.log without per-row BTreeMap allocation.
+pub(crate) fn for_each_conn(
+    r: impl BufRead,
+    mut f: impl FnMut(String, u64, bool),
+) -> std::io::Result<()> {
+    stream_indexed(r, |_, row| {
+        let get_str = |k: &str| row.get(k);
+        let service = get_str("service").unwrap_or_default();
+        if !service.is_empty()
+            && !["ssl", "ssh", "quic", "tls"]
+                .iter()
+                .any(|s| service.split(',').any(|x| x.trim().eq_ignore_ascii_case(s)))
+        {
+            return;
+        }
+        let n = |k: &str| get_str(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let bytes = n("orig_bytes").saturating_add(n("resp_bytes"));
+        let proto = get_str("proto").unwrap_or_default();
+        if bytes == 0 && proto != "udp" {
+            return;
+        }
+        if let Some(uid) = get_str("uid") {
+            f(uid, bytes, proto == "udp");
+        }
+    })?;
+    Ok(())
+}
+
 /// `\x09` style escapes of the `#separator` header.
 fn unescape(v: &str) -> String {
     let mut out = String::new();
@@ -177,9 +359,8 @@ fn ip(r: &Row, k: &str) -> Option<IpAddr> {
     r.get(k)?.parse().ok()
 }
 
-fn counts(r: &Row, k: &str) -> Option<Vec<u16>> {
-    let v = r.get(k)?;
-    Some(v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+fn counts_str(v: &str) -> Vec<u16> {
+    v.split(',').filter_map(|x| x.trim().parse().ok()).collect()
 }
 
 /// Zeek's version string (`TLSv13`, `TLSv12`, `SSLv3`) as a protocol version.
@@ -209,48 +390,49 @@ pub fn sessions(kind: LogKind, rows: &[Row]) -> Vec<(Option<String>, Session)> {
     rows.iter().filter_map(|r| session(kind, r)).collect()
 }
 
-/// The session of one ssl.log or ssh.log row, with the uid of its connection.
-pub fn session(kind: LogKind, r: &Row) -> Option<(Option<String>, Session)> {
-    let (Some(client), Some(server), Some(port)) = (
-        ip(r, "id.orig_h"),
-        ip(r, "id.resp_h"),
-        r.get("id.resp_p").and_then(|p| p.parse().ok()),
-    ) else {
-        return None;
-    };
+fn session_from(
+    kind: LogKind,
+    get: impl Fn(&str) -> Option<String>,
+) -> Option<(Option<String>, Session)> {
+    let client: IpAddr = get("id.orig_h")?.parse().ok()?;
+    let server: IpAddr = get("id.resp_h")?.parse().ok()?;
+    let port: u16 = get("id.resp_p")?.parse().ok()?;
     let proto = if kind == LogKind::Ssh {
         Proto::Ssh
     } else {
         Proto::Tls
     };
     let mut s = Session::new(proto, client, server, port);
-    s.ts = r.get("ts").and_then(|t| t.parse().ok());
+    s.ts = get("ts").and_then(|t| t.parse().ok());
     match kind {
         LogKind::Ssl => {
-            s.version = r.get("version").and_then(|v| version(v));
-            s.cipher = r.get("cipher").cloned();
-            s.sni = r.get("server_name").filter(|v| !v.is_empty()).cloned();
-            s.group = r
-                .get("server_key_share_group")
+            s.version = get("version").and_then(|v| version(&v));
+            s.cipher = get("cipher");
+            s.sni = get("server_name").filter(|v| !v.is_empty());
+            s.group = get("server_key_share_group")
                 .and_then(|v| v.parse().ok())
-                .or_else(|| r.get("curve").and_then(|c| group(c)));
-            s.offered_groups = counts(r, "client_curves");
-            s.offered_versions = counts(r, "client_supported_versions");
-            s.resumed = r.get("resumed").is_some_and(|v| v == "T");
+                .or_else(|| get("curve").and_then(|c| group(&c)));
+            s.offered_groups = get("client_curves").map(|v| counts_str(&v));
+            s.offered_versions = get("client_supported_versions").map(|v| counts_str(&v));
+            s.resumed = get("resumed").is_some_and(|v| v == "T");
             s.complete = s.version.is_some()
-                && r.get("established")
-                    .is_none_or(|v| v == "T" || s.group.is_some());
+                && get("established").is_none_or(|v| v == "T" || s.group.is_some());
         }
         LogKind::Ssh => {
-            s.kex = r.get("kex_alg").cloned();
-            s.host_key = r.get("host_key_alg").cloned();
-            s.client_software = r.get("client").cloned();
-            s.server_software = r.get("server").cloned();
+            s.kex = get("kex_alg");
+            s.host_key = get("host_key_alg");
+            s.client_software = get("client");
+            s.server_software = get("server");
             s.complete = s.kex.is_some();
         }
         _ => return None,
     }
-    Some((r.get("uid").cloned(), s))
+    Some((get("uid"), s))
+}
+
+/// The session of one ssl.log or ssh.log row, with the uid of its connection.
+pub fn session(kind: LogKind, r: &Row) -> Option<(Option<String>, Session)> {
+    session_from(kind, |k| r.get(k).cloned())
 }
 
 /// A conn.log row's uid, payload bytes (both directions) and transport,
@@ -266,13 +448,14 @@ pub fn conn_entry(r: &Row) -> Option<(&str, u64, &str)> {
         return None;
     }
     let n = |k: &str| r.get(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-    let bytes = n("orig_bytes") + n("resp_bytes");
+    let bytes = n("orig_bytes").saturating_add(n("resp_bytes"));
     let proto = r.get("proto").map(String::as_str).unwrap_or("");
     // A TCP row without payload (a scan, a refused or half-open connection)
     // adds nothing to a join: skip it so busy sensors' conn.log stays cheap.
     if bytes == 0 && proto != "udp" {
         return None;
     }
+    let _ = ip(r, "id.orig_h");
     Some((r.get("uid")?.as_str(), bytes, proto))
 }
 

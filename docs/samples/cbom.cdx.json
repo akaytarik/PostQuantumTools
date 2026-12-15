@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:3e69c1af-3c38-4f1b-b3f4-363eb7a84c23",
+  "serialNumber": "urn:uuid:e02d1aa8-4038-4b28-b3a0-9fe1ae48ada6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-11T20:15:44.932778336Z",
+    "timestamp": "2026-12-15T10:25:44.133767711Z",
     "tools": {
       "components": [
         {
@@ -217,6 +217,57 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa-2048",
+      "name": "RSA-2048",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "parameterSetIdentifier": "2048",
+          "executionEnvironment": "software-plain-ram",
+          "cryptoFunctions": [
+            "keygen",
+            "other"
+          ],
+          "classicalSecurityLevel": 112,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "properties": [
+        {
+          "name": "pqtools:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "pqtools:replacement",
+          "value": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "services/payments/signing.py",
+            "line": 9,
+            "offset": 12,
+            "additionalContext": "return rsa.generate_private_key(public_exponent=65537, key_size=2048)"
+          },
+          {
+            "location": "certs/shop.crt",
+            "line": 1,
+            "additionalContext": "-----BEGIN CERTIFICATE-----"
+          },
+          {
+            "location": "deploy/terraform/main.tf",
+            "line": 1,
+            "offset": 1,
+            "additionalContext": "resource \"tls_private_key\" \"api\" {"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "crypto/algorithm/sha-1",
       "name": "SHA-1",
       "cryptoProperties": {
@@ -294,57 +345,6 @@
             "line": 29,
             "offset": 15,
             "additionalContext": "private = ec.generate_private_key(ec.SECP256R1())"
-          }
-        ]
-      }
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crypto/algorithm/rsa-2048",
-      "name": "RSA-2048",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "unknown",
-          "parameterSetIdentifier": "2048",
-          "executionEnvironment": "software-plain-ram",
-          "cryptoFunctions": [
-            "keygen",
-            "other"
-          ],
-          "classicalSecurityLevel": 112,
-          "nistQuantumSecurityLevel": 0
-        },
-        "oid": "1.2.840.113549.1.1.1"
-      },
-      "properties": [
-        {
-          "name": "pqtools:status",
-          "value": "vulnerable"
-        },
-        {
-          "name": "pqtools:replacement",
-          "value": "ML-KEM-768 (encryption/key transport) · ML-DSA-65 (signatures)"
-        }
-      ],
-      "evidence": {
-        "occurrences": [
-          {
-            "location": "services/payments/signing.py",
-            "line": 9,
-            "offset": 12,
-            "additionalContext": "return rsa.generate_private_key(public_exponent=65537, key_size=2048)"
-          },
-          {
-            "location": "certs/shop.crt",
-            "line": 1,
-            "additionalContext": "-----BEGIN CERTIFICATE-----"
-          },
-          {
-            "location": "deploy/terraform/main.tf",
-            "line": 1,
-            "offset": 1,
-            "additionalContext": "resource \"tls_private_key\" \"api\" {"
           }
         ]
       }
@@ -673,7 +673,7 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg/maven:org.bouncycastle:bcprov-jdk15on",
+      "bom-ref": "pkg/maven:org.bouncycastle:bcprov-jdk15on@1.70",
       "name": "org.bouncycastle:bcprov-jdk15on",
       "evidence": {
         "occurrences": [
@@ -697,7 +697,7 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg/pypi:cryptography",
+      "bom-ref": "pkg/pypi:cryptography@41.0.7",
       "name": "cryptography",
       "evidence": {
         "occurrences": [
@@ -721,7 +721,7 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg/pypi:pyjwt",
+      "bom-ref": "pkg/pypi:pyjwt@2.8.0",
       "name": "pyjwt",
       "evidence": {
         "occurrences": [
@@ -745,7 +745,7 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg/npm:jsonwebtoken",
+      "bom-ref": "pkg/npm:jsonwebtoken@9.0.2",
       "name": "jsonwebtoken",
       "evidence": {
         "occurrences": [
@@ -769,7 +769,7 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg/npm:node-forge",
+      "bom-ref": "pkg/npm:node-forge@1.3.1",
       "name": "node-forge",
       "evidence": {
         "occurrences": [
@@ -810,11 +810,11 @@
         "crypto/protocol/tls-1.0",
         "crypto/protocol/tls-1.1",
         "crypto/protocol/tls-1.2",
-        "pkg/maven:org.bouncycastle:bcprov-jdk15on",
-        "pkg/npm:jsonwebtoken",
-        "pkg/npm:node-forge",
-        "pkg/pypi:cryptography",
-        "pkg/pypi:pyjwt",
+        "pkg/maven:org.bouncycastle:bcprov-jdk15on@1.70",
+        "pkg/npm:jsonwebtoken@9.0.2",
+        "pkg/npm:node-forge@1.3.1",
+        "pkg/pypi:cryptography@41.0.7",
+        "pkg/pypi:pyjwt@2.8.0",
         "runtime/java@17",
         "runtime/java@17-jre",
         "runtime/node.js@18"
@@ -833,13 +833,13 @@
       "ref": "crypto/protocol/tls-1.1"
     },
     {
+      "ref": "crypto/algorithm/rsa-2048"
+    },
+    {
       "ref": "crypto/algorithm/sha-1"
     },
     {
       "ref": "crypto/algorithm/ec-p-256"
-    },
-    {
-      "ref": "crypto/algorithm/rsa-2048"
     },
     {
       "ref": "crypto/protocol/tls-1.0"
@@ -885,31 +885,31 @@
       ]
     },
     {
-      "ref": "pkg/maven:org.bouncycastle:bcprov-jdk15on",
+      "ref": "pkg/maven:org.bouncycastle:bcprov-jdk15on@1.70",
       "dependsOn": [
         "crypto/algorithm/rsa"
       ]
     },
     {
-      "ref": "pkg/pypi:cryptography",
+      "ref": "pkg/pypi:cryptography@41.0.7",
       "dependsOn": [
         "crypto/algorithm/rsa"
       ]
     },
     {
-      "ref": "pkg/pypi:pyjwt",
+      "ref": "pkg/pypi:pyjwt@2.8.0",
       "dependsOn": [
         "crypto/algorithm/rsa"
       ]
     },
     {
-      "ref": "pkg/npm:jsonwebtoken",
+      "ref": "pkg/npm:jsonwebtoken@9.0.2",
       "dependsOn": [
         "crypto/algorithm/rsa"
       ]
     },
     {
-      "ref": "pkg/npm:node-forge",
+      "ref": "pkg/npm:node-forge@1.3.1",
       "dependsOn": [
         "crypto/algorithm/rsa"
       ]

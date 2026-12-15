@@ -5,12 +5,13 @@
 //! a TLS 1.3 server is read with a minimal X25519/P-256 handshake (see
 //! [`super::tls13`]); TLS 1.2 and older are probed with plain hellos.
 
-use super::{ProbeOptions, Target, net_finding, tls13};
+use super::{ProbeOptions, Target, net_finding, net_finding_with_bits, tls13};
 use crate::i18n::t as tr;
 use crate::kb::tls::{self as ktls, Kex};
 use crate::model::{EndpointAsset, Operation, Primitive, QuantumStatus, ScanIssue, ScanReport};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -116,15 +117,25 @@ pub struct Hello<'a> {
     pub alpn: &'a [&'a str],
     /// Cookie echoed from a HelloRetryRequest.
     pub cookie: Option<&'a [u8]>,
+    /// Explicit ClientHello.random (used to keep random fixed across HRR).
+    pub random: Option<[u8; 32]>,
+    /// Explicit legacy_session_id (used to keep session id fixed across HRR).
+    pub session_id: Option<[u8; 32]>,
 }
 
 /// Serialises a ClientHello record.
 pub fn client_hello(h: &Hello<'_>) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend(u16b(h.version));
-    body.extend(random_bytes(32));
+    match h.random {
+        Some(r) => body.extend(r),
+        None => body.extend(random_bytes(32)),
+    }
     body.push(32);
-    body.extend(random_bytes(32));
+    match h.session_id {
+        Some(s) => body.extend(s),
+        None => body.extend(random_bytes(32)),
+    }
     let mut suites: Vec<u16> = h.suites.to_vec();
     suites.push(0x00ff); // TLS_EMPTY_RENEGOTIATION_INFO_SCSV
     body.extend(u16b((suites.len() * 2) as u16));
@@ -239,8 +250,11 @@ pub fn parse_response(data: &[u8]) -> ServerResponse {
         };
         match typ {
             0x15 if body.len() >= 2 => {
-                r.alert = Some((body[0], body[1]));
-                break;
+                // Warning alerts other than close_notify (1, 0) are non-fatal.
+                if body[0] != 1 || body[1] == 0 {
+                    r.alert = Some((body[0], body[1]));
+                    break;
+                }
             }
             0x16 => hs.extend_from_slice(body),
             _ => break, // ChangeCipherSpec / encrypted data: TLS 1.3 flight is opaque
@@ -270,8 +284,12 @@ pub fn parse_response(data: &[u8]) -> ServerResponse {
                     }
                 }
             }
-            // ServerKeyExchange: ECDHE named_curve
-            0x0c if m.len() >= 3 && m[0] == 0x03 => {
+            // ServerKeyExchange: ECDHE named_curve (only for ECDHE suites)
+            0x0c if m.len() >= 3
+                && m[0] == 0x03
+                && ktls::suite_name(r.cipher)
+                    .is_some_and(|n| ktls::parse_suite(n).kex == Kex::Ecdhe) =>
+            {
                 r.group = Some(u16::from_be_bytes([m[1], m[2]]));
             }
             _ => {}
@@ -329,7 +347,17 @@ pub fn exchange(
     opts: &ProbeOptions,
     hello: &Hello<'_>,
 ) -> std::io::Result<ServerResponse> {
-    let mut s = opts.open(t)?;
+    let mut pinned = None;
+    exchange_pinned(t, opts, &mut pinned, hello)
+}
+
+fn exchange_pinned(
+    t: &Target,
+    opts: &ProbeOptions,
+    pinned: &mut Option<SocketAddr>,
+    hello: &Hello<'_>,
+) -> std::io::Result<ServerResponse> {
+    let mut s = opts.open_pinned(t, pinned)?;
     s.write_all(&client_hello(hello))?;
     read_flight(&mut s, opts)
 }
@@ -349,6 +377,7 @@ fn read_flight(s: &mut impl Read, opts: &ProbeOptions) -> std::io::Result<Server
                     break;
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) if buf.is_empty() => return Err(e),
             Err(_) => break,
         }
@@ -359,7 +388,7 @@ fn read_flight(s: &mut impl Read, opts: &ProbeOptions) -> std::io::Result<Server
     Ok(parse_response(&buf))
 }
 
-/// True once we have seen an alert, an HRR / TLS 1.3 ServerHello, or ServerHelloDone.
+/// True once we have seen a fatal alert/close_notify, an HRR / TLS 1.3 ServerHello, or ServerHelloDone.
 fn flight_complete(buf: &[u8]) -> bool {
     let r = parse_response(buf);
     if r.alert.is_some() || r.retry || (r.hello && r.version == 0x0304) {
@@ -374,6 +403,10 @@ fn flight_complete(buf: &[u8]) -> bool {
         let Some(body) = buf.get(p + 5..p + 5 + len) else {
             return false;
         };
+        if typ == 0x15 && body.len() >= 2 && body[0] == 1 && body[1] != 0 {
+            p += 5 + len;
+            continue;
+        }
         if typ != 0x16 {
             return true;
         }
@@ -459,6 +492,17 @@ pub fn first_flight(
     sni: Option<&str>,
     group: u16,
 ) -> Option<(FirstFlight, usize)> {
+    let mut pinned = None;
+    first_flight_with_info(t, opts, &mut pinned, sni, group).map(|(r, size, _)| (r, size))
+}
+
+fn first_flight_with_info(
+    t: &Target,
+    opts: &ProbeOptions,
+    pinned: &mut Option<SocketAddr>,
+    sni: Option<&str>,
+    group: u16,
+) -> Option<(FirstFlight, usize, Option<tls13::Tls13Info>)> {
     let len = hybrid_share_len(group)?;
     // Same parameters as the real hello, to report its size even on failure.
     let size = client_hello(&Hello {
@@ -472,8 +516,8 @@ pub fn first_flight(
         ..Default::default()
     })
     .len();
-    let attempt = || -> std::io::Result<tls13::Tls13Info> {
-        let mut s = opts.open(t)?;
+    let mut attempt = || -> std::io::Result<tls13::Tls13Info> {
+        let mut s = opts.open_pinned(t, pinned)?;
         let _ = s.set_nodelay(true);
         tls13::handshake_with(
             &mut s,
@@ -493,11 +537,19 @@ pub fn first_flight(
         Some(_) => Err(e),
         None => attempt(),
     });
+    let mut info_out = None;
     let outcome = match r {
-        Ok(info) if info.finished_verified => FirstFlight::Verified {
-            retried: info.retried,
-        },
-        Ok(_) => FirstFlight::Accepted,
+        Ok(info) => {
+            let outcome = if info.finished_verified {
+                FirstFlight::Verified {
+                    retried: info.retried,
+                }
+            } else {
+                FirstFlight::Accepted
+            };
+            info_out = Some(info);
+            outcome
+        }
         Err(e) => match tls13::failure_of(&e) {
             Some(f @ (tls13::Failure::Decrypt | tls13::Failure::Finished)) => {
                 FirstFlight::Mismatch(f.to_string())
@@ -512,14 +564,21 @@ pub fn first_flight(
             None => FirstFlight::Failed(e.to_string()),
         },
     };
-    Some((outcome, size))
+    Some((outcome, size, info_out))
 }
 
 /// Does the server accept `group` for TLS 1.3 (HelloRetryRequest naming it)?
-fn accepts_group(t: &Target, opts: &ProbeOptions, sni: Option<&str>, group: u16) -> bool {
-    exchange(
+fn accepts_group(
+    t: &Target,
+    opts: &ProbeOptions,
+    pinned: &mut Option<SocketAddr>,
+    sni: Option<&str>,
+    group: u16,
+) -> bool {
+    exchange_pinned(
         t,
         opts,
+        pinned,
         &Hello {
             version: 0x0303,
             versions: &[0x0304],
@@ -533,15 +592,23 @@ fn accepts_group(t: &Target, opts: &ProbeOptions, sni: Option<&str>, group: u16)
 }
 
 /// Does the server accept the TLS 1.3 cipher `suite` (named in its HelloRetryRequest)?
-fn accepts_suite(t: &Target, opts: &ProbeOptions, sni: Option<&str>, suite: u16) -> bool {
-    exchange(
+fn accepts_suite(
+    t: &Target,
+    opts: &ProbeOptions,
+    pinned: &mut Option<SocketAddr>,
+    sni: Option<&str>,
+    suite: u16,
+    groups: &[u16],
+) -> bool {
+    exchange_pinned(
         t,
         opts,
+        pinned,
         &Hello {
             version: 0x0303,
             versions: &[0x0304],
             suites: &[suite],
-            groups: &[X25519, 0x0017, 0x0018],
+            groups,
             sni,
             ..Default::default()
         },
@@ -565,15 +632,17 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         starttls: opts.starttls.map(|s| s.name().to_string()),
         ..Default::default()
     };
+    let mut pinned: Option<SocketAddr> = None;
     let mut all_groups: Vec<u16> = STANDARD_PQ_GROUPS.to_vec();
     all_groups.extend_from_slice(DRAFT_PQ_GROUPS);
     all_groups.extend_from_slice(CLASSICAL_GROUPS);
     let suites13: Vec<u16> = TLS13_SUITES.iter().chain(TLS12_SUITES).copied().collect();
 
     // 1. Which group does the server pick when everything is offered?
-    let first = exchange(
+    let first = exchange_pinned(
         t,
         opts,
+        &mut pinned,
         &Hello {
             version: 0x0303,
             versions: &[0x0304, 0x0303],
@@ -599,12 +668,15 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     ep.reachable = true;
     let mut tls13 = first.version == 0x0304;
     let mut preferred = first.group.filter(|_| first.retry || tls13);
+    let mut confirmed_suite =
+        (first.hello && tls13 && TLS13_SUITES.contains(&first.cipher)).then_some(first.cipher);
     if !first.hello && first.alert.is_some() {
         // Some servers reject an empty key_share; retry with an X25519 share.
         let fake = [(X25519, random_bytes(32))];
-        if let Ok(r) = exchange(
+        if let Ok(r) = exchange_pinned(
             t,
             opts,
+            &mut pinned,
             &Hello {
                 version: 0x0303,
                 versions: &[0x0304, 0x0303],
@@ -619,6 +691,9 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             if tls13 {
                 preferred = r.group;
                 ep.negotiated_cipher = ktls::suite_name(r.cipher).map(String::from);
+                if TLS13_SUITES.contains(&r.cipher) {
+                    confirmed_suite = Some(r.cipher);
+                }
             }
         }
     } else if first.hello {
@@ -629,7 +704,7 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     let mut pq_draft: Vec<u16> = Vec::new();
     if tls13 {
         for &g in STANDARD_PQ_GROUPS.iter().chain(DRAFT_PQ_GROUPS) {
-            if preferred == Some(g) || accepts_group(t, opts, sni, g) {
+            if preferred == Some(g) || accepts_group(t, opts, &mut pinned, sni, g) {
                 if DRAFT_PQ_GROUPS.contains(&g) {
                     pq_draft.push(g);
                 } else {
@@ -639,24 +714,64 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         }
     }
     // 2b. A real-size hybrid key share in the first flight, as browsers send it.
+    let mut flight_info: Option<tls13::Tls13Info> = None;
     let flight = [X25519MLKEM768, SECP256R1MLKEM768, SECP384R1MLKEM1024]
         .into_iter()
         .find(|g| pq_standard.contains(g))
-        .and_then(|g| first_flight(t, opts, sni, g).map(|(r, size)| (g, r, size)));
+        .and_then(|g| {
+            let (r, size, info) = first_flight_with_info(t, opts, &mut pinned, sni, g)?;
+            flight_info = info;
+            Some((g, r, size))
+        });
+    if let Some(info) = &flight_info
+        && confirmed_suite.is_none()
+    {
+        confirmed_suite = Some(info.cipher);
+    }
     // 3. TLS 1.3 cipher suites, then the encrypted part of a real handshake:
     //    certificate chain, ALPN and the CertificateVerify signature scheme.
     let mut suites_ok: Vec<u16> = Vec::new();
     let mut certs: Vec<Vec<u8>> = Vec::new();
     let mut tls13_error = None;
     if tls13 {
+        let mut suite_groups: Vec<u16> = Vec::new();
+        for g in preferred
+            .into_iter()
+            .chain(pq_standard.iter().copied())
+            .chain([X25519, 0x0017, 0x0018])
+        {
+            if !suite_groups.contains(&g) {
+                suite_groups.push(g);
+            }
+        }
         suites_ok = TLS13_SUITES
             .iter()
             .copied()
-            .filter(|&s| accepts_suite(t, opts, sni, s))
+            .filter(|&s| {
+                confirmed_suite == Some(s)
+                    || accepts_suite(t, opts, &mut pinned, sni, s, &suite_groups)
+            })
             .collect();
-        let hs = opts
-            .open(t)
-            .and_then(|mut s| tls13::handshake(&mut s, sni, TLS13_SUITES, ALPN));
+        let hs = if let Some(info) = flight_info {
+            Ok(info)
+        } else {
+            let share = preferred
+                .filter(|&g| tls13::KeyShare::new(g).is_some())
+                .unwrap_or(X25519);
+            opts.open_pinned(t, &mut pinned).and_then(|mut s| {
+                tls13::handshake_with(
+                    &mut s,
+                    &tls13::Offer {
+                        sni,
+                        suites: TLS13_SUITES,
+                        alpn: ALPN,
+                        groups: &suite_groups,
+                        share,
+                        split: None,
+                    },
+                )
+            })
+        };
         match hs {
             Ok(info) => {
                 certs = info.certificates;
@@ -674,9 +789,10 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         versions.push("TLS 1.3".to_string());
     }
     let classical: &[u16] = &[X25519, 0x0017, 0x0018, 0x0019];
-    if let Ok(r) = exchange(
+    if let Ok(r) = exchange_pinned(
         t,
         opts,
+        &mut pinned,
         &Hello {
             version: 0x0303,
             suites: TLS12_SUITES,
@@ -701,9 +817,10 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         }
     }
     for (v, name) in [(0x0302u16, "TLS 1.1"), (0x0301u16, "TLS 1.0")] {
-        if let Ok(r) = exchange(
+        if let Ok(r) = exchange_pinned(
             t,
             opts,
+            &mut pinned,
             &Hello {
                 version: v,
                 suites: TLS12_SUITES,
@@ -720,9 +837,10 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             }
         }
     }
-    let static_rsa = exchange(
+    let static_rsa = exchange_pinned(
         t,
         opts,
+        &mut pinned,
         &Hello {
             version: 0x0303,
             suites: STATIC_RSA_SUITES,
@@ -918,19 +1036,18 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
     if tls13 && !suites_ok.is_empty() && !suites_ok.contains(&AES_256_GCM_SHA384) {
         // Fine for NIST (AES-128 keeps 64-bit post-quantum security) but CNSA 2.0
         // requires AES-256: the compliance profile decides the status.
-        let mut fd = net_finding(
+        f.push(net_finding_with_bits(
             "tls.no-aes256-suite",
             &endpoint,
             "aes",
             None,
+            Some(128),
             Operation::Negotiation,
             None,
             Some(Primitive::Ae),
             &[("suites", ep.cipher_suites.join(", "))],
             lang,
-        );
-        fd.algorithm = crate::kb::kb().algorithm_ref("aes", None, Some(128));
-        f.push(fd);
+        ));
     }
     for v in versions
         .iter()
@@ -964,6 +1081,9 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
             &[("suite", name)],
             lang,
         ));
+    }
+    for finding in f.iter_mut() {
+        finding.asset = Some(ep.id.clone());
     }
     // Certificates (leaf first).
     for (i, der) in certs.iter().enumerate() {

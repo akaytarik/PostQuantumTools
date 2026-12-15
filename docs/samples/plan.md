@@ -14,7 +14,7 @@
 
 These algorithms are already broken classically. Replace them before any post-quantum work: they are exploitable today.
 
-**Deadline:** 2026-12-11
+**Deadline:** 2026-12-14
 
 | Effort (S/M/L) | Algorithm | Rule | Replace with | Findings | Location |
 |---|---|---|---|---:|---|
@@ -53,7 +53,7 @@ return SSLContext.getInstance("TLSv1.1");
 After:
 
 ```java
-// JDK 26+ (JEP 527)
+// JDK 27+ (JEP 527)
 SSLContext sslContext = SSLContext.getInstance("TLSv1.3");
 sslContext.init(keyManagers, trustManagers, null);
 SSLParameters params = sslContext.getDefaultSSLParameters();

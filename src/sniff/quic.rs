@@ -20,11 +20,11 @@ const SALT_V2: [u8; 20] = [
 ];
 
 /// Packet protection keys for one direction of the Initial space.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Keys {
-    pub key: Vec<u8>,
-    pub iv: Vec<u8>,
-    pub hp: Vec<u8>,
+    pub key: [u8; 16],
+    pub iv: [u8; 12],
+    pub hp: [u8; 16],
 }
 
 /// Initial keys of `version` for the client's original Destination
@@ -39,11 +39,19 @@ pub fn initial_keys(version: u32, dcid: &[u8], server: bool) -> Option<Keys> {
     let initial = h.extract(salt, dcid);
     let label = if server { "server in" } else { "client in" };
     let secret = h.expand_label(&initial, label, &[], 32);
-    Some(Keys {
-        key: h.expand_label(&secret, &format!("{prefix} key"), &[], 16),
-        iv: h.expand_label(&secret, &format!("{prefix} iv"), &[], 12),
-        hp: h.expand_label(&secret, &format!("{prefix} hp"), &[], 16),
-    })
+    let key: [u8; 16] = h
+        .expand_label(&secret, &format!("{prefix} key"), &[], 16)
+        .try_into()
+        .ok()?;
+    let iv: [u8; 12] = h
+        .expand_label(&secret, &format!("{prefix} iv"), &[], 12)
+        .try_into()
+        .ok()?;
+    let hp: [u8; 16] = h
+        .expand_label(&secret, &format!("{prefix} hp"), &[], 16)
+        .try_into()
+        .ok()?;
+    Some(Keys { key, iv, hp })
 }
 
 /// A long-header Initial packet inside a UDP datagram.
@@ -64,7 +72,7 @@ pub fn varint(b: &[u8], p: usize) -> Option<(u64, usize)> {
     let len = 1usize << (first >> 6);
     let mut v = u64::from(first & 0x3f);
     for i in 1..len {
-        v = (v << 8) | u64::from(*b.get(p + i)?);
+        v = (v << 8) | u64::from(*b.get(p.checked_add(i)?)?);
     }
     Some((v, len))
 }
@@ -82,7 +90,10 @@ pub fn initials(d: &[u8]) -> Vec<Initial<'_>> {
         if let Some(i) = initial {
             out.push(i);
         }
-        p += len;
+        let Some(next) = p.checked_add(len) else {
+            break;
+        };
+        p = next;
     }
     out
 }
@@ -100,19 +111,21 @@ fn long_packet(d: &[u8]) -> Option<(usize, Option<Initial<'_>>)> {
     if retry || d[0] & 0x40 == 0 {
         return None;
     }
-    let mut p = 5;
-    let dl = usize::from(*d.get(p)?);
-    let dcid = d.get(p + 1..p + 1 + dl)?;
-    p += 1 + dl;
+    let dl = usize::from(*d.get(5)?);
+    let d_end = 6usize.checked_add(dl)?;
+    let dcid = d.get(6..d_end)?;
+    let mut p = d_end;
     let sl = usize::from(*d.get(p)?);
-    let scid = d.get(p + 1..p + 1 + sl)?;
-    p += 1 + sl;
+    let s_start = p + 1;
+    let s_end = s_start.checked_add(sl)?;
+    let scid = d.get(s_start..s_end)?;
+    p = s_end;
     if initial {
         let (tl, n) = varint(d, p)?;
-        p += n + usize::try_from(tl).ok()?;
+        p = p.checked_add(n)?.checked_add(usize::try_from(tl).ok()?)?;
     }
     let (len, n) = varint(d, p)?;
-    p += n;
+    p = p.checked_add(n)?;
     let end = p.checked_add(usize::try_from(len).ok()?)?;
     let packet = d.get(..end)?;
     Some((
@@ -131,16 +144,16 @@ fn long_packet(d: &[u8]) -> Option<(usize, Option<Initial<'_>>)> {
 pub fn decrypt(i: &Initial<'_>, keys: &Keys) -> Option<Vec<u8>> {
     use aes::cipher::{BlockCipherEncrypt, KeyInit as _};
     let pkt = i.packet;
-    let sample: [u8; 16] = pkt
-        .get(i.pn_offset + 4..i.pn_offset + 20)?
-        .try_into()
-        .ok()?;
+    let s_start = i.pn_offset.checked_add(4)?;
+    let s_end = i.pn_offset.checked_add(20)?;
+    let sample: [u8; 16] = pkt.get(s_start..s_end)?.try_into().ok()?;
     let hp = aes::Aes128::new_from_slice(&keys.hp).ok()?;
     let mut mask = aes::cipher::Array::from(sample);
     hp.encrypt_block(&mut mask);
     let first = pkt[0] ^ (mask[0] & 0x0f);
     let pn_len = usize::from(first & 0x03) + 1;
-    let mut header = pkt.get(..i.pn_offset + pn_len)?.to_vec();
+    let hd_end = i.pn_offset.checked_add(pn_len)?;
+    let mut header = pkt.get(..hd_end)?.to_vec();
     header[0] = first;
     let mut pn: u64 = 0;
     for k in 0..pn_len {
@@ -148,7 +161,7 @@ pub fn decrypt(i: &Initial<'_>, keys: &Keys) -> Option<Vec<u8>> {
         pn = (pn << 8) | u64::from(header[i.pn_offset + k]);
     }
     // Initial packet numbers are small: the truncated number is the number.
-    let mut nonce: [u8; 12] = keys.iv.as_slice().try_into().ok()?;
+    let mut nonce = keys.iv;
     for (b, x) in nonce[4..].iter_mut().zip(pn.to_be_bytes()) {
         *b ^= x;
     }
@@ -156,7 +169,7 @@ pub fn decrypt(i: &Initial<'_>, keys: &Keys) -> Option<Vec<u8>> {
     aead.decrypt(
         &nonce.into(),
         Payload {
-            msg: pkt.get(i.pn_offset + pn_len..)?,
+            msg: pkt.get(hd_end..)?,
             aad: &header,
         },
     )
@@ -169,7 +182,7 @@ pub fn crypto_frames(f: &[u8]) -> Vec<(u64, &[u8])> {
     let mut p = 0;
     let next = |p: &mut usize| -> Option<u64> {
         let (v, n) = varint(f, *p)?;
-        *p += n;
+        *p = p.checked_add(n)?;
         Some(v)
     };
     while p < f.len() {
@@ -181,8 +194,11 @@ pub fn crypto_frames(f: &[u8]) -> Vec<(u64, &[u8])> {
                 next(&mut p)?;
                 next(&mut p)?;
                 let n = next(&mut p)?;
+                if n > 1024 {
+                    return None;
+                }
                 next(&mut p)?;
-                for _ in 0..n.min(1024) * 2 {
+                for _ in 0..n * 2 {
                     next(&mut p)?;
                 }
                 if t == 0x03 {
@@ -195,8 +211,9 @@ pub fn crypto_frames(f: &[u8]) -> Vec<(u64, &[u8])> {
             0x06 => (|| {
                 let off = next(&mut p)?;
                 let len = usize::try_from(next(&mut p)?).ok()?;
-                out.push((off, f.get(p..p + len)?));
-                p += len;
+                let end = p.checked_add(len)?;
+                out.push((off, f.get(p..end)?));
+                p = end;
                 Some(())
             })(),
             0x1c | 0x1d => (|| {
@@ -204,8 +221,9 @@ pub fn crypto_frames(f: &[u8]) -> Vec<(u64, &[u8])> {
                 if t == 0x1c {
                     next(&mut p)?;
                 }
-                p += usize::try_from(next(&mut p)?).ok()?;
-                Some(())
+                let len = usize::try_from(next(&mut p)?).ok()?;
+                p = p.checked_add(len)?;
+                (p <= f.len()).then_some(())
             })(),
             _ => None,
         };
@@ -246,12 +264,12 @@ mod tests {
     #[test]
     fn initial_keys_match_rfc9001() {
         let c = initial_keys(V1, &DCID, false).unwrap();
-        assert_eq!(hex::encode(&c.key), "1f369613dd76d5467730efcbe3b1a22d");
-        assert_eq!(hex::encode(&c.iv), "fa044b2f42a3fd3b46fb255c");
-        assert_eq!(hex::encode(&c.hp), "9f50449e04a0e810283a1e9933adedd2");
+        assert_eq!(hex::encode(c.key), "1f369613dd76d5467730efcbe3b1a22d");
+        assert_eq!(hex::encode(c.iv), "fa044b2f42a3fd3b46fb255c");
+        assert_eq!(hex::encode(c.hp), "9f50449e04a0e810283a1e9933adedd2");
         let s = initial_keys(V1, &DCID, true).unwrap();
-        assert_eq!(hex::encode(&s.key), "cf3a5331653c364c88f0f379b6067e37");
-        assert_eq!(hex::encode(&s.hp), "c206b8d9b9f0f37644430b490eeaa314");
+        assert_eq!(hex::encode(s.key), "cf3a5331653c364c88f0f379b6067e37");
+        assert_eq!(hex::encode(s.hp), "c206b8d9b9f0f37644430b490eeaa314");
         assert!(initial_keys(0xff00_001d, &DCID, false).is_none());
     }
 

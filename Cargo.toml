@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.88"
 description = "Post-quantum cryptography migration toolkit: discover, assess and plan the move to PQC"
 repository = "https://github.com/akaytarik/PostQuantumTools"
+documentation = "https://github.com/akaytarik/PostQuantumTools#readme"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 keywords = ["post-quantum", "cryptography", "cbom", "pqc", "security"]

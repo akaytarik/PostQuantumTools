@@ -552,6 +552,10 @@ pub fn run(cli: Cli) -> Result<i32> {
                 );
                 return Ok(2);
             }
+            if !dir.as_os_str().is_empty() {
+                std::fs::create_dir_all(&dir)
+                    .with_context(|| format!("creating {}", dir.display()))?;
+            }
             std::fs::write(&p, config::TEMPLATE)?;
             println!(
                 "{}",
@@ -673,10 +677,14 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
     if a.out.fail_on.is_some() {
         cfg.policy.fail_on = a.out.fail_on.clone();
     }
+    parse_fail_on(cfg.policy.fail_on.as_deref())?;
     let engine = Engine::new(cfg.clone(), lang)?;
     let mut walk = WalkOptions {
         include_vendored: a.include_vendored || cfg.scan.include_vendored,
-        max_file_size: a.max_file_size.unwrap_or(cfg.scan.max_file_size_mb) * 1024 * 1024,
+        max_file_size: a
+            .max_file_size
+            .unwrap_or(cfg.scan.max_file_size_mb)
+            .saturating_mul(1024 * 1024),
         ..Default::default()
     };
     walk.exclude = cfg.scan.exclude.clone();
@@ -743,8 +751,7 @@ fn scan_report(a: &ScanArgs, lang: Lang) -> Result<(ScanReport, Config)> {
         }
     }
     crate::owners::retain(&mut report, &a.owner);
-    apply_baseline(&mut report, &a.out, lang)?;
-    engine.assess(&mut report);
+    assess_and_baseline(&mut report, &a.out, &engine, lang)?;
     Ok((report, cfg))
 }
 
@@ -760,10 +767,17 @@ fn default_project(paths: &[PathBuf]) -> Option<String> {
         .map(|n| n.to_string_lossy().into_owned())
 }
 
-fn apply_baseline(report: &mut ScanReport, out: &OutputArgs, lang: Lang) -> Result<()> {
+fn assess_and_baseline(
+    report: &mut ScanReport,
+    out: &OutputArgs,
+    engine: &Engine,
+    lang: Lang,
+) -> Result<()> {
+    engine.assess(report);
     if let Some(b) = &out.baseline {
-        let base = report::load_json(b)?;
+        let base = report::load_json_raw(b)?;
         let n = crate::diff::apply_baseline(report, &base);
+        report.summary = crate::risk::summarize(report, engine);
         if !out.quiet {
             eprintln!(
                 "{}",
@@ -877,10 +891,10 @@ fn cmd_probe(a: ProbeArgs, lang: Lang, color: bool) -> Result<i32> {
     if a.out.fail_on.is_some() {
         cfg.policy.fail_on = a.out.fail_on.clone();
     }
+    parse_fail_on(cfg.policy.fail_on.as_deref())?;
     let engine = Engine::new(cfg, lang)?;
     let mut report = crate::probe::run_targets(&raw, protocol, &base)?;
-    apply_baseline(&mut report, &a.out, lang)?;
-    engine.assess(&mut report);
+    assess_and_baseline(&mut report, &a.out, &engine, lang)?;
     finish(
         report,
         &a.out,
@@ -898,6 +912,7 @@ fn cmd_sniff(a: SniffArgs, lang: Lang, color: bool) -> Result<i32> {
     if a.out.fail_on.is_some() {
         cfg.policy.fail_on = a.out.fail_on.clone();
     }
+    parse_fail_on(cfg.policy.fail_on.as_deref())?;
     let engine = Engine::new(cfg, lang)?;
     let opts = crate::sniff::SniffOptions { lang, top: a.top };
     let mut report = crate::sniff::run(&a.inputs, &opts)?;
@@ -926,8 +941,7 @@ fn cmd_sniff(a: SniffArgs, lang: Lang, color: bool) -> Result<i32> {
             );
         }
     }
-    apply_baseline(&mut report, &a.out, lang)?;
-    engine.assess(&mut report);
+    assess_and_baseline(&mut report, &a.out, &engine, lang)?;
     finish(
         report,
         &a.out,
@@ -981,8 +995,7 @@ fn reassess_loaded(
     }
     let mut engine = Engine::new(cfg, lang)?;
     engine.keep_policy = config.is_none();
-    apply_baseline(report, out, lang)?;
-    engine.assess(report);
+    assess_and_baseline(report, out, &engine, lang)?;
     Ok(engine.config.policy.fail_on.clone())
 }
 
@@ -1021,6 +1034,7 @@ pub fn finish(
     lang: Lang,
     color: bool,
 ) -> Result<i32> {
+    let fail_level = parse_fail_on(fail_on)?;
     let stdout_format = match &out.format {
         Some(f) => Format::parse(f)?,
         None => Format::Console,
@@ -1064,7 +1078,7 @@ pub fn finish(
         )?;
         print_out(&body)?;
     }
-    if let Some(level) = parse_fail_on(fail_on)? {
+    if let Some(level) = fail_level {
         let n = report
             .active_findings()
             .filter(|f| f.status.needs_action() && f.severity >= level)
@@ -1104,6 +1118,10 @@ fn text_format(f: &str, output: Option<&std::path::Path>) -> Result<&'static str
 fn emit(body: String, output: Option<&std::path::Path>, lang: Lang) -> Result<()> {
     match output {
         Some(p) => {
+            if let Some(parent) = p.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+                std::fs::create_dir_all(parent)
+                    .with_context(|| format!("creating {}", parent.display()))?;
+            }
             std::fs::write(p, body).with_context(|| format!("writing {}", p.display()))?;
             eprintln!(
                 "{}",
@@ -1337,16 +1355,7 @@ fn cmd_fix(a: FixArgs, lang: Lang, color: bool) -> Result<i32> {
         "diff" | "patch" => plan.diff(),
         _ => fix::render_text(&plan, lang, color && a.output.is_none()),
     };
-    match &a.output {
-        Some(p) => {
-            std::fs::write(p, &body).with_context(|| format!("writing {}", p.display()))?;
-            eprintln!(
-                "{}",
-                tf(lang, "cli.written", &[("path", &p.display().to_string())])
-            );
-        }
-        None => print_out(&body)?,
-    }
+    emit(body, a.output.as_deref(), lang)?;
     let say = |s: String| {
         if format == "text" && a.output.is_none() {
             let _ = print_out(&format!("{s}\n"));
@@ -1529,8 +1538,9 @@ fn cmd_merge(a: MergeArgs, lang: Lang, color: bool) -> Result<i32> {
 }
 
 fn cmd_diff(a: DiffArgs, lang: Lang) -> Result<i32> {
-    let base = report::load_json(&a.base)?;
-    let head = report::load_json(&a.head)?;
+    let fail_level = parse_fail_on(a.fail_on.as_deref())?;
+    let base = report::load_json_raw(&a.base)?;
+    let head = report::load_json_raw(&a.head)?;
     let d = crate::diff::compare(&base, &head);
     let out = a.output.as_deref();
     let body = match text_format(&a.format, out)? {
@@ -1539,7 +1549,7 @@ fn cmd_diff(a: DiffArgs, lang: Lang) -> Result<i32> {
         _ => crate::diff::render_text(&d, lang),
     };
     emit(body, out, lang)?;
-    if let Some(level) = parse_fail_on(a.fail_on.as_deref())? {
+    if let Some(level) = fail_level {
         let n = d.new.iter().filter(|f| f.severity >= level).count();
         if n > 0 {
             eprintln!(
@@ -1666,8 +1676,8 @@ fn cmd_algorithms(status: Option<&str>, lang: Lang) -> Result<i32> {
 
 fn cmd_validate_rules(a: ValidateRulesArgs, lang: Lang) -> Result<i32> {
     let v = crate::validate::validate(&a.paths)?;
-    let body = match a.format.as_str() {
-        "text" => crate::validate::render_text(&v, lang),
+    let body = match a.format.to_ascii_lowercase().as_str() {
+        "text" | "console" | "txt" => crate::validate::render_text(&v, lang),
         "json" => serde_json::to_string_pretty(&v)? + "\n",
         other => bail!("unknown format '{other}' (available: text, json)"),
     };

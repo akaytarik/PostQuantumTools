@@ -56,14 +56,26 @@ pub(super) fn jwk_algorithm(key: &serde_json::Value) -> Option<(AlgorithmRef, &'
             (k.algorithm_ref(&r.id, r.param.as_deref(), None), kind)
         }
         "oct" => {
-            let bits = s("k").and_then(b64url).map(|v| v.len() as u32 * 8);
+            let raw_bits = s("k").and_then(b64url).map(|v| v.len() as u32 * 8);
             let a = match alg {
                 Some(a) if a.starts_with("HS") => {
                     let mut h = k.algorithm_ref("sha2", Some(a.trim_start_matches("HS")), None);
                     h.name = format!("HMAC-{}", h.name);
                     h
                 }
-                _ => k.algorithm_ref("aes", None, bits),
+                Some(a) if a.contains("CBC-HS") => {
+                    let bits = if a.starts_with("A128") {
+                        Some(128)
+                    } else if a.starts_with("A192") {
+                        Some(192)
+                    } else if a.starts_with("A256") {
+                        Some(256)
+                    } else {
+                        raw_bits.map(|b| b / 2)
+                    };
+                    k.algorithm_ref("aes", None, bits)
+                }
+                _ => k.algorithm_ref("aes", None, raw_bits),
             };
             (a, "secret-key")
         }

@@ -135,11 +135,10 @@ fn project(report: &ScanReport, waves: &[Wave]) -> Vec<Projection> {
             .iter()
             .flat_map(|i| i.finding_ids.iter().map(String::as_str))
             .collect();
-        for f in sim
-            .findings
-            .iter_mut()
-            .filter(|f| !f.is_suppressed() && done.contains(f.id.as_str()))
-        {
+        for f in sim.findings.iter_mut().filter(|f| {
+            (!f.is_suppressed() || f.suppressed.as_deref() == Some("baseline"))
+                && done.contains(f.id.as_str())
+        }) {
             f.status = if f.primitive.is_key_establishment() || f.hndl {
                 QuantumStatus::Hybrid
             } else {
@@ -150,17 +149,29 @@ fn project(report: &ScanReport, waves: &[Wave]) -> Vec<Projection> {
         let open: HashSet<&str> = sim
             .findings
             .iter()
-            .filter(|f| !f.is_suppressed() && f.status.needs_action())
-            .filter_map(|f| f.location.endpoint.as_deref())
+            .filter(|f| {
+                (!f.is_suppressed() || f.suppressed.as_deref() == Some("baseline"))
+                    && f.status.needs_action()
+            })
+            .flat_map(|f| {
+                f.asset
+                    .as_deref()
+                    .into_iter()
+                    .chain(f.location.endpoint.as_deref())
+            })
             .collect();
         let ready: Vec<bool> = sim
             .endpoints
             .iter()
             .map(|e| {
+                let hp = format!("{}:{}", e.host, e.port);
+                let bracket_hp = (e.host.contains(':') && !e.host.starts_with('['))
+                    .then(|| format!("[{}]:{}", e.host, e.port));
                 e.pq_ready
                     || (e.reachable
                         && !open.contains(e.id.as_str())
-                        && !open.contains(format!("{}:{}", e.host, e.port).as_str()))
+                        && !open.contains(hp.as_str())
+                        && !bracket_hp.as_deref().is_some_and(|k| open.contains(k)))
             })
             .collect();
         for (e, r) in sim.endpoints.iter_mut().zip(ready) {

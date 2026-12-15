@@ -85,6 +85,7 @@ runs:
         prebuilt() {
           [ -n "$target" ] || return 1
           local name="pqtools-$tag-$target" dir; dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' RETURN
           local base="https://github.com/$PQ_REPO/releases/download/$tag"
           curl -fsSL --retry 3 -o "$dir/SHA256SUMS" "$base/SHA256SUMS" || return 1
           curl -fsSL --retry 3 -o "$dir/$name.$ext" "$base/$name.$ext" || return 1
@@ -119,14 +120,17 @@ runs:
         out="$RUNNER_TEMP/pqtools-report"
         mkdir -p "$out"
         extra=()
+        if [ -n "$PQ_PROFILE" ]; then extra+=(--profile "$PQ_PROFILE"); fi
+        if [ -n "$PQ_FAIL_ON" ]; then extra+=(--fail-on "$PQ_FAIL_ON"); fi
         if [ -n "$PQ_BASELINE" ]; then extra+=(--baseline "$PQ_BASELINE"); fi
         if [ -n "$PQ_CHANGED_SINCE" ]; then extra+=(--changed-since "$PQ_CHANGED_SINCE"); fi
+        set -f
         # shellcheck disable=SC2086
-        pqtools --lang "$PQ_LANG" --color never scan $PQ_PATH $PQ_ARGS "${extra[@]}" \
-          --profile "$PQ_PROFILE" --fail-on "$PQ_FAIL_ON" -q \
+        pqtools --lang "${PQ_LANG:-en}" --color never scan $PQ_PATH $PQ_ARGS "${extra[@]}" -q \
           -o "$out/report.json" -o "$out/report.sarif" -o "$out/report.html" \
           -o "$out/report.cdx.json" -o "$out/report.md"
         code=$?
+        set +f
         if [ -f "$out/report.json" ]; then
           python3 - "$out/report.json" >> "$GITHUB_OUTPUT" <<'PY'
         import json, sys

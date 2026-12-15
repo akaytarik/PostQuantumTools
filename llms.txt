@@ -1,0 +1,58 @@
+# pqtools
+
+> Offline-first Post-Quantum Cryptography (PQC) scanner, CycloneDX 1.6 CBOM & SARIF 2.1.0 generator, live TLS/SSH/QUIC analyzer, Mosca & GRI CRQC risk engine, 5-wave migration planner, and automated configuration patcher written in Rust. Zero runtime dependencies, zero telemetry, English and Turkish UI/reports.
+
+`pqtools` helps security engineers, DevSecOps pipelines, platform teams, and compliance officers answer *"where does our codebase, infrastructure, container image, or live network use quantum-vulnerable cryptography (RSA, ECDSA, ECDH, EdDSA, Diffie-Hellman, legacy TLS, weak hashes/ciphers), when is it exposed to Harvest-Now-Decrypt-Later (HNDL), and how do we migrate to NIST PQC (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA)?"*
+
+Repository: https://github.com/akaytarik/PostQuantumTools  
+License: MIT OR Apache-2.0  
+Toolchain: Rust 1.88+ (Edition 2024)
+
+## Documentation
+
+- [README (English)](README.md): Overview, quick start, capabilities, live outputs, compliance profiles, CI integration, benchmarks, and FAQ.
+- [README (Turkish / Türkçe)](README.tr.md): Full Turkish documentation matching CLI `--lang tr` and Turkish reports.
+- [Organisation Guide](docs/organizations.md): Six-phase enterprise PQC roll-out playbook, KPIs, roles, and sector guidance ([Turkish / Türkçe](docs/tr/kurum-rehberi.md)).
+- [Methodology](docs/methodology.md): Quantum status taxonomy (`broken`, `vulnerable`, `weak`, `hybrid`, `safe`), 0-100 risk scoring modifiers, Mosca's theorem HNDL rules, and 5-area readiness score weights (A-F grades).
+- [Architecture](docs/architecture.md): Module design (`scan`, `probe`, `sniff`, `kb`, `risk`, `exposure`, `plan`, `fix`, `owners`, `report`, `explain`, `cbom`).
+- [CI Integration](docs/ci.md): GitHub Actions (`akaytarik/PostQuantumTools`), `--changed-since`, `--baseline`, PR `diff`, `fix --check`, monorepo `--owner` gates, container image scanning, GitLab CI, pre-commit hook, and exit codes.
+- [Rule Reference](docs/rules.md): Complete generated reference of all 390 TOML rules across 17 packs plus built-in scanners and probes (`pqtools explain --all --format markdown`).
+- [Writing Rules](docs/writing-rules.md): Authoring custom TOML rule packs, capture groups (`alg`, `bits`, `curve`, `param`, `hash`), `requires`/`absent`/`suppress` clauses, and inline `# expect:` / `# ok:` validation tests.
+- [Sample Reports](docs/samples/README.md): Generated HTML dashboards ([EN](docs/samples/report.html) / [TR](docs/samples/rapor.html)), [CycloneDX 1.6 CBOM](docs/samples/cbom.cdx.json), [SARIF 2.1.0](docs/samples/results.sarif), [Migration Plan](docs/samples/plan.md), [Exposure Model](docs/samples/exposure.md), [Fix Patch](docs/samples/fix.patch), and [Canonical JSON](docs/samples/report.json).
+- [Changelog](CHANGELOG.md): Release history and `[Unreleased]` changes.
+- [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md)
+
+## Core Capabilities & Coverage
+
+- **Static Code & IaC Discovery (`scan`)**: 390 built-in rules across 17 packs plus structured config/IaC parsers covering Python, Java/Kotlin/Scala/Groovy (JCA, Bouncy Castle, Android Keystore, XML Signature/Encryption), Go, JavaScript/TypeScript, C/C++/ObjC (OpenSSL, Windows CNG/CryptoAPI, PKCS#11), C#, Rust, PHP, Ruby, Swift, Dart/Flutter, Elixir, Solidity, Shell/PowerShell, JWT/JOSE, SAML, WebAuthn COSE, Web3, Terraform, CloudFormation, Azure Bicep, Kubernetes/Istio/cert-manager/Cilium, Envoy, nginx, Apache, HAProxy, Caddy, Traefik, OpenSSH, OpenSSL, strongSwan, WireGuard, PostgreSQL, MySQL, Kafka, Elasticsearch, Redis, MongoDB, RabbitMQ, etcd, Vault, Docker Compose, and Ansible.
+- **Certificates, Keys & Keystores**: X.509 PEM/DER/chains/CSRs, PKCS#1/#8, SEC1, OpenSSH, PuTTY, OpenPGP, JWK/JWKS, JKS/JCEKS, PKCS#7/CMS, password-protected PKCS#12, JAR/APK signatures, DH/DSA parameters. Recognizes ML-DSA, SLH-DSA, and composite ML-DSA as quantum-safe; redacts private key material from all snippets/outputs.
+- **Dependencies, Container Images & Compiled Binaries**: Lockfiles & manifests across 14 ecosystems (`npm`, `PyPI`, `Go`, `Cargo`, `Maven`, `Gradle`, `NuGet`, `RubyGems`, `Composer`, `SwiftPM`, `Hex`, `pub`, `CMake`, `Conan`, `vcpkg`), Dockerfiles, `docker save` tars, OCI image layouts (suppressing unchanged vendor defaults via dpkg/apk checksums), and ELF/PE/Mach-O/WASM binaries including Go `debug/buildinfo` (`DefaultGODEBUG` `tlsmlkem=0` detection).
+- **Live TLS & SSH Probing (`probe`)**: Hand-crafted TLS 1.3 ClientHello/HelloRetryRequest probes with split-TCP real-size ~1.6 KB hybrid shares (`tls.pq-first-flight-failed` middlebox detection), full ML-KEM decapsulation + TLS 1.3 key schedule + `Finished` MAC verification (RFC 10024 for `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`), STARTTLS (`smtp`, `imap`, `pop3`, `ftp`, `postgres`, `ldap`), and SSH `KEXINIT` / Terrapin strict-KEX / `mlkem768x25519-sha256` / `sntrup761x25519-sha512` checks. Opt-in only (offline by default).
+- **Passive Traffic Measurement (`sniff`)**: Streaming `.pcap`, `.pcapng` (including `.gz` and truncated captures), and Zeek `ssl.log`/`ssh.log`/`conn.log` (TSV/JSON) analysis for TLS 1.0-1.3, QUIC v1/v2 Initial packets (RFC 9001), and SSH. Classifies sessions/bytes as post-quantum, Kyber draft, classical, or RSA key transport, attributing root cause (server declined PQ vs. client did not offer).
+- **Compliance & Risk (`risk`, `exposure`, `mosca`)**: 11 built-in compliance profiles (`nist`, `cnsa2`, `eu`, `us-federal`, `uk`, `au`, `ca`, `bsi`, `anssi`, `pci`, `tr`) plus `custom` (`[risk.custom_profile]`). Evaluates Mosca's theorem (`shelf_life + migration_years > years_to_CRQC`) and Global Risk Institute 2025 log-normal CRQC arrival curves with numerical integration (`pqtools exposure`).
+- **Automated Fixes & Planning (`plan`, `fix`, `explain`)**: Five-wave remediation plans with per-wave readiness projections, handshake/signature size bloat warnings, language-specific before/after snippets, and unified diffs for 48 configuration/IaC rules (`--apply` atomic writes with `.pqtools.bak`, `--check` CI guard, `--openssl`/`--openssh` compatibility gating).
+- **Enterprise Outputs & Workflows (`report`, `cbom`, `merge`, `diff`)**: Single-file interactive HTML dashboard (with offline CSV/JSON export and Mosca slider), CycloneDX 1.6 CBOM (`cbom enrich` lossless merge with Syft/Trivy/cdxgen SBOMs), SARIF 2.1.0, Markdown, CSV, canonical JSON, GitHub/GitLab `CODEOWNERS` routing (`--owner`), `--changed-since <git-ref>`, `--baseline`, and multi-repo `merge`.
+
+## CLI Commands
+
+- `pqtools scan <PATH...>`: Scan code, keys, certs, configs, IaC, dependencies, images, and binaries.
+- `pqtools probe tls|ssh <TARGET...>`: Actively probe authorized live TLS (including STARTTLS) or SSH endpoints.
+- `pqtools sniff <INPUT...>`: Passively analyze pcap/pcapng packet captures or Zeek logs.
+- `pqtools report <REPORT.json>`: Re-render or re-score (`--profile`, `--baseline`, `--config`, `--owner`) a JSON report into HTML, SARIF, CBOM, Markdown, CSV, or console output.
+- `pqtools plan [PATH...|REPORT.json]`: Build a 5-wave migration roadmap with readiness score projections.
+- `pqtools exposure [PATH...|REPORT.json]`: Compute GRI 2025 / HNDL exposure probabilities and cost-of-delay tables.
+- `pqtools fix <PATH...>`: Generate or apply (`--apply`) configuration patches, or gate CI (`--check`).
+- `pqtools explain <RULE|FINDING_ID|ALGORITHM|--all>`: Explain rules, findings, algorithms, and show automated fix previews.
+- `pqtools diff <BASE.json> <HEAD.json>`: Compare two scan reports for new, fixed, and unchanged findings.
+- `pqtools merge <REPORT_A.json> <REPORT_B.json...>`: Deduplicate and re-score reports across repositories and network probes.
+- `pqtools cbom enrich <SBOM.cdx.json> --scan <REPORT.json>`: Losslessly merge PQC findings/assets into an existing CycloneDX SBOM.
+- `pqtools init [DIR]`: Generate a commented `.pqtools.toml` configuration template.
+- `pqtools validate-rules <PATH...>`: Validate custom TOML rule packs and execute inline `# expect:` / `# ok:` tests.
+- `pqtools profiles [ID]` · `pqtools algorithms [--status ...]` · `pqtools rules` · `pqtools news` · `pqtools mosca` · `pqtools completions <SHELL>`
+
+## Optional CI & Packaging Files
+
+- [GitHub Action](action.yml): Reusable composite GitHub Action with SHA-256 verified binary downloads and SARIF upload.
+- [Pre-commit Hooks](.pre-commit-hooks.yaml): Local commit gate for high/critical PQC regressions.
+- [Dockerfile](Dockerfile): Multi-stage Debian slim container image with OCI labels.
+- [Example Vulnerable App](examples/vulnerable-app/README.md): Synthetic multi-language testbed with `CODEOWNERS` and `.pqtools.toml`.

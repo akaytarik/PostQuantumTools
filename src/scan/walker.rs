@@ -148,6 +148,7 @@ pub fn walk_only(
         });
         return Ok(out);
     }
+    let include_vendored = opts.include_vendored;
     let walker = WalkBuilder::new(root)
         .hidden(!opts.hidden)
         .follow_links(opts.follow_links)
@@ -155,7 +156,46 @@ pub fn walk_only(
         .git_exclude(true)
         .require_git(false)
         .add_custom_ignore_filename(".pqtoolsignore")
+        .filter_entry(move |e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            if !e.file_type().is_some_and(|t| t.is_dir()) {
+                return true;
+            }
+            let name = e.file_name().to_str();
+            if name == Some(".git") {
+                return false;
+            }
+            if !include_vendored
+                && let Some(n) = name
+                && matches!(
+                    n,
+                    "node_modules"
+                        | "bower_components"
+                        | "vendor"
+                        | "third_party"
+                        | "target"
+                        | "dist"
+                        | "build"
+                        | "out"
+                        | ".next"
+                        | "__pycache__"
+                        | ".venv"
+                        | "venv"
+                        | ".tox"
+                        | ".terraform"
+                        | ".gradle"
+                        | ".idea"
+                        | "Pods"
+                )
+            {
+                return false;
+            }
+            true
+        })
         .build();
+    let has_user_excludes = !opts.exclude.is_empty();
     for e in walker.flatten() {
         if !e.file_type().is_some_and(|t| t.is_file()) {
             continue;
@@ -173,7 +213,8 @@ pub fn walk_only(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let excluded = |g: &GlobSet| g.is_match(&rel) || g.is_match(format!("/{rel}"));
+        let excluded =
+            |g: &GlobSet| g.is_match(&rel) || (has_user_excludes && g.is_match(format!("/{rel}")));
         let deps_only = super::deps::is_lockfile(&name);
         if deps_only {
             // Lockfiles skip the generic `*.lock` exclusion but not vendored
@@ -197,7 +238,8 @@ pub fn walk_only(
         {
             continue;
         }
-        let system = !opts.system.is_empty() && excluded(&system);
+        let system = !opts.system.is_empty()
+            && (system.is_match(&rel) || system.is_match(format!("/{rel}")));
         out.push(Entry {
             path: path.to_path_buf(),
             rel,
@@ -221,7 +263,7 @@ fn build_dir_match(rel: &str) -> bool {
         )
         .expect("built-in globs are valid")
     });
-    DIRS.is_match(rel) || DIRS.is_match(format!("/{rel}"))
+    DIRS.is_match(rel)
 }
 
 /// Heuristic binary detection: NUL byte in the first 8 KiB.

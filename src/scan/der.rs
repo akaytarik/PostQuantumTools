@@ -15,11 +15,40 @@ pub struct Tlv<'a> {
 
 /// Reads one TLV; returns it and the remaining bytes.
 pub fn read(input: &[u8]) -> Option<(Tlv<'_>, &[u8])> {
+    read_depth(input, 0)
+}
+
+fn read_depth(input: &[u8], depth: usize) -> Option<(Tlv<'_>, &[u8])> {
+    const MAX_DEPTH: usize = 64;
+    if depth > MAX_DEPTH {
+        return None;
+    }
     let (&tag, rest) = input.split_first()?;
     if tag & 0x1f == 0x1f {
         return None; // high tag numbers are not used in the structures we parse
     }
     let (&first, mut rest) = rest.split_first()?;
+    if first == 0x80 {
+        if tag & 0x20 == 0 {
+            return None;
+        }
+        let mut cur = rest;
+        while cur.len() >= 2 {
+            if cur[0] == 0 && cur[1] == 0 {
+                let len = rest.len() - cur.len();
+                return Some((
+                    Tlv {
+                        tag,
+                        value: &rest[..len],
+                    },
+                    &cur[2..],
+                ));
+            }
+            let (_, next) = read_depth(cur, depth + 1)?;
+            cur = next;
+        }
+        return None;
+    }
     let len = if first < 0x80 {
         first as usize
     } else {
@@ -81,12 +110,20 @@ pub fn children_raw(value: &[u8]) -> Vec<(Tlv<'_>, &[u8])> {
 
 /// Content of an OCTET STRING, also in its constructed (BER) form.
 pub fn octets(t: &Tlv<'_>) -> Option<Vec<u8>> {
+    octets_depth(t, 0)
+}
+
+fn octets_depth(t: &Tlv<'_>, depth: usize) -> Option<Vec<u8>> {
+    const MAX_DEPTH: usize = 32;
+    if depth > MAX_DEPTH {
+        return None;
+    }
     match t.tag {
         OCTET_STRING | 0x80 => Some(t.value.to_vec()),
         0x24 | 0xa0 => {
             let mut v = Vec::new();
             for c in children(t.value) {
-                v.extend(octets(&c)?);
+                v.extend(octets_depth(&c, depth + 1)?);
             }
             Some(v)
         }

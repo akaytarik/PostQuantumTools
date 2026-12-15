@@ -8,6 +8,11 @@ All notable changes to pqtools. The format follows
 
 ### Added
 
+- **AI-discoverable documentation (`llms.txt`) and revamped bilingual READMEs.**
+  Added a repository root [`llms.txt`](llms.txt) index for AI coding assistants,
+  LLMs, and search crawlers alongside restructured English and Turkish READMEs
+  with architecture Mermaid flowcharts, exposure screenshots, FAQ sections, and
+  verified benchmarks.
 - **Quantum exposure model (`pqtools exposure`).** Instead of one assumed
   "Q-day", the arrival of a cryptographically relevant quantum computer is a
   log-normal distribution calibrated on the Global Risk Institute's Quantum
@@ -181,6 +186,14 @@ All notable changes to pqtools. The format follows
 
 ### Changed
 
+- **Subsystem performance and allocation optimizations across reporting, risk, and KB.**
+  Pre-indexed `kb::libraries` with `LazyLock`, added `FastModel` exposure caching
+  and reused `plan::build` in HTML dashboards, switched console terminal
+  sanitization to direct string cleaning instead of whole-report JSON round-trips,
+  indexed CycloneDX `enrich` dependencies via `HashMap` with streaming SHA-256
+  BOM UUID generation, split static `EN_CATALOG`/`TR_CATALOG` lookups with
+  single-pass template formatting, and avoided intermediate allocations across
+  `risk` sorting, `diff` ignoring, CSV cell escaping, and `sniff` Zeek field parsing.
 - **Start-up is about 8× faster.** The rule prefilter of a language is
   compiled the first time a file of that language is scanned instead of all
   31 up front, and the embedded packs compile in parallel: an empty scan takes
@@ -214,6 +227,20 @@ All notable changes to pqtools. The format follows
 
 ### Fixed
 
+- **Codebase audit fixes across KB, remediation, reporting, and CLI:**
+  - Resolved `composite-ml-dsa` parameter sizes, `SHAKE128`/`SHAKE256`/`KMAC128`/`KMAC256`
+    OID/hash classification, SHA-3-224 OID lookup, Cargo crate underscore normalization,
+    and custom-profile validation before string leaking; guarded `QuantumStatus::Broken`
+    status inheritance and tracked unweighted dimension counts alongside weighted totals.
+  - Preserved outer quotes, HCL/CloudFormation comments/strings, YAML indentation,
+    duplicate guards, and cipher edge cases in `pqtools fix`; exposed manual remediation
+    guidance in `pqtools explain` and fixed `ssh.*` snippet / `wireguard.*` size hints.
+  - Fixed baseline debt retention and IPv6 endpoint matching in `plan`/`model`/`merge`,
+    strict `Lang::from_str` locale subtag matching (`"true"` rejected), missing `report.endpoint`
+    and `report.ctx.*` localization keys, early `--fail-on` validation, parent directory creation
+    in `init`/`emit`/`fix`, `cbom::enrich` in-place `pqtools:*` updates and `dependsOn` dedup,
+    HTML dashboard double-escaping / `Unknown` safe-signal exclusion / CRQC slider range /
+    strict JS numeric table sorting, and `CODEOWNERS` GitLab `/` brace expansion & GitHub `/*`.
 - `pqtools sniff` keeps the packets before a damaged or cut-off record (a
   capture copied while tcpdump was still writing) and warns, instead of
   rejecting the whole capture with "truncated capture".
@@ -240,6 +267,13 @@ All notable changes to pqtools. The format follows
 
 ### Security
 
+- Hardened report exporters and CI wrappers: CSV and HTML JavaScript CSV exports
+  neutralize formula prefixes preceded by whitespace; Markdown reports escape all
+  interpolated header/table cells; SARIF percent-encodes URI paths and enforces
+  trailing-slash `automationDetails.id`; GitHub Action disables shell globbing
+  around user path/arg inputs, omits empty `--profile`/`--fail-on`, and cleans up
+  temporary download directories; pre-commit appends `--` before passed filenames;
+  and `CODEOWNERS` discovery stops at the enclosing work-tree boundary.
 - A `.pqtools.toml` inside a scanned repository can no longer make
   `pqtools scan` open network connections: endpoints listed there are only
   probed with `--probe-config`.

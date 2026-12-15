@@ -27,6 +27,11 @@ static PEM_PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
 static JWK_PRIVATE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"("(?:d|p|q|dp|dq|qi|k|priv)"\s*:\s*)"[^"]*""#).unwrap());
 
+/// Single-letter JWK private members on their own line (multi-line JWKs where
+/// `"kty"` is on another line): only redact values that look like encoded key material.
+static JWK_PRIVATE_B64: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"("(?:d|p|q|k)"\s*:\s*)"[A-Za-z0-9+/=_-]{16,}""#).unwrap());
+
 /// `name = value` / `name: value` settings whose name says the value is a secret
 /// (WireGuard `PrivateKey`/`PresharedKey`, keystore passwords, client secrets).
 /// Quoted values are always removed; bare values only when they look like
@@ -41,36 +46,39 @@ static SECRET_SETTING: LazyLock<Regex> = LazyLock::new(|| {
 /// Removes private key material and secret values from a snippet.
 pub fn redact(line: &str) -> Cow<'_, str> {
     let mut out = Cow::Borrowed(line);
-    if out.contains("PRIVATE KEY") {
-        out = Cow::Owned(
-            PEM_PRIVATE
-                .replace_all(&out, |c: &Captures| format!("{}{REDACTED}{}", &c[1], &c[3]))
-                .into_owned(),
-        );
+    if out.contains("PRIVATE KEY")
+        && let Cow::Owned(s) =
+            PEM_PRIVATE.replace_all(&out, |c: &Captures| format!("{}{REDACTED}{}", &c[1], &c[3]))
+    {
+        out = Cow::Owned(s);
     }
-    if out.contains("\"kty\"") && JWK_PRIVATE.is_match(&out) {
-        out = Cow::Owned(
-            JWK_PRIVATE
-                .replace_all(&out, format!("${{1}}\"{REDACTED}\"").as_str())
-                .into_owned(),
-        );
+    if out.contains('"') && out.contains(':') {
+        let has_jwk_ctx = [
+            "\"kty\"", "\"crv\"", "\"dp\"", "\"dq\"", "\"qi\"", "\"priv\"",
+        ]
+        .iter()
+        .any(|k| out.contains(k));
+        let re = if has_jwk_ctx {
+            &*JWK_PRIVATE
+        } else {
+            &*JWK_PRIVATE_B64
+        };
+        if let Cow::Owned(s) = re.replace_all(&out, format!("${{1}}\"{REDACTED}\"").as_str()) {
+            out = Cow::Owned(s);
+        }
     }
-    if SECRET_SETTING.is_match(&out) {
-        out = Cow::Owned(
-            SECRET_SETTING
-                .replace_all(&out, |c: &Captures| {
-                    let value = if c.get(2).is_some() {
-                        format!("\"{REDACTED}\"")
-                    } else if c.get(3).is_some() {
-                        format!("'{REDACTED}'")
-                    } else {
-                        // Keep the character that ended the bare value.
-                        format!("{REDACTED}{}", c.get(5).map_or("", |m| m.as_str()))
-                    };
-                    format!("{}{value}", &c[1])
-                })
-                .into_owned(),
-        );
+    if let Cow::Owned(s) = SECRET_SETTING.replace_all(&out, |c: &Captures| {
+        let value = if c.get(2).is_some() {
+            format!("\"{REDACTED}\"")
+        } else if c.get(3).is_some() {
+            format!("'{REDACTED}'")
+        } else {
+            // Keep the character that ended the bare value.
+            format!("{REDACTED}{}", c.get(5).map_or("", |m| m.as_str()))
+        };
+        format!("{}{value}", &c[1])
+    }) {
+        out = Cow::Owned(s);
     }
     out
 }

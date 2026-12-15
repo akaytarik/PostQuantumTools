@@ -328,9 +328,9 @@ fn p12_kdf(password: &[u8], salt: &[u8], id: u8, iterations: u32, n: usize) -> V
         let mut h = Sha1::new();
         h.update([id; V]);
         h.update(&i_buf);
-        let mut a = h.finalize().to_vec();
+        let mut a = h.finalize();
         for _ in 1..iterations {
-            a = Sha1::digest(&a).to_vec();
+            a = Sha1::digest(a);
         }
         out.extend_from_slice(&a);
         if out.len() >= n {

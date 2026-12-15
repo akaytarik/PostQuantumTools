@@ -14,7 +14,7 @@
 
 Bu algoritmalar klasik olarak zaten kırık. Post-kuantum çalışmasından önce değiştirin: bugün istismar edilebilirler.
 
-**Son tarih:** 2026-12-11
+**Son tarih:** 2026-12-14
 
 | Efor (K/O/B) | Algoritma | Kural | Yerine | Bulgular | Konum |
 |---|---|---|---|---:|---|
@@ -53,7 +53,7 @@ return SSLContext.getInstance("TLSv1.1");
 Sonra:
 
 ```java
-// JDK 26+ (JEP 527)
+// JDK 27+ (JEP 527)
 SSLContext sslContext = SSLContext.getInstance("TLSv1.3");
 sslContext.init(keyManagers, trustManagers, null);
 SSLParameters params = sslContext.getDefaultSSLParameters();

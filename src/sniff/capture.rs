@@ -102,11 +102,11 @@ impl<R: BufRead> GzReader<R> {
         }
         let mut h = [0u8; 10];
         if let Err(e) = self.inner.read_exact(&mut h) {
-            return if self.first {
-                Err(e)
-            } else {
+            return if !self.first && e.kind() == io::ErrorKind::UnexpectedEof {
                 // Trailing padding after the last member, as gzip(1) allows.
                 Ok(false)
+            } else {
+                Err(e)
             };
         }
         if h[..2] != [0x1f, 0x8b] {
@@ -235,6 +235,7 @@ enum State {
 pub struct Reader<R: Read> {
     r: R,
     state: State,
+    scratch: Vec<u8>,
 }
 
 fn invalid(m: &str) -> io::Error {
@@ -297,7 +298,7 @@ impl<R: Read> Reader<R> {
                     _ => return Err(invalid("bad pcapng byte-order magic")),
                 };
                 let total = u32_at(&rest, 0, le) as usize;
-                if !(28..=MAX_BLOCK).contains(&total) {
+                if !(28..=MAX_BLOCK).contains(&total) || !total.is_multiple_of(4) {
                     return Err(invalid("bad pcapng section header"));
                 }
                 // Skip the rest of the section header block.
@@ -330,7 +331,11 @@ impl<R: Read> Reader<R> {
                 }
             }
         };
-        Ok(Reader { r, state })
+        Ok(Reader {
+            r,
+            state,
+            scratch: Vec::new(),
+        })
     }
 
     /// The next packet, or `None` at the end of the capture.
@@ -377,18 +382,22 @@ impl<R: Read> Reader<R> {
             if h[..4] == [0x0a, 0x0d, 0x0d, 0x0a] {
                 // A new section: byte order and interfaces start over.
                 let mut bom = [0u8; 4];
-                read_full(&mut self.r, &mut bom)?;
+                if !read_full(&mut self.r, &mut bom)? {
+                    return Err(invalid("truncated pcapng section header"));
+                }
                 let le = match bom {
                     [0x4d, 0x3c, 0x2b, 0x1a] => true,
                     [0x1a, 0x2b, 0x3c, 0x4d] => false,
                     _ => return Err(invalid("bad pcapng byte-order magic")),
                 };
                 let total = u32_at(&h, 4, le) as usize;
-                if !(28..=MAX_BLOCK).contains(&total) {
+                if !(28..=MAX_BLOCK).contains(&total) || !total.is_multiple_of(4) {
                     return Err(invalid("bad pcapng section header"));
                 }
-                let mut skip = vec![0u8; total - 12];
-                read_full(&mut self.r, &mut skip)?;
+                self.scratch.resize(total - 12, 0);
+                if !read_full(&mut self.r, &mut self.scratch)? {
+                    return Err(invalid("truncated pcapng section header"));
+                }
                 self.state = State::Ng {
                     le,
                     ifaces: Vec::new(),
@@ -400,11 +409,11 @@ impl<R: Read> Reader<R> {
             if !(12..=MAX_BLOCK).contains(&total) || !total.is_multiple_of(4) {
                 return Err(invalid("bad pcapng block length"));
             }
-            let mut body = vec![0u8; total - 8];
-            if !read_full(&mut self.r, &mut body)? {
+            self.scratch.resize(total - 8, 0);
+            if !read_full(&mut self.r, &mut self.scratch)? {
                 return Err(invalid("truncated pcapng block"));
             }
-            body.truncate(total - 12);
+            let body = &self.scratch[..total - 12];
             let State::Ng { ifaces, .. } = &mut self.state else {
                 unreachable!()
             };
@@ -414,8 +423,8 @@ impl<R: Read> Reader<R> {
                     let mut tsres = 1e-6;
                     let mut p = 8;
                     while p + 4 <= body.len() {
-                        let code = u16_at(&body, p, le);
-                        let len = u16_at(&body, p + 2, le) as usize;
+                        let code = u16_at(body, p, le);
+                        let len = u16_at(body, p + 2, le) as usize;
                         if code == 0 {
                             break;
                         }
@@ -430,24 +439,24 @@ impl<R: Read> Reader<R> {
                         p += 4 + len.div_ceil(4) * 4;
                     }
                     ifaces.push(Iface {
-                        linktype: u32::from(u16_at(&body, 0, le)),
+                        linktype: u32::from(u16_at(body, 0, le)),
                         tsres,
-                        snaplen: u32_at(&body, 4, le),
+                        snaplen: u32_at(body, 4, le),
                     });
                 }
                 // Enhanced Packet Block, and the obsolete Packet Block.
                 6 | 2 if body.len() >= 20 => {
                     let (iface, ts_at) = if typ == 6 {
-                        (u32_at(&body, 0, le) as usize, 4)
+                        (u32_at(body, 0, le) as usize, 4)
                     } else {
-                        (u16_at(&body, 0, le) as usize, 4)
+                        (u16_at(body, 0, le) as usize, 4)
                     };
                     let Some(i) = ifaces.get(iface) else {
                         continue;
                     };
-                    let ts = (u64::from(u32_at(&body, ts_at, le)) << 32)
-                        | u64::from(u32_at(&body, ts_at + 4, le));
-                    let caplen = (u32_at(&body, 12, le) as usize).min(body.len() - 20);
+                    let ts = (u64::from(u32_at(body, ts_at, le)) << 32)
+                        | u64::from(u32_at(body, ts_at + 4, le));
+                    let caplen = (u32_at(body, 12, le) as usize).min(body.len() - 20);
                     return Ok(Some(Packet {
                         ts: ts as f64 * i.tsres,
                         linktype: i.linktype,
@@ -459,7 +468,7 @@ impl<R: Read> Reader<R> {
                     let Some(i) = ifaces.first() else {
                         continue;
                     };
-                    let orig = u32_at(&body, 0, le) as usize;
+                    let orig = u32_at(body, 0, le) as usize;
                     let mut caplen = orig.min(body.len() - 4);
                     if i.snaplen > 0 {
                         caplen = caplen.min(i.snaplen as usize);

@@ -2,6 +2,7 @@
 
 use crate::i18n::LText;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 const SRC: &str = include_str!("../../kb/libraries.toml");
@@ -31,27 +32,46 @@ static LIBS: LazyLock<Vec<Library>> = LazyLock::new(|| {
         .library
 });
 
+fn norm_lib_name(ecosystem: &str, s: &str) -> String {
+    match ecosystem {
+        "pypi" | "cargo" => s.to_ascii_lowercase().replace('_', "-"),
+        "nuget" | "npm" | "gem" | "composer" | "swift" | "hex" | "cpp" | "pub" => {
+            s.to_ascii_lowercase()
+        }
+        _ => s.to_string(),
+    }
+}
+
+static INDEX: LazyLock<HashMap<(String, String), usize>> = LazyLock::new(|| {
+    let mut map = HashMap::new();
+    for (idx, lib) in LIBS.iter().enumerate() {
+        let eco = match lib.ecosystem.as_str() {
+            "cmake" | "vcpkg" | "conan" => "cpp",
+            e => e,
+        };
+        for name in &lib.names {
+            map.entry((eco.to_string(), norm_lib_name(eco, name)))
+                .or_insert(idx);
+        }
+    }
+    map
+});
+
 pub fn all() -> &'static [Library] {
     &LIBS
 }
 
-/// Looks up a dependency (case-insensitive for npm/PyPI/NuGet names).
+/// Looks up a dependency (case-insensitive for npm/PyPI/NuGet names, `_`/`-`-normalized for PyPI/Cargo).
 pub fn find(ecosystem: &str, name: &str) -> Option<&'static Library> {
     // CMake, vcpkg and Conan share the C/C++ catalogue.
     let ecosystem = match ecosystem {
         "cmake" | "vcpkg" | "conan" => "cpp",
         e => e,
     };
-    let norm = |s: &str| match ecosystem {
-        "pypi" => s.to_ascii_lowercase().replace('_', "-"),
-        "nuget" | "npm" | "gem" | "composer" | "swift" | "hex" | "cpp" | "pub" => {
-            s.to_ascii_lowercase()
-        }
-        _ => s.to_string(),
-    };
-    let n = norm(name);
-    LIBS.iter()
-        .find(|l| l.ecosystem == ecosystem && l.names.iter().any(|x| norm(x) == n))
+    let n = norm_lib_name(ecosystem, name);
+    INDEX
+        .get(&(ecosystem.to_string(), n))
+        .map(|&idx| &LIBS[idx])
 }
 
 /// Numeric version components ("^1.79.0" → [1, 79, 0]).
@@ -92,7 +112,11 @@ pub fn support(lib: &Library, version: Option<&str>) -> &'static str {
         _ => "none",
     };
     match (&lib.since, version) {
-        (Some(since), Some(v)) if version_lt(v, since) == Some(true) => "none",
+        (Some(since), Some(v)) => match version_lt(v, since) {
+            Some(true) => "none",
+            Some(false) => level,
+            None => "unknown",
+        },
         (Some(_), None) => "unknown",
         _ => level,
     }
@@ -240,5 +264,16 @@ mod tests {
                 assert!(crate::kb::kb().get(a).is_some(), "unknown algorithm {a}");
             }
         }
+    }
+
+    #[test]
+    fn cargo_underscores_and_unknown_versions_resolve_cleanly() {
+        assert!(
+            find("cargo", "pqcrypto_mlkem").is_some(),
+            "pqcrypto_mlkem should normalize underscores"
+        );
+        let aws = find("cargo", "aws_lc_rs").expect("aws_lc_rs should normalize underscores");
+        assert_eq!(support(aws, Some("workspace:*")), "unknown");
+        assert_eq!(support(aws, Some("1.12.0")), "partial");
     }
 }

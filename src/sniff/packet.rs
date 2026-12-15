@@ -26,27 +26,32 @@ pub const TCP_SYN: u8 = 0x02;
 pub const TCP_RST: u8 = 0x04;
 pub const TCP_ACK: u8 = 0x10;
 
+fn strip_vlan(mut et: u16, mut rest: &[u8]) -> Option<&[u8]> {
+    while et == 0x8100 || et == 0x88a8 || et == 0x9100 {
+        et = u16::from_be_bytes([*rest.get(2)?, *rest.get(3)?]);
+        rest = rest.get(4..)?;
+    }
+    (et == 0x0800 || et == 0x86dd).then_some(rest)
+}
+
 /// Decodes one captured frame of link type `linktype`.
 pub fn decode(linktype: u32, frame: &[u8]) -> Option<Segment<'_>> {
     let ip = match linktype {
         // LINKTYPE_ETHERNET
         1 => {
-            let mut p = 12;
-            let mut et = u16::from_be_bytes([*frame.get(p)?, *frame.get(p + 1)?]);
-            // 802.1Q / 802.1ad VLAN tags.
-            while et == 0x8100 || et == 0x88a8 || et == 0x9100 {
-                p += 4;
-                et = u16::from_be_bytes([*frame.get(p)?, *frame.get(p + 1)?]);
-            }
-            if et != 0x0800 && et != 0x86dd {
-                return None;
-            }
-            frame.get(p + 2..)?
+            let et = u16::from_be_bytes([*frame.get(12)?, *frame.get(13)?]);
+            strip_vlan(et, frame.get(14..)?)?
         }
         // LINKTYPE_LINUX_SLL
-        113 => frame.get(16..)?,
+        113 => {
+            let et = u16::from_be_bytes([*frame.get(14)?, *frame.get(15)?]);
+            strip_vlan(et, frame.get(16..)?)?
+        }
         // LINKTYPE_LINUX_SLL2
-        276 => frame.get(20..)?,
+        276 => {
+            let et = u16::from_be_bytes([*frame.first()?, *frame.get(1)?]);
+            strip_vlan(et, frame.get(20..)?)?
+        }
         // LINKTYPE_NULL, LINKTYPE_LOOP: a 4-byte address family.
         0 | 108 => frame.get(4..)?,
         // LINKTYPE_RAW, DLT_RAW variants, LINKTYPE_IPV4, LINKTYPE_IPV6

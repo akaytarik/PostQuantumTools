@@ -111,7 +111,7 @@ confidence = "high"
 # --- Kubernetes / cert-manager / CloudFormation (YAML) ---------------------------------
 [[rule]]
 id = "k8s.cert-manager.private-key"
-pattern = '''privateKey:\s*\n(?:[ \t]+\w+:.*\n)*?[ \t]+algorithm:\s*["']?(?P<alg>RSA|ECDSA|Ed25519)["']?(?:\s*\n(?:[ \t]+\w+:.*\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
+pattern = '''privateKey:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+algorithm:\s*["']?(?P<alg>RSA|ECDSA|Ed25519)["']?(?:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
 languages = ["yaml"]
 algorithm = "{alg}"
 operation = "certificate"
@@ -201,19 +201,18 @@ confidence = "high"
 
 [[rule]]
 id = "k8s.istio.max-protocol"
-pattern = '''\bmaxProtocolVersion:\s*["']?(?P<ver>TLSV1_2|TLSV1_1|TLSV1_0)\b'''
+pattern = '''\bmaxProtocolVersion:\s*["']?(?P<alg>TLSV1_2|TLSV1_1|TLSV1_0)\b'''
 languages = ["yaml"]
 requires = '''istio\.io'''
-algorithm = "tls"
-param = "1.2"
+algorithm = "{alg}"
 operation = "configuration"
 api = "Istio"
 category = "infrastructure"
 status = "vulnerable"
 case_sensitive = true
 confidence = "high"
-title.en = "Istio Gateway capped at {ver} — hybrid post-quantum key exchange impossible"
-title.tr = "Istio Gateway {ver} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+title.en = "Istio Gateway capped at TLS {param} — hybrid post-quantum key exchange impossible"
+title.tr = "Istio Gateway TLS {param} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
 
 [[rule]]
 id = "k8s.istio.cipher-suites-static-rsa"
@@ -291,22 +290,21 @@ confidence = "high"
 
 [[rule]]
 id = "k8s.envoy-gateway.max-version"
-pattern = '''\bmaxVersion:\s*["'](?P<ver>1\.2|1\.1|1\.0)["']'''
+pattern = '''\bmaxVersion:\s*["'](?P<param>1\.2|1\.1|1\.0)["']'''
 languages = ["yaml"]
 requires = '''gateway\.envoyproxy\.io'''
 algorithm = "tls"
-param = "1.2"
 operation = "configuration"
 api = "Envoy Gateway"
 category = "infrastructure"
 status = "vulnerable"
 confidence = "high"
-title.en = "Envoy Gateway capped at TLS {ver} — hybrid post-quantum key exchange impossible"
-title.tr = "Envoy Gateway TLS {ver} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+title.en = "Envoy Gateway capped at TLS {param} — hybrid post-quantum key exchange impossible"
+title.tr = "Envoy Gateway TLS {param} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
 
 [[rule]]
 id = "k8s.cilium.wireguard"
-pattern = '''\bencryption:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+type:\s*["']?(?P<kind>wireguard)\b'''
+pattern = '''\bencryption:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+type:\s*["']?(?P<kind>wireguard)\b'''
 languages = ["yaml"]
 algorithm = "x25519"
 operation = "key-agreement"
@@ -560,7 +558,7 @@ confidence = "high"
 
 [[rule]]
 id = "ansible.openssl-privatekey"
-pattern = '''\b(?:community\.crypto\.)?openssl_privatekey(?:_pipe)?:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+type:\s*["']?(?P<alg>RSA|DSA|ECC|Ed25519|Ed448|X25519|X448)\b["']?(?:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
+pattern = '''\b(?:community\.crypto\.)?openssl_privatekey(?:_pipe)?:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+type:\s*["']?(?P<alg>RSA|DSA|ECC|Ed25519|Ed448|X25519|X448)\b["']?(?:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
 languages = ["yaml"]
 algorithm = "{alg}"
 operation = "keygen"
@@ -570,7 +568,7 @@ confidence = "high"
 
 [[rule]]
 id = "ansible.openssl-privatekey-default"
-pattern = '''\b(?:community\.crypto\.)?openssl_privatekey(?:_pipe)?:\s*\n(?P<body>(?:[ \t]+[\w-]+:.*\n?)*)'''
+pattern = '''\b(?:community\.crypto\.)?openssl_privatekey(?:_pipe)?:\s*\n(?P<body>(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n?)*)'''
 languages = ["yaml"]
 algorithm = "rsa"
 operation = "keygen"
@@ -583,7 +581,7 @@ note.tr = "community.crypto.openssl_privatekey, type belirtilmezse RSA-4096 anah
 
 [[rule]]
 id = "ansible.openssh-keypair"
-pattern = '''\b(?:community\.crypto\.)?openssh_keypair:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+type:\s*["']?(?P<alg>rsa|dsa|ecdsa|ed25519)\b["']?(?:\s*\n(?:[ \t]+[\w-]+:.*\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
+pattern = '''\b(?:community\.crypto\.)?openssh_keypair:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+type:\s*["']?(?P<alg>rsa|dsa|ecdsa|ed25519)\b["']?(?:\s*\n(?:(?:[ \t]+[\w-]+:.*|[ \t]*)\n)*?[ \t]+size:\s*(?P<bits>\d+))?'''
 languages = ["yaml"]
 algorithm = "{alg}"
 operation = "keygen"

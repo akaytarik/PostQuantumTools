@@ -119,13 +119,49 @@ fn signature_entries(cd: &[u8]) -> Vec<SigEntry> {
         let is_sig = upper.strip_prefix("META-INF/").is_some_and(|n| {
             !n.contains('/') && (n.ends_with(".RSA") || n.ends_with(".EC") || n.ends_with(".DSA"))
         });
-        if is_sig && csize != 0xffff_ffff && usize_ != 0xffff_ffff && off != 0xffff_ffff {
+        let Some(extra) = cd.get(p + 46 + nlen..p + 46 + nlen + elen) else {
+            break;
+        };
+        if is_sig {
+            let (mut cs, mut us, mut lo) = (u64::from(csize), u64::from(usize_), u64::from(off));
+            if csize == 0xffff_ffff || usize_ == 0xffff_ffff || off == 0xffff_ffff {
+                let mut ep = 0usize;
+                while ep + 4 <= extra.len() {
+                    let hid = u16_at(extra, ep).unwrap_or(0);
+                    let hlen = u16_at(extra, ep + 2).unwrap_or(0) as usize;
+                    let Some(body) = extra.get(ep + 4..ep + 4 + hlen) else {
+                        break;
+                    };
+                    if hid == 0x0001 {
+                        let mut zp = 0usize;
+                        if usize_ == 0xffff_ffff {
+                            if let Some(v) = u64_at(body, zp) {
+                                us = v;
+                            }
+                            zp += 8;
+                        }
+                        if csize == 0xffff_ffff {
+                            if let Some(v) = u64_at(body, zp) {
+                                cs = v;
+                            }
+                            zp += 8;
+                        }
+                        if off == 0xffff_ffff
+                            && let Some(v) = u64_at(body, zp)
+                        {
+                            lo = v;
+                        }
+                        break;
+                    }
+                    ep += 4 + hlen;
+                }
+            }
             out.push(SigEntry {
                 name,
                 method,
-                compressed: u64::from(csize),
-                uncompressed: u64::from(usize_),
-                local_offset: u64::from(off),
+                compressed: cs,
+                uncompressed: us,
+                local_offset: lo,
             });
         }
         p += 46 + nlen + elen + clen;
@@ -212,7 +248,10 @@ fn apk_signing_block<R: Read + Seek>(r: &mut R, cd_offset: u64) -> Vec<(&'static
     let mut p = 0usize;
     while let Some(len) = u64_at(&pairs, p) {
         let Ok(len) = usize::try_from(len) else { break };
-        let Some(pair) = pairs.get(p + 8..p + 8 + len) else {
+        let Some(end) = p.checked_add(8).and_then(|s| s.checked_add(len)) else {
+            break;
+        };
+        let Some(pair) = pairs.get(p + 8..end) else {
             break;
         };
         if let Some(id) = u32_at(pair, 0) {
@@ -228,7 +267,7 @@ fn apk_signing_block<R: Read + Seek>(r: &mut R, cd_offset: u64) -> Vec<(&'static
                 }
             }
         }
-        p += 8 + len;
+        p = end;
     }
     out
 }

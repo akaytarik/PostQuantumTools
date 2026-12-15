@@ -92,10 +92,21 @@ pub fn inline_suppression(
 /// Applies `pqtools:ignore` comments in `text` to the findings of a scanner
 /// that does not go through the rule engine (keys, config, dependencies).
 pub fn apply_inline_suppressions(findings: &mut [Finding], text: &str) {
+    if findings.is_empty() {
+        return;
+    }
     let idx = LineIndex::new(text);
+    apply_inline_suppressions_with_idx(findings, text, &idx);
+}
+
+pub(crate) fn apply_inline_suppressions_with_idx(
+    findings: &mut [Finding],
+    text: &str,
+    idx: &LineIndex,
+) {
     for f in findings.iter_mut().filter(|f| f.suppressed.is_none()) {
         if let Some(line) = f.location.line
-            && let Some(s) = inline_suppression(text, &idx, line, &f.rule_id)
+            && let Some(s) = inline_suppression(text, idx, line, &f.rule_id)
         {
             f.suppressed = Some(s);
         }
@@ -205,22 +216,34 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
             if let Some(c) = curve {
                 let signing = matches!(rule.operation, Operation::Sign | Operation::Verify);
                 let n = crate::kb::normalize(c);
-                let edwards = match n.as_str() {
-                    "curve25519" | "ed25519" | "x25519" => Some(("ed25519", "x25519")),
-                    "curve448" | "ed448" | "x448" => Some(("ed448", "x448")),
-                    _ => None,
-                };
                 let ec_family = matches!(alg_id.as_str(), "ecc" | "ecdsa" | "ecdh");
                 let edwards_family = matches!(
                     alg_id.as_str(),
                     "eddsa" | "ed25519" | "ed448" | "x25519" | "x448"
                 );
-                if let Some((sig, kex)) = edwards
+                let explicit = match n.as_str() {
+                    "ed25519" => Some("ed25519"),
+                    "x25519" => Some("x25519"),
+                    "ed448" => Some("ed448"),
+                    "x448" => Some("x448"),
+                    _ => None,
+                };
+                let ambiguous = match n.as_str() {
+                    "curve25519" => Some(("ed25519", "x25519")),
+                    "curve448" => Some(("ed448", "x448")),
+                    _ => None,
+                };
+                if let Some(id) = explicit
+                    && (ec_family || edwards_family)
+                {
+                    alg_id = id.into();
+                    param = None;
+                } else if let Some((sig, kex)) = ambiguous
                     && (ec_family || edwards_family)
                 {
                     // e.g. CryptoKit `Curve25519.Signing` → Ed25519, Erlang `:eddh, :x448` → X448
                     let sign_id = alg_id == "eddsa" || alg_id.starts_with("ed");
-                    alg_id = if signing || (edwards_family && sign_id) {
+                    alg_id = if signing || alg_id == "ecdsa" || (edwards_family && sign_id) {
                         sig.into()
                     } else {
                         kex.into()
@@ -265,6 +288,12 @@ pub fn scan_text(rules: &RuleSet, lang: Language, path: &str, raw: &str, ui: Lan
             );
             d.primitive = rule.primitive.or(resolved.primitive);
             d.status = rule.status.or(resolved.status);
+            if d.algorithm.id == "tls"
+                && matches!(d.algorithm.param.as_deref(), Some("1.0" | "1.1"))
+                && d.status == Some(QuantumStatus::Vulnerable)
+            {
+                d.status = Some(QuantumStatus::Broken);
+            }
             d.confidence = rule.confidence;
             d.location = Location {
                 path: Some(path.to_string()),

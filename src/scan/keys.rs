@@ -89,8 +89,8 @@ pub fn spki_algorithm(spki: &[u8]) -> Option<AlgorithmRef> {
     let key = ch
         .get(1)
         .filter(|t| t.tag == BIT_STRING)
-        .map(|t| t.value.get(1..).unwrap_or(&[]));
-    let mut a = algorithm_from_oid(&oid, param.as_deref(), key)?;
+        .map(|t| t.value.get(1..).unwrap_or(&[]))?;
+    let mut a = algorithm_from_oid(&oid, param.as_deref(), Some(key))?;
     if matches!(a.id.as_str(), "dsa" | "dh") && a.bits.is_none() {
         // Dss-Parms / DomainParameters / DHParameter: the prime p comes first.
         a.bits = der::children(alg_id.value)
@@ -154,14 +154,33 @@ fn rsa_private_bits(der_bytes: &[u8]) -> Option<u32> {
 fn pkcs8_algorithm(der_bytes: &[u8]) -> Option<AlgorithmRef> {
     let (seq, _) = der::read(der_bytes)?;
     let ch = der::children(seq.value);
-    let (oid, param) = der::algorithm_identifier(ch.get(1)?)?;
+    let alg_id = ch.get(1)?;
+    let (oid, param) = der::algorithm_identifier(alg_id)?;
     let inner = ch.get(2).filter(|t| t.tag == OCTET_STRING).map(|t| t.value);
     let info = oids::lookup(&oid);
     if info.is_some_and(|i| i.algorithm == "rsa") {
         let bits = inner.and_then(rsa_private_bits);
         return Some(kb().algorithm_ref("rsa", None, bits));
     }
-    algorithm_from_oid(&oid, param.as_deref(), None)
+    let mut a = algorithm_from_oid(&oid, param.as_deref(), None)?;
+    if matches!(a.id.as_str(), "dsa" | "dh") && a.bits.is_none() {
+        a.bits = der::children(alg_id.value)
+            .get(1)
+            .filter(|t| t.tag == SEQUENCE)
+            .and_then(|t| der::children(t.value).first().copied())
+            .filter(|t| t.tag == INTEGER)
+            .map(|t| der::int_bits(t.value));
+        if a.bits.is_some() {
+            a = kb().algorithm_ref(&a.id, a.param.as_deref(), a.bits);
+        }
+    } else if a.id == "ecc"
+        && a.param.is_none()
+        && let Some(sec1) = inner.and_then(sec1_algorithm)
+        && sec1.param.is_some()
+    {
+        a = sec1;
+    }
+    Some(a)
 }
 
 /// ECPrivateKey (SEC1): SEQUENCE { 1, OCTET STRING, [0] curve OID, [1] public key }.
@@ -200,10 +219,17 @@ fn ssh_string(b: &[u8]) -> Option<(&[u8], &[u8])> {
 
 /// Parses an SSH public key blob: key type and RSA modulus size.
 pub fn ssh_key_blob(blob: &[u8]) -> Option<AlgorithmRef> {
-    let (ktype, rest) = ssh_string(blob)?;
+    let (ktype, mut rest) = ssh_string(blob)?;
     let ktype = std::str::from_utf8(ktype).ok()?;
     let k = kb();
-    let base = ktype.split("-cert-v01@").next().unwrap_or(ktype);
+    let base = if let Some((b, _)) = ktype.split_once("-cert-v01@") {
+        // OpenSSH certificates start with a 32-byte nonce string before public key fields.
+        let (_nonce, after) = ssh_string(rest)?;
+        rest = after;
+        b
+    } else {
+        ktype
+    };
     if base == "ssh-rsa" {
         let (_e, rest) = ssh_string(rest)?;
         let (n, _) = ssh_string(rest)?;
@@ -230,20 +256,21 @@ fn openssh_private(blob: &[u8]) -> Option<(AlgorithmRef, bool)> {
 
 // ---------------------------------------------------------------- OpenPGP
 
+fn pgp_curve_oid(b: &[u8]) -> Option<String> {
+    let n = *b.first()? as usize;
+    let oid = b.get(1..1 + n)?;
+    der::oid_string(oid)
+}
+
 fn pgp_algorithm(algo: u8, body: &[u8]) -> Option<AlgorithmRef> {
     let k = kb();
     let mpi_bits = |b: &[u8]| b.get(0..2).map(|x| u16::from_be_bytes([x[0], x[1]]) as u32);
-    let curve = |b: &[u8]| -> Option<String> {
-        let n = *b.first()? as usize;
-        let oid = b.get(1..1 + n)?;
-        der::oid_string(oid)
-    };
     Some(match algo {
         1..=3 => k.algorithm_ref("rsa", None, mpi_bits(body)),
         16 | 20 => k.algorithm_ref("elgamal", None, mpi_bits(body)),
         17 => k.algorithm_ref("dsa", None, mpi_bits(body)),
         18 | 19 => {
-            let c = curve(body);
+            let c = pgp_curve_oid(body);
             match c.as_deref() {
                 Some("1.3.6.1.4.1.3029.1.5.1") => k.algorithm_ref("x25519", None, None),
                 Some("1.3.101.110") => k.algorithm_ref("x25519", None, None),
@@ -254,7 +281,10 @@ fn pgp_algorithm(algo: u8, body: &[u8]) -> Option<AlgorithmRef> {
                 }
             }
         }
-        22 => k.algorithm_ref("ed25519", None, None),
+        22 => match pgp_curve_oid(body).as_deref() {
+            Some("1.3.101.113") => k.algorithm_ref("ed448", None, None),
+            _ => k.algorithm_ref("ed25519", None, None),
+        },
         25 => k.algorithm_ref("x25519", None, None),
         26 => k.algorithm_ref("x448", None, None),
         27 => k.algorithm_ref("ed25519", None, None),
@@ -268,8 +298,58 @@ fn pgp_algorithm(algo: u8, body: &[u8]) -> Option<AlgorithmRef> {
     })
 }
 
-/// Key packets in an OpenPGP message: (is_secret, algorithm).
-fn pgp_keys(mut data: &[u8]) -> Vec<(bool, AlgorithmRef)> {
+fn pgp_pub_params_end(algo: u8, body: &[u8]) -> Option<usize> {
+    let skip_mpis = |count: usize, mut p: usize| -> Option<usize> {
+        for _ in 0..count {
+            let b0 = *body.get(p)? as usize;
+            let b1 = *body.get(p + 1)? as usize;
+            let bits = (b0 << 8) | b1;
+            let bytes = bits.div_ceil(8);
+            p = p.checked_add(2)?.checked_add(bytes)?;
+            if p > body.len() {
+                return None;
+            }
+        }
+        Some(p)
+    };
+    let skip_curve_and_mpis = |mpis: usize| -> Option<usize> {
+        let n = *body.first()? as usize;
+        if n == 0 || n == 255 {
+            return None;
+        }
+        let p = 1usize.checked_add(n)?;
+        if p > body.len() {
+            return None;
+        }
+        skip_mpis(mpis, p)
+    };
+    match algo {
+        1..=3 => skip_mpis(2, 0),
+        16 | 20 => skip_mpis(3, 0),
+        17 => skip_mpis(4, 0),
+        18 => {
+            let p = skip_curve_and_mpis(1)?;
+            let kdf_len = *body.get(p)? as usize;
+            let end = p.checked_add(1)?.checked_add(kdf_len)?;
+            (end <= body.len()).then_some(end)
+        }
+        19 | 22 => skip_curve_and_mpis(1),
+        25..=28 => {
+            let n = match algo {
+                25 => 32,
+                26 => 56,
+                27 => 32,
+                28 => 57,
+                _ => unreachable!(),
+            };
+            (n <= body.len()).then_some(n)
+        }
+        _ => None,
+    }
+}
+
+/// Key packets in an OpenPGP message: (is_secret, algorithm, packet_body, is_encrypted).
+fn pgp_keys(mut data: &[u8]) -> Vec<(bool, AlgorithmRef, &[u8], bool)> {
     let mut out = Vec::new();
     while let Some((&h, rest)) = data.split_first() {
         if h & 0x80 == 0 {
@@ -319,16 +399,26 @@ fn pgp_keys(mut data: &[u8]) -> Vec<(bool, AlgorithmRef)> {
         if matches!(tag, 5 | 6 | 7 | 14)
             && let Some(&ver) = body.first()
         {
-            let off = match ver {
-                4 | 3 => 6,
-                5 | 6 => 10,
-                _ => 0,
+            let (algo_idx, off) = match ver {
+                3 => (7, 8),
+                4 => (5, 6),
+                5 | 6 => (5, 10),
+                _ => (0, 0),
             };
             if off > 0
-                && let Some(&algo) = body.get(5)
-                && let Some(a) = pgp_algorithm(algo, body.get(off..).unwrap_or(&[]))
+                && let Some(&algo) = body.get(algo_idx)
+                && let Some(params) = body.get(off..)
+                && let Some(a) = pgp_algorithm(algo, params)
             {
-                out.push((matches!(tag, 5 | 7), a));
+                let secret = matches!(tag, 5 | 7);
+                let encrypted = if secret {
+                    pgp_pub_params_end(algo, params)
+                        .and_then(|end| params.get(end))
+                        .is_some_and(|&s2k| s2k != 0)
+                } else {
+                    false
+                };
+                out.push((secret, a, body, encrypted));
             }
         }
         data = &rest[len..];
@@ -584,7 +674,7 @@ impl<'a> Emitter<'a> {
         );
         d.primitive = Some(
             match kb().get(&c.public_key.id).map(|a| a.default_primitive()) {
-                Some(Primitive::Kem) => Primitive::Kem,
+                Some(p @ (Primitive::Kem | Primitive::KeyAgree)) => p,
                 _ => Primitive::Signature,
             },
         );
@@ -694,7 +784,7 @@ impl<'a> Emitter<'a> {
 }
 
 static PEM_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END ([A-Z0-9 ]+)-----").unwrap()
+    Regex::new(r"-----BEGIN ([A-Z0-9 .#-]+)-----([\s\S]*?)-----END ([A-Z0-9 .#-]+)-----").unwrap()
 });
 static SSH_PUB_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)(?:^|[\s,])((?:ssh|ecdsa|sk)-[\w@.-]+)\s+(AAAA[A-Za-z0-9+/]+={0,3})").unwrap()
@@ -702,6 +792,7 @@ static SSH_PUB_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 fn pem_body(body: &str) -> Option<Vec<u8>> {
     // Skip RFC 1421 / OpenPGP armor headers ("Proc-Type: ...", "Version: ...") and the CRC line.
+    let body = body.trim_start_matches(['\r', '\n']);
     let mut b64 = String::new();
     let has_headers = body.lines().any(|l| l.contains(": "));
     let mut in_headers = has_headers;
@@ -762,13 +853,13 @@ pub fn scan_file(ctx: &FileCtx<'_>, detected_language: bool) -> FileOutput {
             .is_some_and(|b| b & 0x80 != 0 && b & 0x40 == 0 || matches!(b, 0xc5 | 0xc6));
     if pgp_binary {
         let loc = em.loc(None, None);
-        for (secret, a) in pgp_keys(bytes) {
+        for (secret, a, pkt, enc) in pgp_keys(bytes) {
             em.key(
                 if secret { "private-key" } else { "public-key" },
                 a,
                 "openpgp",
-                false,
-                bytes,
+                enc,
+                pkt,
                 loc.clone(),
             );
         }
@@ -790,9 +881,12 @@ pub fn scan_file(ctx: &FileCtx<'_>, detected_language: bool) -> FileOutput {
     }
     let Some(text) = ctx.text else { return em.out };
     if jwk::is_candidate(&lower, Some(text)) {
+        let before = em.out.findings.len();
         jwk::scan(&mut em, text);
-        super::source::apply_inline_suppressions(&mut em.out.findings, text);
-        return em.out;
+        if em.out.findings.len() > before || !text.contains("-----BEGIN ") {
+            super::source::apply_inline_suppressions(&mut em.out.findings, text);
+            return em.out;
+        }
     }
 
     // PEM blocks (also inside source strings with escaped newlines).
@@ -831,7 +925,6 @@ pub fn scan_file(ctx: &FileCtx<'_>, detected_language: bool) -> FileOutput {
 
     // OpenSSH public keys (authorized_keys, known_hosts, *.pub) outside source code.
     if !detected_language {
-        let idx = LineIndex::new(text);
         for caps in SSH_PUB_RE.captures_iter(text) {
             let Ok(blob) = STANDARD.decode(caps[2].as_bytes()) else {
                 continue;
@@ -998,13 +1091,13 @@ fn pem_block(
             cms::emit(em, data, "pkcs7", loc);
         }
         "PGP PUBLIC KEY BLOCK" | "PGP PRIVATE KEY BLOCK" => {
-            for (secret, a) in pgp_keys(data) {
+            for (secret, a, pkt, enc) in pgp_keys(data) {
                 em.key(
                     if secret { "private-key" } else { "public-key" },
                     a,
                     "openpgp",
-                    false,
-                    data,
+                    enc,
+                    pkt,
                     loc.clone(),
                 );
             }
@@ -1213,13 +1306,15 @@ fn unescape_newlines(text: &str) -> (String, Vec<usize>) {
     (String::from_utf8_lossy(&out).into_owned(), map)
 }
 
-/// A DER file: certificate, PKCS#7/CMS, PKCS#8, SPKI or PKCS#1.
+/// A DER file: certificate, PKCS#7/CMS, PKCS#8, encrypted PKCS#8 or SPKI.
 fn der_blob(em: &mut Emitter<'_>, data: &[u8], format: &str, loc: Location) {
     if cms::emit(em, data, "pkcs7", loc.clone()) {
         return;
     }
     if parse_cert(data, format).is_some() {
         em.certificate(data, format, loc);
+    } else if pbe_info(data).is_some() {
+        encrypted_pkcs8(em, data, loc);
     } else if let Some(a) = pkcs8_algorithm(data) {
         em.key("private-key", a, "pkcs8-der", false, data, loc);
     } else if let Some(a) = spki_algorithm(data) {

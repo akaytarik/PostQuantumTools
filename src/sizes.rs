@@ -141,7 +141,7 @@ fn decimal1(x: f64, lang: Lang) -> String {
 /// What the migration of this group of findings does to object sizes.
 pub fn impact(lead: &Finding, group: &[&Finding], p: &Profile, lang: Lang) -> Option<SizeImpact> {
     // Dependencies are upgraded, not re-sized; their callers carry the impact.
-    if lead.category == Category::Dependency {
+    if lead.category == Category::Dependency || lead.rule_id.starts_with("wireguard.") {
         return None;
     }
     // The recommended parameter sets (ML-KEM-768, ML-DSA-65) unless the profile asks for more.
@@ -169,11 +169,16 @@ pub fn impact(lead: &Finding, group: &[&Finding], p: &Profile, lang: Lang) -> Op
         } else {
             ("X25519MLKEM768", 32 + 1184, 32 + 1088)
         };
-        warnings.push(tf(
-            lang,
-            "plan.size.handshake",
-            &[("n", &group_digits(client + 300, lang))],
-        ));
+        if !lead.rule_id.starts_with("ssh.")
+            && !lead.rule_id.starts_with("net.ssh-")
+            && !lead.rule_id.starts_with("ipsec.")
+        {
+            warnings.push(tf(
+                lang,
+                "plan.size.handshake",
+                &[("n", &group_digits(client + 300, lang))],
+            ));
+        }
         return Some(SizeImpact {
             from: a.name.clone(),
             to: group_name.into(),
@@ -438,5 +443,19 @@ mod tests {
             Category::Code,
         );
         assert!(impact(&h, &[&h], p, Lang::En).is_none());
+    }
+
+    #[test]
+    fn skips_wireguard_tls_size_hints() {
+        let wg = finding(
+            "wireguard.psk.missing",
+            "x25519",
+            None,
+            Primitive::KeyAgree,
+            Operation::Configuration,
+            Category::Config,
+        );
+        let p = crate::kb::profiles::get("nist").unwrap();
+        assert!(impact(&wg, &[&wg], p, Lang::En).is_none());
     }
 }

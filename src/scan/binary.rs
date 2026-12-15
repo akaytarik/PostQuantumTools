@@ -235,12 +235,45 @@ pub fn parse_buildinfo(data: &[u8]) -> Option<GoInfo> {
     Some(info)
 }
 
+fn scan_go_slice(hay: &[u8]) -> Option<GoInfo> {
+    let mut from = 0;
+    while let Some(p) = find(&hay[from..], GO_MAGIC).map(|p| p + from) {
+        if let Some(info) = parse_buildinfo(&hay[p..]) {
+            return Some(info);
+        }
+        from = p + 1;
+    }
+    None
+}
+
+/// Scans an in-memory binary slice without allocating a chunk buffer.
+fn read_slice(bytes: &[u8]) -> Contents {
+    let mut c = Contents::default();
+    let limit = bytes.len().min(MAX_BINARY as usize);
+    let hay = &bytes[..limit];
+    note_versions(hay, &mut c);
+    c.go = scan_go_slice(hay);
+    c
+}
+
 /// Reads what a compiled file contains, a chunk at a time.
 pub fn read_contents<R: Read + Seek>(r: &mut R) -> std::io::Result<Contents> {
     let mut c = Contents::default();
-    let mut buf = vec![0u8; CHUNK + OVERLAP];
+    let (mut base, buf_len) = match (r.stream_position(), r.seek(SeekFrom::End(0))) {
+        (Ok(pos), Ok(end)) => {
+            let _ = r.seek(SeekFrom::Start(pos));
+            let rem = end.saturating_sub(pos).min(MAX_BINARY);
+            (
+                pos,
+                (rem as usize)
+                    .saturating_add(1)
+                    .clamp(OVERLAP + 1, CHUNK + OVERLAP),
+            )
+        }
+        _ => (0, CHUNK + OVERLAP),
+    };
+    let mut buf = vec![0u8; buf_len];
     let mut keep = 0usize;
-    let mut base = 0u64;
     let mut total = 0u64;
     loop {
         let mut n = 0;
@@ -639,7 +672,7 @@ fn go_outputs(go: &GoInfo, display: &str, file_name: &str, lang: Lang, out: &mut
 
 /// Scans a compiled file already in memory.
 pub fn scan_bytes(ctx: &FileCtx<'_>) -> FileOutput {
-    let c = read_contents(&mut std::io::Cursor::new(ctx.bytes)).unwrap_or_default();
+    let c = read_slice(ctx.bytes);
     outputs(&c, ctx.path, ctx.file_name, ctx.lang)
 }
 
@@ -659,12 +692,19 @@ pub fn scan_path(
 /// package installed is reported once, from the package: the finding lists
 /// the files (`files`). Copies built into other programs stay separate.
 pub fn merge_package_duplicates(findings: &mut Vec<Finding>) {
-    let key = |f: &Finding| -> Option<(String, Vec<u64>)> {
+    let image_scope = |f: &Finding| -> String {
+        f.location
+            .path
+            .as_deref()
+            .and_then(|p| p.split_once("!/").map(|(img, _)| img.to_string()))
+            .unwrap_or_default()
+    };
+    let key = |f: &Finding| -> Option<(String, String, Vec<u64>)> {
         let c = f.context.get("component")?;
         let v = f.context.get("upstream_version")?;
-        Some((c.clone(), libraries::version_parts(v)))
+        Some((image_scope(f), c.clone(), libraries::version_parts(v)))
     };
-    let mut packaged: HashMap<(String, Vec<u64>), usize> = HashMap::new();
+    let mut packaged: HashMap<(String, String, Vec<u64>), usize> = HashMap::new();
     for (i, f) in findings.iter().enumerate() {
         if f.context.get("origin").map(String::as_str) == Some("package")
             && let Some(k) = key(f)

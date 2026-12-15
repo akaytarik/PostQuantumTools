@@ -231,25 +231,29 @@ fn glob_segment(seg: &str, flavor: Flavor) -> String {
             '[' if flavor == Flavor::GitLab => {
                 match chars[i + 1..].iter().position(|&c| c == ']') {
                     Some(len) if len > 0 => {
-                        let body: String = chars[i + 1..i + 1 + len].iter().collect();
-                        let (neg, body) = match body.strip_prefix(['!', '^']) {
+                        let raw: String = chars[i + 1..i + 1 + len].iter().collect();
+                        let (neg, body) = match raw.strip_prefix(['!', '^']) {
                             Some(b) => (true, b.to_string()),
-                            None => (false, body),
+                            None => (false, raw),
                         };
-                        let body: String = body
-                            .chars()
-                            .map(|c| match c {
-                                '\\' | '[' | ']' | '^' => format!("\\{c}"),
-                                c => c.to_string(),
-                            })
-                            .collect();
-                        o.push('[');
-                        if neg {
-                            o.push('^');
+                        if neg && body.is_empty() {
+                            o.push_str(r"\[");
+                        } else {
+                            let body: String = body
+                                .chars()
+                                .map(|c| match c {
+                                    '\\' | '[' | ']' | '^' | '/' => format!("\\{c}"),
+                                    c => c.to_string(),
+                                })
+                                .collect();
+                            o.push('[');
+                            if neg {
+                                o.push_str("^/");
+                            }
+                            o.push_str(&body);
+                            o.push(']');
+                            i += len + 1;
                         }
-                        o.push_str(&body);
-                        o.push(']');
-                        i += len + 1;
                     }
                     _ => o.push_str(r"\["),
                 }
@@ -316,14 +320,67 @@ fn github_regex(pattern: &str) -> Option<Regex> {
         // `dir/**`: everything inside.
     } else if dir_only {
         re.push_str("/.*");
-    } else if last == "*" && segs.len() > 1 {
-        // `docs/*`: files directly in `docs`, not deeper.
+    } else if last == "*" && anchored {
+        // `docs/*` and `/*`: direct files in that directory, not deeper.
     } else {
         // A file, or a directory and everything in it.
         re.push_str("(?:/.*)?");
     }
     re.push('$');
     Regex::new(&re).ok()
+}
+
+fn expand_gitlab_braces(pattern: &str, limit: usize) -> Vec<String> {
+    let mut out = vec![pattern.to_string()];
+    loop {
+        let mut expanded = false;
+        let mut next = Vec::new();
+        for pat in out {
+            if let Some((start, end)) = find_slash_brace(&pat)
+                && next.len() < limit
+            {
+                let pre = &pat[..start];
+                let suf = &pat[end + 1..];
+                for alt in pat[start + 1..end].split(',') {
+                    if next.len() >= limit {
+                        break;
+                    }
+                    next.push(format!("{pre}{alt}{suf}"));
+                }
+                expanded = true;
+            } else {
+                next.push(pat);
+            }
+        }
+        out = next;
+        if !expanded || out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+fn find_slash_brace(s: &str) -> Option<(usize, usize)> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'{'
+            && let Some(rel) = bytes[i + 1..].iter().position(|&b| b == b'}')
+        {
+            let end = i + 1 + rel;
+            if s[i + 1..end].contains('/') {
+                return Some((i, end));
+            }
+            i = end + 1;
+            continue;
+        }
+        i += 1;
+    }
+    None
 }
 
 /// GitLab matching: relative patterns match at any depth (`/**/pattern`), a
@@ -337,17 +394,28 @@ fn gitlab_regex(pattern: &str) -> Option<Regex> {
     if pattern == "*" {
         return Regex::new("^.*$").ok();
     }
-    let mut p = if pattern.starts_with('/') {
-        pattern.to_string()
+    let branches = expand_gitlab_braces(pattern, 32);
+    let parts: Vec<String> = branches
+        .into_iter()
+        .map(|pat| {
+            let mut p = if pat.starts_with('/') {
+                pat
+            } else {
+                format!("/**/{pat}")
+            };
+            if p.ends_with('/') {
+                p.push_str("**");
+            }
+            let p = p.trim_start_matches('/');
+            let segs: Vec<&str> = p.split('/').collect();
+            glob_path(&segs, Flavor::GitLab)
+        })
+        .collect();
+    if parts.len() == 1 {
+        Regex::new(&format!("^{}$", parts[0])).ok()
     } else {
-        format!("/**/{pattern}")
-    };
-    if p.ends_with('/') {
-        p.push_str("**");
+        Regex::new(&format!("^(?:{})$", parts.join("|"))).ok()
     }
-    let p = p.trim_start_matches('/');
-    let segs: Vec<&str> = p.split('/').collect();
-    Regex::new(&format!("^{}$", glob_path(&segs, Flavor::GitLab))).ok()
 }
 
 /// The CODEOWNERS file governing `target`, and the target's path relative
@@ -366,6 +434,7 @@ pub fn discover(target: &Path) -> Option<(CodeOwners, String)> {
     } else {
         abs
     };
+    let in_repo = start.ancestors().any(|dir| dir.join(".git").exists());
     let mut found = None;
     for dir in start.ancestors() {
         if let Some((file, rel)) = LOCATIONS
@@ -376,7 +445,7 @@ pub fn discover(target: &Path) -> Option<(CodeOwners, String)> {
             found = Some((dir.to_path_buf(), file, rel));
             break;
         }
-        if dir.join(".git").exists() {
+        if !in_repo || dir.join(".git").exists() {
             break;
         }
     }
@@ -419,17 +488,20 @@ pub fn of(f: &Finding) -> Vec<&str> {
         .unwrap_or_default()
 }
 
+fn norm_owner(s: &str) -> String {
+    s.trim().trim_start_matches('@').to_ascii_lowercase()
+}
+
 /// Is the finding owned by one of `wanted` (`none` selects unowned files)?
 /// Owners compare case-insensitively, with or without the leading `@`.
 pub fn owned_by(f: &Finding, wanted: &[String]) -> bool {
-    let norm = |s: &str| s.trim().trim_start_matches('@').to_ascii_lowercase();
     let owners = of(f);
     wanted.iter().any(|w| {
-        let w = norm(w);
+        let w = norm_owner(w);
         if w == NONE {
             owners.is_empty()
         } else {
-            owners.iter().any(|o| norm(o) == w)
+            owners.iter().any(|o| norm_owner(o) == w)
         }
     })
 }
@@ -440,8 +512,34 @@ pub fn retain(report: &mut ScanReport, wanted: &[String]) -> usize {
     if wanted.is_empty() {
         return 0;
     }
+    let norm_wanted: Vec<String> = wanted.iter().map(|w| norm_owner(w)).collect();
+    let want_none = norm_wanted.iter().any(|w| w == NONE);
     let before = report.findings.len();
-    report.findings.retain(|f| owned_by(f, wanted));
+    report.findings.retain(|f| {
+        let owners = of(f);
+        if owners.is_empty() {
+            want_none
+        } else {
+            owners.iter().any(|o| {
+                let n = norm_owner(o);
+                norm_wanted.iter().any(|w| w == &n)
+            })
+        }
+    });
+    let referenced: std::collections::HashSet<String> = report
+        .findings
+        .iter()
+        .flat_map(|f| f.asset.iter().chain(f.location.endpoint.iter()))
+        .cloned()
+        .collect();
+    report.endpoints.retain(|e| {
+        let hp = format!("{}:{}", e.host, e.port);
+        let bracket_hp = (e.host.contains(':') && !e.host.starts_with('['))
+            .then(|| format!("[{}]:{}", e.host, e.port));
+        referenced.contains(&e.id)
+            || referenced.contains(&hp)
+            || bracket_hp.as_ref().is_some_and(|k| referenced.contains(k))
+    });
     before - report.findings.len()
 }
 
@@ -731,5 +829,24 @@ db/migrations/ @dba
         // Without any owner there is no table.
         let plain = vec![mk("", Severity::High, false)];
         assert!(loads(&plain).is_empty());
+    }
+
+    #[test]
+    fn handles_gitlab_braces_across_slashes_and_anchored_wildcards() {
+        let gh = CodeOwners::parse(
+            "/docs/* @docs\n",
+            Flavor::GitHub,
+            PathBuf::from("CODEOWNERS"),
+        );
+        assert_eq!(gh.owners_of("docs/intro.md"), vec!["@docs"]);
+        assert!(gh.owners_of("nested/docs/intro.md").is_empty());
+
+        let gl = CodeOwners::parse(
+            "{apps/web,services/api}/**/*.go @backend\n",
+            Flavor::GitLab,
+            PathBuf::from(".gitlab/CODEOWNERS"),
+        );
+        assert_eq!(gl.owners_of("apps/web/tls.go"), vec!["@backend"]);
+        assert_eq!(gl.owners_of("services/api/v1/tls.go"), vec!["@backend"]);
     }
 }

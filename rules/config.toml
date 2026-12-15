@@ -229,7 +229,7 @@ algorithm = "tls"
 param = "1.0"
 operation = "configuration"
 api = "Postfix"
-absent = { group = "list", pattern = '''!TLSv1\b|>=TLSv1\.2|>=TLSv1\.3''' }
+absent = { group = "list", pattern = '''!TLSv1(?:\.0)?(?:[\s,;]|$)|>=TLSv1\.2|>=TLSv1\.3''' }
 confidence = "medium"
 title.en = "Postfix TLS protocols do not exclude TLS 1.0 ({list})"
 title.tr = "Postfix TLS protokolleri TLS 1.0'ı hariç tutmuyor ({list})"
@@ -496,17 +496,16 @@ confidence = "high"
 
 [[rule]]
 id = "conf.vault.tls-max-version"
-pattern = '''\btls_max_version["']?\s*[=:]\s*["'](?P<ver>tls12|tls11|tls10)["']'''
+pattern = '''\btls_max_version["']?\s*[=:]\s*["'](?P<alg>tls12|tls11|tls10)["']'''
 languages = ["terraform", "json"]
 requires = '''\blistener\b'''
-algorithm = "tls"
-param = "1.2"
+algorithm = "{alg}"
 operation = "configuration"
 api = "HashiCorp Vault"
 status = "vulnerable"
 confidence = "high"
-title.en = "Vault listener capped at {ver} — hybrid post-quantum key exchange impossible"
-title.tr = "Vault dinleyicisi {ver} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
+title.en = "Vault listener capped at TLS {param} — hybrid post-quantum key exchange impossible"
+title.tr = "Vault dinleyicisi TLS {param} ile sınırlandırılmış — hibrit post-kuantum anahtar değişimi mümkün değil"
 
 [[rule]]
 id = "conf.opensearch.enabled-protocols"

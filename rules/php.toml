@@ -3,7 +3,7 @@ languages = ["php"]
 
 [[rule]]
 id = "php.openssl.pkey-new"
-pattern = '''\bopenssl_pkey_new\s*\((?:[^)]*?private_key_bits['"]\s*=>\s*(?P<bits>\d+))?'''
+pattern = '''\bopenssl_pkey_new\s*\((?:[^)]*?private_key_bits['"]\s*=>\s*(?P<bits>\d+))?[^)]*\)'''
 algorithm = "rsa"
 operation = "keygen"
 api = "ext/openssl"

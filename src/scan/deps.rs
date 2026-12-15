@@ -121,7 +121,7 @@ static REQ_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:(?:==|>=|~=|<=|>|<|!=)\s*([0-9][^\s;,#]*))?").unwrap()
 });
 static PEP508: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"["']([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:(?:==|>=|~=|<=|>|<)\s*([0-9][^"',;\s]*))?"#).unwrap()
+    Regex::new(r#"(?m)["']([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:(?:==|>=|~=|<=|>|<)\s*([0-9][^"',;\s]*))?["']"#).unwrap()
 });
 static GO_REQ: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^[ \t]*(?:require\s+)?([a-z0-9.-]+\.[a-z]{2,}/[^\s]+)\s+(v[0-9][^\s]*)")
@@ -140,7 +140,7 @@ static GRADLE_JAVA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?:JavaVersion\.VERSION_(?:1_)?([0-9]+)|JavaLanguageVersion\.of\(\s*([0-9]+)\s*\)|(?:source|target)Compatibility\s*=\s*['"]?(?:1\.)?([0-9]+)|jvmToolchain\(\s*([0-9]+)\s*\))"#).unwrap()
 });
 static CSPROJ_REF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"<Package(?:Reference|Version)\s+Include\s*=\s*"([^"]+)"(?:\s+Version\s*=\s*"([^"]+)")?|<package\s+id\s*=\s*"([^"]+)"\s+version\s*=\s*"([^"]+)""#).unwrap()
+    Regex::new(r#"<Package(?:Reference|Version)\b[^>]*?\b(?:Include|Update)\s*=\s*"([^"]+)"(?:[^>]*?\bVersion\s*=\s*"([^"]+)")?|<package\s+id\s*=\s*"([^"]+)"\s+version\s*=\s*"([^"]+)""#).unwrap()
 });
 static CSPROJ_TFM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<TargetFrameworks?>\s*([^<]+)</TargetFrameworks?>").unwrap());
@@ -160,7 +160,7 @@ static DOCKER_OPENSSL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\bopenssl[=-]([0-9]+\.[0-9]+(?:\.[0-9]+)?)").unwrap());
 
 static POETRY_TABLE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?m)^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(?:"[\^~>=<\s]*([0-9][^"]*)"|\{)"#)
+    Regex::new(r#"(?m)^[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(?:"[\^~>=<\s]*([0-9][^"]*)"|\{[^\n}]*?version\s*=\s*"[\^~>=<\s]*([0-9][^"]*)"|\{)"#)
         .unwrap()
 });
 static POM_BLOCK: LazyLock<Regex> =
@@ -319,9 +319,57 @@ fn distro_dependent(image: &str) -> bool {
 
 /// Parses a manifest into dependencies and runtime versions.
 pub fn parse(name: &str, text: &str) -> Manifest {
-    let n = name.to_ascii_lowercase();
     let idx = LineIndex::new(text);
+    parse_inner(name, text, &idx, false)
+}
+
+fn mask_hash_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with('#') {
+            for b in line.bytes() {
+                if b == b'\n' || b == b'\r' {
+                    out.push(b as char);
+                } else {
+                    out.push(' ');
+                }
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn mask_xml_comments(text: &str) -> String {
+    let mut out = text.as_bytes().to_vec();
+    let mut i = 0usize;
+    while i + 3 < out.len() {
+        if &out[i..i + 4] == b"<!--" {
+            let start = i;
+            i += 4;
+            while i + 2 < out.len() && &out[i..i + 3] != b"-->" {
+                i += 1;
+            }
+            let end = (i + 3).min(out.len());
+            for b in &mut out[start..end] {
+                if *b != b'\n' {
+                    *b = b' ';
+                }
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
+}
+
+fn parse_inner(name: &str, text: &str, idx: &LineIndex, only_catalogued: bool) -> Manifest {
+    let n = name.to_ascii_lowercase();
     let mut m = Manifest::default();
+    let want_lock_line =
+        |eco: &str, pkg: &str| -> bool { !only_catalogued || libraries::find(eco, pkg).is_some() };
     let dep = |m: &mut Manifest,
                eco: &'static str,
                name: &str,
@@ -363,7 +411,11 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 ] {
                     if let Some(obj) = v.get(section).and_then(|d| d.as_object()) {
                         for (k, ver) in obj {
-                            let line = find_line(text, &idx, &format!("\"{k}\""));
+                            let line = if want_lock_line("npm", k) {
+                                find_line(text, idx, &format!("\"{k}\""))
+                            } else {
+                                1
+                            };
                             dep(&mut m, "npm", k, ver.as_str(), line, dev);
                         }
                     }
@@ -372,7 +424,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     m.runtimes.push(RuntimeVer {
                         id: "node",
                         version: node.to_string(),
-                        line: find_line(text, &idx, "\"node\""),
+                        line: find_line(text, idx, "\"node\""),
                         image: None,
                     });
                 }
@@ -411,22 +463,11 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 });
             }
         }
+        "rust-toolchain.toml" => {}
         "pyproject.toml" | "pipfile" | "setup.cfg" => {
             for c in PEP508.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
-                dep(
-                    &mut m,
-                    "pypi",
-                    &c[1],
-                    c.get(2).map(|x| x.as_str()),
-                    line,
-                    false,
-                );
-            }
-            // Poetry / Pipfile tables: name = "version"
-            for c in POETRY_TABLE.captures_iter(text) {
                 if libraries::find("pypi", &c[1]).is_some() {
-                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    let line = line_of(text, idx, c.get(0).unwrap().start());
                     dep(
                         &mut m,
                         "pypi",
@@ -435,6 +476,14 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         line,
                         false,
                     );
+                }
+            }
+            // Poetry / Pipfile tables: name = "version" or { version = "..." }
+            for c in POETRY_TABLE.captures_iter(text) {
+                if libraries::find("pypi", &c[1]).is_some() {
+                    let line = line_of(text, idx, c.get(0).unwrap().start());
+                    let ver = c.get(2).or_else(|| c.get(3)).map(|x| x.as_str());
+                    dep(&mut m, "pypi", &c[1], ver, line, false);
                 }
             }
         }
@@ -446,9 +495,12 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         let Some(name) = path.rsplit_once("node_modules/").map(|(_, n)| n) else {
                             continue;
                         };
+                        if !want_lock_line("npm", name) {
+                            continue;
+                        }
                         let ver = info.get("version").and_then(|x| x.as_str());
                         let dev = info.get("dev").and_then(|x| x.as_bool()).unwrap_or(false);
-                        let line = find_line(text, &idx, &format!("\"{path}\""));
+                        let line = find_line(text, idx, &format!("\"{path}\""));
                         dep(&mut m, "npm", name, ver, line, dev);
                     }
                 } else if let Some(deps) = v.get("dependencies").and_then(|d| d.as_object()) {
@@ -456,10 +508,13 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     let mut stack: Vec<&serde_json::Map<String, serde_json::Value>> = vec![deps];
                     while let Some(level) = stack.pop() {
                         for (name, info) in level {
-                            let ver = info.get("version").and_then(|x| x.as_str());
-                            let dev = info.get("dev").and_then(|x| x.as_bool()).unwrap_or(false);
-                            let line = find_line(text, &idx, &format!("\"{name}\""));
-                            dep(&mut m, "npm", name, ver, line, dev);
+                            if want_lock_line("npm", name) {
+                                let ver = info.get("version").and_then(|x| x.as_str());
+                                let dev =
+                                    info.get("dev").and_then(|x| x.as_bool()).unwrap_or(false);
+                                let line = find_line(text, idx, &format!("\"{name}\""));
+                                dep(&mut m, "npm", name, ver, line, dev);
+                            }
                             if let Some(sub) = info.get("dependencies").and_then(|d| d.as_object())
                             {
                                 stack.push(sub);
@@ -471,7 +526,10 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "pnpm-lock.yaml" => {
             for c in PNPM_KEY.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                if !want_lock_line("npm", &c[1]) {
+                    continue;
+                }
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(&mut m, "npm", &c[1], Some(&c[2]), line, false);
             }
         }
@@ -520,7 +578,10 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     ) else {
                         continue;
                     };
-                    let line = find_line(text, &idx, &format!("name = \"{name}\""));
+                    if !want_lock_line(eco, name) {
+                        continue;
+                    }
+                    let line = find_line(text, idx, &format!("name = \"{name}\""));
                     let dev = p.get("category").and_then(|x| x.as_str()) == Some("dev");
                     dep(&mut m, eco, name, ver, line, dev);
                 }
@@ -535,11 +596,14 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         .into_iter()
                         .flatten()
                     {
+                        if !want_lock_line("pypi", name) {
+                            continue;
+                        }
                         let ver = info
                             .get("version")
                             .and_then(|x| x.as_str())
                             .map(|x| x.trim_start_matches("=="));
-                        let line = find_line(text, &idx, &format!("\"{name}\""));
+                        let line = find_line(text, idx, &format!("\"{name}\""));
                         dep(&mut m, "pypi", name, ver, line, dev);
                     }
                 }
@@ -550,7 +614,10 @@ pub fn parse(name: &str, text: &str) -> Manifest {
             let mut best: std::collections::BTreeMap<String, (String, usize)> =
                 std::collections::BTreeMap::new();
             for c in GO_SUM.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                if !want_lock_line("go", &c[1]) {
+                    continue;
+                }
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 let v = c[2].trim_end_matches("+incompatible").to_string();
                 let e = best.entry(c[1].to_string()).or_insert((v.clone(), line));
                 if libraries::version_lt(&e.0, &v) == Some(true) {
@@ -573,8 +640,11 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         let Some(name) = p.get("name").and_then(|x| x.as_str()) else {
                             continue;
                         };
+                        if !want_lock_line("composer", name) {
+                            continue;
+                        }
                         let ver = p.get("version").and_then(|x| x.as_str());
-                        let line = find_line(text, &idx, &format!("\"name\": \"{name}\""));
+                        let line = find_line(text, idx, &format!("\"name\": \"{name}\""));
                         dep(&mut m, "composer", name, ver, line, dev);
                     }
                 }
@@ -582,7 +652,10 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "gemfile.lock" => {
             for c in GEMFILE_LOCK.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                if !want_lock_line("gem", &c[1]) {
+                    continue;
+                }
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 let ver = c[2].split('-').next().unwrap_or(&c[2]).to_string();
                 dep(&mut m, "gem", &c[1], Some(&ver), line, false);
             }
@@ -596,8 +669,11 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     .flatten()
                 {
                     for (name, info) in tfm.1.as_object().into_iter().flatten() {
+                        if !want_lock_line("nuget", name) {
+                            continue;
+                        }
                         let ver = info.get("resolved").and_then(|x| x.as_str());
-                        let line = find_line(text, &idx, &format!("\"{name}\""));
+                        let line = find_line(text, idx, &format!("\"{name}\""));
                         dep(&mut m, "nuget", name, ver, line, false);
                     }
                 }
@@ -623,8 +699,11 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                                 .map(str::to_string)
                         });
                     let Some(name) = name else { continue };
+                    if !want_lock_line("swift", &name) {
+                        continue;
+                    }
                     let ver = p.pointer("/state/version").and_then(|x| x.as_str());
-                    let line = find_line(text, &idx, &format!("\"{name}\""));
+                    let line = find_line(text, idx, &format!("\"{name}\""));
                     dep(&mut m, "swift", &name, ver, line, false);
                 }
             }
@@ -685,7 +764,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                         }
                         _ => continue,
                     };
-                    let line = find_line(text, &idx, &format!("{alias} ="));
+                    let line = find_line(text, idx, &format!("{alias} ="));
                     dep(&mut m, "maven", &coord, ver.as_deref(), line, false);
                 }
             }
@@ -738,9 +817,10 @@ pub fn parse(name: &str, text: &str) -> Manifest {
             }
         }
         "cmakelists.txt" => {
-            for c in CMAKE_FIND.captures_iter(text) {
+            let masked = mask_hash_comments(text);
+            for c in CMAKE_FIND.captures_iter(&masked) {
                 if let Some(name) = cpp_name(&c[1]) {
-                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    let line = line_of(&masked, idx, c.get(0).unwrap().start());
                     dep(
                         &mut m,
                         "cmake",
@@ -751,18 +831,18 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     );
                 }
             }
-            for c in CMAKE_FETCH.captures_iter(text) {
+            for c in CMAKE_FETCH.captures_iter(&masked) {
                 if let Some(name) = cpp_name(&c[1]) {
-                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    let line = line_of(&masked, idx, c.get(0).unwrap().start());
                     let ver = CMAKE_GIT_TAG
                         .captures(&c[2])
                         .map(|t| t[1].replace('_', "."));
                     dep(&mut m, "cmake", name, ver.as_deref(), line, false);
                 }
             }
-            for c in CMAKE_PKG.captures_iter(text) {
+            for c in CMAKE_PKG.captures_iter(&masked) {
                 if let Some(name) = cpp_name(&c[1]) {
-                    let line = line_of(text, &idx, c.get(0).unwrap().start());
+                    let line = line_of(&masked, idx, c.get(0).unwrap().start());
                     dep(
                         &mut m,
                         "cmake",
@@ -807,7 +887,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     };
                     let Some(name) = cpp_name(raw) else { continue };
                     let ver = overrides.get(raw).map(String::as_str).or(min);
-                    let line = find_line(text, &idx, &format!("\"{raw}\""));
+                    let line = find_line(text, idx, &format!("\"{raw}\""));
                     dep(
                         &mut m,
                         "vcpkg",
@@ -840,12 +920,12 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "go.mod" => {
             for c in GO_REQ.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(&mut m, "go", &c[1], Some(&c[2]), line, false);
             }
             let mut go: Option<RuntimeVer> = None;
             for c in GO_VER.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 let v = RuntimeVer {
                     id: "go",
                     version: c[2].to_string(),
@@ -898,13 +978,14 @@ pub fn parse(name: &str, text: &str) -> Manifest {
             }
         }
         "pom.xml" => {
+            let masked = mask_xml_comments(text);
             let props: std::collections::HashMap<String, String> = POM_PROP
-                .captures_iter(text)
+                .captures_iter(&masked)
                 .map(|c| (c[1].to_string(), c[2].trim().to_string()))
                 .collect();
             // Each <dependency> block on its own: tags in any order, never
             // borrowing a <version> from the next block.
-            for block in POM_BLOCK.captures_iter(text) {
+            for block in POM_BLOCK.captures_iter(&masked) {
                 let body = block.get(1).unwrap();
                 let (mut group, mut artifact, mut ver, mut scope) = (None, None, None, None);
                 let mut artifact_pos = body.start();
@@ -930,7 +1011,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 {
                     ver = props.get(key).cloned();
                 }
-                let line = line_of(text, &idx, artifact_pos);
+                let line = line_of(&masked, idx, artifact_pos);
                 dep(
                     &mut m,
                     "maven",
@@ -940,8 +1021,8 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     scope.as_deref() == Some("test"),
                 );
             }
-            if let Some(c) = POM_JAVA.captures(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+            if let Some(c) = POM_JAVA.captures(&masked) {
+                let line = line_of(&masked, idx, c.get(0).unwrap().start());
                 m.runtimes.push(RuntimeVer {
                     id: "java",
                     version: c[1].to_string(),
@@ -952,7 +1033,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "build.gradle" | "build.gradle.kts" => {
             for c in GRADLE_DEP.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(
                     &mut m,
                     "maven",
@@ -967,7 +1048,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     .find_map(|i| c.get(i))
                     .map(|x| x.as_str().to_string())
                     .unwrap_or_default();
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 m.runtimes.push(RuntimeVer {
                     id: "java",
                     version: v,
@@ -978,7 +1059,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "gemfile" => {
             for c in GEM.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(
                     &mut m,
                     "gem",
@@ -994,7 +1075,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 for (section, dev) in [("require", false), ("require-dev", true)] {
                     if let Some(obj) = v.get(section).and_then(|d| d.as_object()) {
                         for (k, ver) in obj {
-                            let line = find_line(text, &idx, &format!("\"{k}\""));
+                            let line = find_line(text, idx, &format!("\"{k}\""));
                             dep(&mut m, "composer", k, ver.as_str(), line, dev);
                         }
                     }
@@ -1003,7 +1084,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "package.swift" => {
             for c in SWIFT_PKG.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(
                     &mut m,
                     "swift",
@@ -1016,7 +1097,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         "mix.exs" => {
             for c in MIX_DEP.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(&mut m, "hex", &c[1], Some(&c[2]), line, false);
             }
         }
@@ -1027,20 +1108,20 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 m.runtimes.push(RuntimeVer {
                     id: "dotnet",
                     version: s.to_string(),
-                    line: find_line(text, &idx, "\"version\""),
+                    line: find_line(text, idx, "\"version\""),
                     image: None,
                 });
             }
         }
         _ if n.ends_with("proj") || n == "packages.config" || n == "directory.packages.props" => {
             for c in CSPROJ_REF.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 let name = c.get(1).or(c.get(3)).map(|x| x.as_str()).unwrap_or("");
                 let ver = c.get(2).or(c.get(4)).map(|x| x.as_str());
                 dep(&mut m, "nuget", name, ver, line, false);
             }
             if let Some(c) = CSPROJ_TFM.captures(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 // net8.0;net10.0 → newest
                 let best = c[1]
                     .split(';')
@@ -1050,13 +1131,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                                 && r.contains('.')
                         })
                     })
-                    .max_by(|a, b| {
-                        if libraries::version_lt(a, b) == Some(true) {
-                            std::cmp::Ordering::Less
-                        } else {
-                            std::cmp::Ordering::Greater
-                        }
-                    });
+                    .max_by(|a, b| libraries::version_parts(a).cmp(&libraries::version_parts(b)));
                 if let Some(v) = best {
                     m.runtimes.push(RuntimeVer {
                         id: "dotnet",
@@ -1072,7 +1147,7 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                 if c[1].starts_with('-') {
                     continue;
                 }
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(text, idx, c.get(0).unwrap().start());
                 dep(
                     &mut m,
                     "pypi",
@@ -1085,27 +1160,43 @@ pub fn parse(name: &str, text: &str) -> Manifest {
         }
         _ => {
             // Dockerfile / Containerfile
-            for c in DOCKER_FROM.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+            let masked = mask_hash_comments(text);
+            for c in DOCKER_FROM.captures_iter(&masked) {
+                let line = line_of(&masked, idx, c.get(0).unwrap().start());
                 let Some(tag) = c.get(2).map(|x| x.as_str()) else {
                     continue;
                 };
-                let id = match &c[1] {
+                let img = c[1].to_ascii_lowercase();
+                let id = match img.as_str() {
                     "golang" => "go",
                     "node" => "node",
                     i if i.contains("dotnet") => "dotnet",
                     _ => "java",
                 };
-                let ver = if id == "java" && (c[1].eq("maven") || c[1].eq("gradle")) {
-                    // maven:3.9-eclipse-temurin-21 → 21
-                    match tag.rsplit_once('-') {
-                        Some((_, j)) if j.chars().all(|ch| ch.is_ascii_digit()) => j.to_string(),
-                        _ => continue,
-                    }
+                let ver = if id == "java" && matches!(img.as_str(), "maven" | "gradle") {
+                    // maven:3.9-eclipse-temurin-21 or gradle:8-jdk21-jammy → 21
+                    tag.split('-')
+                        .find_map(|seg| {
+                            seg.strip_prefix("jdk")
+                                .or_else(|| seg.strip_prefix("JDK"))
+                                .filter(|d| {
+                                    !d.is_empty() && d.chars().all(|ch| ch.is_ascii_digit())
+                                })
+                        })
+                        .or_else(|| {
+                            tag.split_once('-').and_then(|(_, rest)| {
+                                rest.rsplit('-').find(|seg| {
+                                    !seg.is_empty() && seg.chars().all(|ch| ch.is_ascii_digit())
+                                })
+                            })
+                        })
+                        .map(str::to_string)
                 } else {
-                    tag.to_string()
+                    Some(tag.to_string())
                 };
-                if ver.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+                if let Some(ver) = ver
+                    && ver.chars().next().is_some_and(|ch| ch.is_ascii_digit())
+                {
                     m.runtimes.push(RuntimeVer {
                         id,
                         version: ver,
@@ -1114,12 +1205,12 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     });
                 }
             }
-            for c in DOCKER_IMAGE.captures_iter(text) {
+            for c in DOCKER_IMAGE.captures_iter(&masked) {
                 let image = &c[1];
                 if image.starts_with('$') || image.eq_ignore_ascii_case("scratch") {
                     continue;
                 }
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+                let line = line_of(&masked, idx, c.get(0).unwrap().start());
                 match image_openssl(image) {
                     Some(v) => m.runtimes.push(RuntimeVer {
                         id: "openssl",
@@ -1134,8 +1225,8 @@ pub fn parse(name: &str, text: &str) -> Manifest {
                     None => {}
                 }
             }
-            for c in DOCKER_OPENSSL.captures_iter(text) {
-                let line = line_of(text, &idx, c.get(0).unwrap().start());
+            for c in DOCKER_OPENSSL.captures_iter(&masked) {
+                let line = line_of(&masked, idx, c.get(0).unwrap().start());
                 m.runtimes.push(RuntimeVer {
                     id: "openssl",
                     version: c[1].to_string(),
@@ -1329,8 +1420,8 @@ pub(crate) fn runtime_draft(
 pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
     let mut out = FileOutput::default();
     let Some(text) = ctx.text else { return out };
-    let m = parse(ctx.file_name, text);
     let idx = LineIndex::new(text);
+    let m = parse_inner(ctx.file_name, text, &idx, true);
     let k = kb();
     let test = super::lang::is_test_path(ctx.path);
     let loc = |line: usize| Location {
@@ -1421,7 +1512,7 @@ pub fn scan_file(ctx: &FileCtx<'_>) -> FileOutput {
         ));
         out.findings.push(finish(dr, ctx.lang));
     }
-    super::source::apply_inline_suppressions(&mut out.findings, text);
+    super::source::apply_inline_suppressions_with_idx(&mut out.findings, text, &idx);
     out
 }
 

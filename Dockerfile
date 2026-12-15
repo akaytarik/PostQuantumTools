@@ -20,6 +20,10 @@ COPY locales ./locales
 RUN cargo build --release --locked && strip target/release/pqtools
 
 FROM debian:bookworm-slim
+LABEL org.opencontainers.image.title="pqtools" \
+      org.opencontainers.image.description="Post-quantum cryptography migration toolkit: discover, assess and plan the move to PQC" \
+      org.opencontainers.image.source="https://github.com/akaytarik/PostQuantumTools" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
 COPY LICENSE-MIT LICENSE-APACHE /usr/share/doc/pqtools/
 RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin pqtools
 COPY --from=build /app/target/release/pqtools /usr/local/bin/pqtools

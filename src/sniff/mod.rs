@@ -161,7 +161,14 @@ pub fn classify(s: &Session) -> (Kex, Blame, Option<String>) {
                 .and_then(crate::kb::ssh::parse_openssh_version)
                 .map(|(maj, min)| maj < 8 || (maj == 8 && min < 5))
         };
+        let mutual_pq = match (&s.client_kex, &s.server_kex) {
+            (Some(c), Some(sv)) => c
+                .iter()
+                .any(|a| crate::kb::ssh::is_pq_kex(a) && sv.contains(a)),
+            _ => false,
+        };
         let blame = match (pq(&s.client_kex), pq(&s.server_kex)) {
+            _ if mutual_pq => Blame::Client,
             (Some(true), _) => Blame::Server,
             (Some(false), _) => Blame::Client,
             // Zeek's ssh.log has no algorithm lists: judge by OpenSSH versions
@@ -279,7 +286,10 @@ pub fn run(inputs: &[PathBuf], opts: &SniffOptions) -> anyhow::Result<ScanReport
     for f in &files {
         let name = f.display().to_string();
         report.scan.targets.push(name.clone());
-        report.scan.bytes_scanned += std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+        report.scan.bytes_scanned = report
+            .scan
+            .bytes_scanned
+            .saturating_add(std::fs::metadata(f).map(|m| m.len()).unwrap_or(0));
         match capture::open(f) {
             Ok((r, capture::Kind::Pcap | capture::Kind::PcapNg)) => {
                 match read_capture(r, &mut an, &mut agg) {
@@ -326,10 +336,8 @@ pub fn run(inputs: &[PathBuf], opts: &SniffOptions) -> anyhow::Result<ScanReport
         let r = capture::open(f)
             .map_err(anyhow::Error::from)
             .and_then(|(r, _)| {
-                zeek::for_each(r, |_, row| {
-                    if let Some((uid, bytes, proto)) = zeek::conn_entry(&row) {
-                        conn.insert(uid_key(uid), (bytes, proto == "udp"));
-                    }
+                zeek::for_each_conn(r, |uid, bytes, udp| {
+                    conn.insert(uid_key(&uid), (bytes, udp));
                 })
                 .map_err(anyhow::Error::from)
             });
@@ -346,10 +354,7 @@ pub fn run(inputs: &[PathBuf], opts: &SniffOptions) -> anyhow::Result<ScanReport
         let r = capture::open(f)
             .map_err(anyhow::Error::from)
             .and_then(|(r, _)| {
-                zeek::for_each(r, |_, row| {
-                    let Some((uid, mut s)) = zeek::session(*kind, &row) else {
-                        return;
-                    };
+                zeek::for_each_session(r, *kind, |uid, mut s| {
                     if let Some((bytes, udp)) = uid.and_then(|u| conn.get(&uid_key(&u))) {
                         s.bytes = Some(*bytes);
                         if *udp && s.proto == Proto::Tls {
@@ -511,7 +516,8 @@ pub fn human_bytes(n: u64, lang: Lang) -> String {
 }
 
 fn pct(a: u64, b: u64) -> u64 {
-    (a * 100 + b / 2).checked_div(b).unwrap_or(0)
+    let (a, b) = (a as u128, b as u128);
+    (a * 100 + b / 2).checked_div(b).unwrap_or(0) as u64
 }
 
 fn endpoint_name(ip: IpAddr, port: u16) -> String {
@@ -543,7 +549,7 @@ impl Aggregator {
         let bytes = s.bytes.unwrap_or(0);
         let a = self.eps.entry((s.proto, s.server, s.port)).or_default();
         a.sessions += 1;
-        a.bytes += bytes;
+        a.bytes = a.bytes.saturating_add(bytes);
         if a.clients.len() < MAX_CLIENTS {
             a.clients.insert(s.client);
         }
@@ -573,20 +579,20 @@ impl Aggregator {
         }
         let p = self.t.by_protocol.entry(s.proto.name().into()).or_default();
         p.sessions += 1;
-        p.bytes += bytes;
+        p.bytes = p.bytes.saturating_add(bytes);
         self.t.sessions += 1;
-        self.t.bytes += bytes;
+        self.t.bytes = self.t.bytes.saturating_add(bytes);
         match kex {
             Kex::Pq => {
                 a.pq += 1;
-                a.pq_bytes += bytes;
+                a.pq_bytes = a.pq_bytes.saturating_add(bytes);
                 if let Some(n) = &name {
                     *a.pq_kex.entry(n.clone()).or_default() += 1;
                 }
                 p.pq_sessions += 1;
-                p.pq_bytes += bytes;
+                p.pq_bytes = p.pq_bytes.saturating_add(bytes);
                 self.t.pq_sessions += 1;
-                self.t.pq_bytes += bytes;
+                self.t.pq_bytes = self.t.pq_bytes.saturating_add(bytes);
             }
             Kex::Unknown => {
                 a.unknown += 1;
@@ -616,12 +622,12 @@ impl Aggregator {
                     a.legacy += 1;
                     self.t.legacy_tls += 1;
                 }
-                a.harvest += bytes;
-                self.t.harvestable_bytes += bytes;
+                a.harvest = a.harvest.saturating_add(bytes);
+                self.t.harvestable_bytes = self.t.harvestable_bytes.saturating_add(bytes);
                 match blame {
                     Blame::Server => {
                         a.declined += 1;
-                        a.declined_bytes += bytes;
+                        a.declined_bytes = a.declined_bytes.saturating_add(bytes);
                         self.t.server_declined += 1;
                     }
                     Blame::Client | Blame::Unknown => {
@@ -632,7 +638,7 @@ impl Aggregator {
                         // RSA key transport has its own finding.
                         if kex == Kex::Classical {
                             a.rest += 1;
-                            a.rest_bytes += bytes;
+                            a.rest_bytes = a.rest_bytes.saturating_add(bytes);
                             if a.classical_clients.len() < MAX_CLIENTS
                                 || a.classical_clients.contains_key(&s.client)
                             {
@@ -660,8 +666,9 @@ impl Aggregator {
                 None => ep_name.clone(),
             };
             let pq_groups: Vec<String> = a.pq_kex.keys().cloned().collect();
+            let ep_id = format!("{}:{ep_name}", proto.name());
             let mut ep = EndpointAsset {
-                id: format!("{}:{ep_name}", proto.name()),
+                id: ep_id.clone(),
                 host: ip.to_string(),
                 port: *port,
                 protocol: proto.name().into(),
@@ -703,7 +710,11 @@ impl Aggregator {
                     harvestable_bytes: a.harvest,
                 });
             }
+            let before = report.findings.len();
             findings_for(&mut report.findings, *proto, &label, a, lang);
+            for f in &mut report.findings[before..] {
+                f.asset = Some(ep_id.clone());
+            }
         }
         ranked.sort_by(|a, b| {
             b.harvestable_bytes
@@ -873,11 +884,19 @@ fn findings_for(out: &mut Vec<Finding>, proto: Proto, ep: &str, a: &Agg, lang: L
     }
     if a.pq > 0 {
         let g = top(&a.pq_kex);
+        let hybrid = g
+            .as_deref()
+            .and_then(crate::kb::tls::group_by_name)
+            .is_none_or(|x| x.algorithm != "ml-kem");
         out.push(finding(
             "net.pq-kex",
             ep,
             tls_alg(g.as_deref()),
-            QuantumStatus::Hybrid,
+            if hybrid {
+                QuantumStatus::Hybrid
+            } else {
+                QuantumStatus::Safe
+            },
             Primitive::Kem,
             &base(&[
                 ("group", g.unwrap_or_default()),
@@ -945,7 +964,7 @@ fn findings_for(out: &mut Vec<Finding>, proto: Proto, ep: &str, a: &Agg, lang: L
         ));
     }
     if a.declined > 0 {
-        let g = top(&a.classical_kex);
+        let g = top(&a.classical_kex).or_else(|| (a.static_rsa > 0).then(|| "RSA".to_string()));
         out.push(finding(
             "net.server-declined-pq",
             ep,

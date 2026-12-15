@@ -41,21 +41,31 @@ impl Target {
             let (h, after) = rest
                 .split_once(']')
                 .ok_or_else(|| anyhow::anyhow!("invalid IPv6 target '{s}'"))?;
-            let port = after
-                .strip_prefix(':')
-                .map(|p| p.parse())
-                .transpose()?
-                .unwrap_or(default_port);
+            if h.is_empty() {
+                anyhow::bail!("empty target host in '{s}'");
+            }
+            let port = if after.is_empty() {
+                default_port
+            } else if let Some(p) = after.strip_prefix(':') {
+                p.parse()?
+            } else {
+                anyhow::bail!("invalid target '{s}'");
+            };
             return Ok(Target {
                 host: h.to_string(),
                 port,
             });
         }
         match t.rsplit_once(':') {
-            Some((h, p)) if !h.contains(':') => Ok(Target {
-                host: h.to_string(),
-                port: p.parse()?,
-            }),
+            Some((h, p)) if !h.contains(':') => {
+                if h.is_empty() {
+                    anyhow::bail!("empty target host in '{s}'");
+                }
+                Ok(Target {
+                    host: h.to_string(),
+                    port: p.parse()?,
+                })
+            }
             Some(_) => Ok(Target {
                 host: t.to_string(),
                 port: default_port,
@@ -76,15 +86,31 @@ impl Target {
     }
 
     pub fn connect(&self, timeout: Duration) -> std::io::Result<TcpStream> {
+        let mut pinned = None;
+        self.connect_pinned(&mut pinned, timeout)
+    }
+
+    pub(crate) fn connect_pinned(
+        &self,
+        pinned: &mut Option<SocketAddr>,
+        timeout: Duration,
+    ) -> std::io::Result<TcpStream> {
+        let configure = |s: TcpStream| -> std::io::Result<TcpStream> {
+            s.set_read_timeout(Some(timeout))?;
+            s.set_write_timeout(Some(timeout))?;
+            let _ = s.set_nodelay(true);
+            Ok(s)
+        };
+        if let Some(a) = *pinned {
+            return configure(TcpStream::connect_timeout(&a, timeout)?);
+        }
         let addrs: Vec<SocketAddr> = (self.host.as_str(), self.port).to_socket_addrs()?.collect();
         let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "no address");
         for a in addrs {
             match TcpStream::connect_timeout(&a, timeout) {
                 Ok(s) => {
-                    s.set_read_timeout(Some(timeout))?;
-                    s.set_write_timeout(Some(timeout))?;
-                    let _ = s.set_nodelay(true);
-                    return Ok(s);
+                    *pinned = Some(a);
+                    return configure(s);
                 }
                 Err(e) => last = e,
             }
@@ -127,7 +153,17 @@ impl ProbeOptions {
 
     /// Connects to `t` and runs the STARTTLS upgrade, if any.
     pub fn open(&self, t: &Target) -> std::io::Result<TcpStream> {
-        let mut s = t.connect(self.timeout)?;
+        let mut pinned = None;
+        self.open_pinned(t, &mut pinned)
+    }
+
+    /// Connects to `t` reusing a resolved address across retries, and runs STARTTLS if configured.
+    pub(crate) fn open_pinned(
+        &self,
+        t: &Target,
+        pinned: &mut Option<SocketAddr>,
+    ) -> std::io::Result<TcpStream> {
+        let mut s = t.connect_pinned(pinned, self.timeout)?;
         if let Some(st) = self.starttls {
             st.upgrade(&mut s)?;
         }
@@ -151,11 +187,30 @@ pub fn net_finding(
     ctx: &[(&str, String)],
     lang: Lang,
 ) -> Finding {
+    net_finding_with_bits(
+        rule, endpoint, alg_id, param, None, op, status, primitive, ctx, lang,
+    )
+}
+
+/// Builds a network finding with an optional known key bit length.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn net_finding_with_bits(
+    rule: &str,
+    endpoint: &str,
+    alg_id: &str,
+    param: Option<&str>,
+    bits: Option<u32>,
+    op: Operation,
+    status: Option<QuantumStatus>,
+    primitive: Option<Primitive>,
+    ctx: &[(&str, String)],
+    lang: Lang,
+) -> Finding {
     let k = crate::kb::kb();
     let mut d = Draft::new(
         rule,
         Category::Network,
-        k.algorithm_ref(alg_id, param, None),
+        k.algorithm_ref(alg_id, param, bits),
         op,
     );
     d.status = status;
@@ -214,6 +269,7 @@ pub fn group_targets(
 ) -> anyhow::Result<Vec<(Option<StartTls>, Vec<Target>)>> {
     let mut groups: Vec<(Option<StartTls>, Vec<Target>)> = Vec::new();
     for r in raw {
+        let r = r.trim();
         let scheme = r.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
         let (st, port) = match protocol {
             Protocol::Ssh => (None, 22),
@@ -276,7 +332,7 @@ pub fn run(opts: &ProbeOptions) -> ScanReport {
     // Probes mostly wait on the network: a dedicated pool bounds the number of
     // endpoints contacted at once independently of the CPU count.
     let parts = match rayon::ThreadPoolBuilder::new()
-        .num_threads(opts.concurrency.max(1))
+        .num_threads(opts.concurrency.clamp(1, opts.targets.len().max(1)))
         .build()
     {
         Ok(pool) => pool.install(work),

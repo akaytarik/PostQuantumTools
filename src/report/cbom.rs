@@ -8,12 +8,13 @@
 
 use crate::kb::{kb, oids};
 use crate::model::{
-    AlgorithmRef, Category, CertificateAsset, EndpointAsset, Finding, KeyAsset, Location,
-    Primitive, QuantumStatus, ScanReport,
+    AlgorithmRef, Category, CertificateAsset, EndpointAsset, Finding, KeyAsset, LibraryAsset,
+    Location, Primitive, QuantumStatus, ScanReport,
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io;
 
 /// `relatedCryptoMaterialProperties.type` values allowed by CycloneDX 1.6.
 pub const MATERIAL_TYPES: &[&str] = &[
@@ -83,8 +84,24 @@ fn occurrence(l: &Location) -> Value {
     Value::Object(o)
 }
 
-fn uuid_from(data: &[u8]) -> String {
-    let mut h = Sha256::digest(data)[..16].to_vec();
+struct HashWriter<'a>(&'a mut Sha256);
+
+impl io::Write for HashWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn uuid_from_json<T: serde::Serialize>(value: &T) -> String {
+    let mut h_ctx = Sha256::new();
+    let _ = serde_json::to_writer(HashWriter(&mut h_ctx), value);
+    let digest = h_ctx.finalize();
+    let mut h: [u8; 16] = digest[..16].try_into().expect("digest has 32 bytes");
     h[6] = (h[6] & 0x0f) | 0x40;
     h[8] = (h[8] & 0x3f) | 0x80;
     let x = hex::encode(h);
@@ -104,9 +121,14 @@ pub fn rfc3339(exact: Option<&str>, date: &str) -> String {
         return e.to_string();
     }
     let d = date.trim();
-    if d.len() == 10 && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-' {
+    if d.len() == 10 && d.is_ascii() && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-' {
         format!("{d}T00:00:00Z")
-    } else if d.len() >= 19 && d.as_bytes()[10] == b' ' {
+    } else if d.len() >= 19
+        && d.is_char_boundary(10)
+        && d.is_char_boundary(11)
+        && d.is_char_boundary(19)
+        && d.as_bytes()[10] == b' '
+    {
         let mut s = d.to_string();
         s.replace_range(10..11, "T");
         if !s.ends_with('Z') && !s[19..].contains(['+', '-']) {
@@ -516,21 +538,42 @@ pub fn build(r: &ScanReport) -> Value {
         .filter(|e| e.reachable)
         .map(|e| (e.id.clone(), e))
         .collect();
+    let mut ep_lookup: HashMap<String, String> = HashMap::new();
+    for e in endpoints.values() {
+        let er = endpoint_ref(e);
+        ep_lookup.insert(e.id.clone(), er.clone());
+        ep_lookup.insert(format!("{}:{}", e.host, e.port), er.clone());
+        if e.host.contains(':') && !e.host.starts_with('[') {
+            ep_lookup.insert(format!("[{}]:{}", e.host, e.port), er);
+        }
+    }
     let mut endpoint_algs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let libraries: BTreeMap<String, String> = r
-        .libraries
-        .iter()
-        .map(|l| (l.id.clone(), format!("pkg/{}", l.id)))
-        .collect();
+    let lib_bom_ref = |l: &LibraryAsset| -> String {
+        match &l.version {
+            Some(v) if !v.is_empty() => format!("pkg/{}@{}", l.id, slug(v)),
+            _ => format!("pkg/{}", l.id),
+        }
+    };
+    let mut lib_exact: HashMap<(String, Option<String>), String> = HashMap::new();
+    let mut lib_by_id: HashMap<String, Vec<String>> = HashMap::new();
+    for l in &r.libraries {
+        let rref = lib_bom_ref(l);
+        lib_exact.insert((l.id.clone(), l.version.clone()), rref.clone());
+        lib_by_id.entry(l.id.clone()).or_default().push(rref);
+    }
     let mut library_algs: Vec<(String, String)> = Vec::new();
 
     for f in inventoried(r) {
-        let endpoint = f.location.endpoint.as_deref().and_then(|ep| {
-            endpoints
-                .values()
-                .find(|e| e.id == format!("{}:{ep}", e.protocol))
-                .map(|e| endpoint_ref(e))
-        });
+        let endpoint = f
+            .asset
+            .as_deref()
+            .and_then(|a| ep_lookup.get(a).cloned())
+            .or_else(|| {
+                f.location
+                    .endpoint
+                    .as_deref()
+                    .and_then(|ep| ep_lookup.get(ep).cloned())
+            });
         if f.rule_id.starts_with("dep.runtime") {
             let rt = bom.add(runtime_component(f));
             let a = add_algorithm(
@@ -559,10 +602,24 @@ pub fn build(r: &ScanReport) -> Value {
         let a = add_algorithm(&mut bom, &AlgInfo::of_finding(f));
         if f.category == Category::Dependency
             && let (Some(eco), Some(pkg)) = (f.context.get("ecosystem"), f.context.get("package"))
-            && let Some(lib) = libraries.get(&format!("{eco}:{pkg}"))
         {
-            library_algs.push((lib.clone(), a));
-            continue;
+            let lid = format!("{eco}:{pkg}");
+            let matched = lib_exact
+                .get(&(lid.clone(), f.context.get("version").cloned()))
+                .cloned()
+                .into_iter()
+                .collect::<Vec<_>>();
+            let refs = if matched.is_empty() {
+                lib_by_id.get(&lid).cloned().unwrap_or_default()
+            } else {
+                matched
+            };
+            if !refs.is_empty() {
+                for lr in refs {
+                    library_algs.push((lr, a.clone()));
+                }
+                continue;
+            }
         }
         bom.add_occurrence(&a, occurrence(&f.location));
         match endpoint {
@@ -606,7 +663,7 @@ pub fn build(r: &ScanReport) -> Value {
     for l in &r.libraries {
         let mut c = json!({
             "type": "library",
-            "bom-ref": format!("pkg/{}", l.id),
+            "bom-ref": lib_bom_ref(l),
             "name": l.name,
             "evidence": { "occurrences": [{ "location": l.manifest }] },
             "properties": properties(&[
@@ -644,11 +701,7 @@ pub fn build(r: &ScanReport) -> Value {
         dependencies.push(d);
     }
     let components = bom.components;
-    let serial = uuid_from(
-        serde_json::to_string(&components)
-            .unwrap_or_default()
-            .as_bytes(),
-    );
+    let serial = uuid_from_json(&components);
     json!({
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
@@ -786,6 +839,9 @@ pub fn enrich(mut sbom: Value, report: &ScanReport) -> anyhow::Result<(Value, En
 
     let mut appended: Vec<Value> = Vec::new();
     let mut taken: BTreeSet<String> = by_ref.keys().cloned().collect();
+    if let Some(root_ref) = remap.get(&our_root) {
+        taken.insert(root_ref.clone());
+    }
     for c in cbom["components"].as_array().cloned().unwrap_or_default() {
         let ours = c["bom-ref"].as_str().unwrap_or_default().to_string();
         // The same component from an earlier enrichment: merge into it.
@@ -823,7 +879,14 @@ pub fn enrich(mut sbom: Value, report: &ScanReport) -> anyhow::Result<(Value, En
                 .or_insert_with(|| json!([]));
             if let Some(list) = props.as_array_mut() {
                 for p in c["properties"].as_array().into_iter().flatten() {
-                    if !list.iter().any(|q| q["name"] == p["name"]) {
+                    let pname = p["name"].as_str().unwrap_or("");
+                    if pname.starts_with("pqtools:") {
+                        if let Some(q) = list.iter_mut().find(|q| q["name"] == p["name"]) {
+                            *q = p.clone();
+                        } else {
+                            list.push(p.clone());
+                        }
+                    } else if !list.iter().any(|q| q["name"] == p["name"]) {
                         list.push(p.clone());
                     }
                 }
@@ -875,42 +938,53 @@ pub fn enrich(mut sbom: Value, report: &ScanReport) -> anyhow::Result<(Value, En
     // Dependencies: extend entries with the same ref, append the others.
     let deps = obj.entry("dependencies").or_insert_with(|| json!([]));
     if let Some(list) = deps.as_array_mut() {
+        let mut dep_idx: HashMap<String, usize> = list
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| e["ref"].as_str().map(|s| (s.to_string(), i)))
+            .collect();
         for d in cbom["dependencies"].as_array().into_iter().flatten() {
             let r = rename(d["ref"].as_str().unwrap_or_default());
+            let mut seen_on = BTreeSet::new();
             let on: Vec<String> = d["dependsOn"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
                 .map(&rename)
+                .filter(|x| x != &r && seen_on.insert(x.clone()))
                 .collect();
-            match list.iter_mut().find(|e| e["ref"] == r.as_str()) {
-                Some(e) => {
-                    let have = e
-                        .as_object_mut()
-                        .expect("dependency is an object")
-                        .entry("dependsOn")
-                        .or_insert_with(|| json!([]));
-                    if let Some(h) = have.as_array_mut() {
-                        let before = h.len();
-                        for x in &on {
-                            if !h.iter().any(|y| y == x.as_str()) {
-                                h.push(json!(x));
-                            }
-                        }
-                        if h.len() > before {
-                            stats.dependencies += 1;
+            if let Some(&idx) = dep_idx.get(&r) {
+                let e = &mut list[idx];
+                let have = e
+                    .as_object_mut()
+                    .expect("dependency is an object")
+                    .entry("dependsOn")
+                    .or_insert_with(|| json!([]));
+                if let Some(h) = have.as_array_mut() {
+                    let mut existing: BTreeSet<String> = h
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect();
+                    let before = h.len();
+                    for x in on {
+                        if existing.insert(x.clone()) {
+                            h.push(json!(x));
                         }
                     }
-                }
-                None => {
-                    let mut e = json!({ "ref": r });
-                    if !on.is_empty() {
-                        e["dependsOn"] = json!(on);
+                    if h.len() > before {
+                        stats.dependencies += 1;
                     }
-                    list.push(e);
-                    stats.dependencies += 1;
                 }
+            } else {
+                let mut e = json!({ "ref": r });
+                if !on.is_empty() {
+                    e["dependsOn"] = json!(on);
+                }
+                dep_idx.insert(r, list.len());
+                list.push(e);
+                stats.dependencies += 1;
             }
         }
     }
@@ -952,7 +1026,9 @@ pub fn enrich(mut sbom: Value, report: &ScanReport) -> anyhow::Result<(Value, En
         .as_array_mut()
     {
         for p in metadata_properties(report) {
-            if !list.iter().any(|q| q["name"] == p["name"]) {
+            if let Some(q) = list.iter_mut().find(|q| q["name"] == p["name"]) {
+                *q = p;
+            } else {
                 list.push(p);
             }
         }
@@ -1074,5 +1150,35 @@ mod tests {
                 .all(|d| d["ref"] == root)
         );
         assert!(enrich(json!({ "spdxVersion": "SPDX-2.3" }), &ScanReport::new()).is_err());
+    }
+
+    #[test]
+    fn enrich_updates_pqtools_properties_and_dedups_dependencies() {
+        let mut r = ScanReport::new();
+        r.summary.readiness_score = 88;
+        let sbom = json!({
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "metadata": {
+                "component": { "bom-ref": "app-root", "type": "application", "name": "app" },
+                "properties": [
+                    { "name": "pqtools:readiness_score", "value": "10" },
+                    { "name": "custom:keep", "value": "yes" }
+                ]
+            },
+            "components": [],
+            "dependencies": [
+                { "ref": "app-root", "dependsOn": ["app-root"] }
+            ]
+        });
+        let (out, _) = enrich(sbom, &r).unwrap();
+        let props = out["metadata"]["properties"].as_array().unwrap();
+        let score_props: Vec<_> = props
+            .iter()
+            .filter(|p| p["name"] == "pqtools:readiness_score")
+            .collect();
+        assert_eq!(score_props.len(), 1);
+        assert_eq!(score_props[0]["value"], "88");
+        assert!(props.iter().any(|p| p["name"] == "custom:keep"));
     }
 }

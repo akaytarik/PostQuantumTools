@@ -208,7 +208,13 @@ impl Model {
                 high: 0.0,
             };
         }
-        let cond = |f: f64, f0: f64| ((f - f0) / (1.0 - f0)).clamp(0.0, 1.0);
+        let cond = |f: f64, f0: f64| {
+            if f0 >= 1.0 {
+                1.0
+            } else {
+                ((f - f0) / (1.0 - f0)).clamp(0.0, 1.0)
+            }
+        };
         let s = &self.survey;
         let (mut f, mut f0) = (0.0, 0.0);
         for i in 0..READINGS {
@@ -217,10 +223,13 @@ impl Model {
             f0 += s.cdf(self.today, u);
         }
         let n = READINGS as f64;
+        let lo = cond(s.cdf(year, 0.0), s.cdf(self.today, 0.0));
+        let mid = cond(f / n, f0 / n);
+        let hi = cond(s.cdf(year, 1.0), s.cdf(self.today, 1.0));
         Band {
-            low: cond(s.cdf(year, 0.0), s.cdf(self.today, 0.0)),
-            mid: cond(f / n, f0 / n),
-            high: cond(s.cdf(year, 1.0), s.cdf(self.today, 1.0)),
+            low: lo.min(mid).min(hi),
+            mid,
+            high: hi.max(mid).max(lo),
         }
     }
 
@@ -236,6 +245,98 @@ impl Model {
             }
         }
         (lo + hi) / 2.0
+    }
+}
+
+struct FastModel {
+    survey: Survey,
+    today: f64,
+    readings: Vec<(f64, f64)>,
+    f0_avg: f64,
+    lo0: f64,
+    min_pair: (f64, f64),
+    hi0: f64,
+    max_pair: (f64, f64),
+    cache: BTreeMap<u64, Band>,
+}
+
+impl FastModel {
+    fn new(model: &Model) -> Self {
+        let s = &model.survey;
+        let dt0 = model.today - s.base;
+        let cdf_pair = |mu: f64, sigma: f64| {
+            if dt0 <= 0.0 {
+                0.0
+            } else {
+                phi((dt0.ln() - mu) / sigma)
+            }
+        };
+        let mut readings = Vec::with_capacity(READINGS);
+        let mut f0_sum = 0.0;
+        for i in 0..READINGS {
+            let u = (i as f64 + 0.5) / READINGS as f64;
+            let pair = s.lognormal(u);
+            f0_sum += cdf_pair(pair.0, pair.1);
+            readings.push(pair);
+        }
+        let min_pair = s.lognormal(0.0);
+        let max_pair = s.lognormal(1.0);
+        FastModel {
+            survey: *s,
+            today: model.today,
+            readings,
+            f0_avg: f0_sum / READINGS as f64,
+            lo0: cdf_pair(min_pair.0, min_pair.1),
+            min_pair,
+            hi0: cdf_pair(max_pair.0, max_pair.1),
+            max_pair,
+            cache: BTreeMap::new(),
+        }
+    }
+
+    fn by_cached(&mut self, year: f64) -> Band {
+        if year <= self.today {
+            return Band {
+                low: 0.0,
+                mid: 0.0,
+                high: 0.0,
+            };
+        }
+        let key = year.to_bits();
+        if let Some(&b) = self.cache.get(&key) {
+            return b;
+        }
+        let dt = year - self.survey.base;
+        let b = if dt <= 0.0 {
+            Band {
+                low: 0.0,
+                mid: 0.0,
+                high: 0.0,
+            }
+        } else {
+            let cond = |f: f64, f0: f64| {
+                if f0 >= 1.0 {
+                    1.0
+                } else {
+                    ((f - f0) / (1.0 - f0)).clamp(0.0, 1.0)
+                }
+            };
+            let ln_dt = dt.ln();
+            let mut f_sum = 0.0;
+            for &(mu, sigma) in &self.readings {
+                f_sum += phi((ln_dt - mu) / sigma);
+            }
+            let lo = cond(phi((ln_dt - self.min_pair.0) / self.min_pair.1), self.lo0);
+            let mid = cond(f_sum / self.readings.len() as f64, self.f0_avg);
+            let hi = cond(phi((ln_dt - self.max_pair.0) / self.max_pair.1), self.hi0);
+            Band {
+                low: lo.min(mid).min(hi),
+                mid,
+                high: hi.max(mid).max(lo),
+            }
+        };
+        self.cache.insert(key, b);
+        b
     }
 }
 
@@ -333,26 +434,44 @@ pub struct Options {
 
 /// Runs the model over a report.
 pub fn analyse(report: &ScanReport, opts: Options, lang: Lang) -> Exposure {
+    let plan = crate::plan::build(report, lang);
+    analyse_with_plan(report, &plan, opts, lang)
+}
+
+/// Runs the model over a report using an already-built migration [`crate::plan::Plan`].
+pub fn analyse_with_plan(
+    report: &ScanReport,
+    plan: &crate::plan::Plan,
+    opts: Options,
+    lang: Lang,
+) -> Exposure {
+    let _ = lang;
     let today = crate::risk::today();
     let survey = opts.survey.unwrap_or(GRI_2025);
     let model = Model::new(survey, today);
-    let risk = report.scan.risk.clone().unwrap_or_default();
-    let default_shelf = opts.shelf_life.unwrap_or(if risk.shelf_life > 0 {
-        risk.shelf_life
-    } else {
-        crate::config::RiskConfig::default().shelf_life
+    let mut fast = FastModel::new(&model);
+    let dflt_risk = crate::config::RiskConfig::default();
+    let default_shelf = opts.shelf_life.unwrap_or_else(|| {
+        report
+            .scan
+            .risk
+            .as_ref()
+            .map_or(dflt_risk.shelf_life, |r| r.shelf_life)
     });
     let migration = opts
         .migration_years
-        .unwrap_or(if risk.migration_years > 0 {
-            risk.migration_years as f64
-        } else {
-            crate::config::RiskConfig::default().migration_years as f64
+        .unwrap_or_else(|| {
+            report
+                .scan
+                .risk
+                .as_ref()
+                .map_or(dflt_risk.migration_years as f64, |r| {
+                    r.migration_years as f64
+                })
         })
         .max(0.0);
 
     // When the plan migrates each finding: waves one after the other.
-    let plan = crate::plan::build(report, lang);
     let n = plan.waves.len().max(1) as f64;
     let mut done: BTreeMap<&str, f64> = BTreeMap::new();
     for (i, w) in plan.waves.iter().enumerate() {
@@ -370,7 +489,7 @@ pub fn analyse(report: &ScanReport, opts: Options, lang: Lang) -> Exposure {
         .filter(|y| *y >= year0)
         .map(|y| YearBand {
             year: y as u16,
-            probability: model.by(y as f64 + 1.0),
+            probability: fast.by_cached(y as f64 + 1.0),
         })
         .collect();
     let mut points = vec![model.today];
@@ -383,7 +502,7 @@ pub fn analyse(report: &ScanReport, opts: Options, lang: Lang) -> Exposure {
             broken += 1;
             continue;
         }
-        if f.status != QuantumStatus::Vulnerable {
+        if f.status != QuantumStatus::Vulnerable && !(f.status == QuantumStatus::Weak && f.hndl) {
             continue;
         }
         let migrated = done
@@ -413,7 +532,7 @@ pub fn analyse(report: &ScanReport, opts: Options, lang: Lang) -> Exposure {
             shelf_life,
             migrated,
             horizon,
-            probability: model.by(horizon),
+            probability: fast.by_cached(horizon),
             owners: f.context.get(crate::owners::CONTEXT_KEY).cloned(),
         });
     }
@@ -435,7 +554,10 @@ pub fn analyse(report: &ScanReport, opts: Options, lang: Lang) -> Exposure {
         .map(|(s, count)| DelayRow {
             shelf_life: s,
             findings: count,
-            by_migration: points.iter().map(|p| model.by(p + s as f64)).collect(),
+            by_migration: points
+                .iter()
+                .map(|p| fast.by_cached(p + s as f64))
+                .collect(),
         })
         .collect();
     let sum = |k: Kind| -> (usize, f64) {
@@ -446,7 +568,7 @@ pub fn analyse(report: &ScanReport, opts: Options, lang: Lang) -> Exposure {
     };
     let (harvest_findings, expected_harvest) = sum(Kind::Harvest);
     let (replace_findings, expected_replace) = sum(Kind::Replace);
-    let today_data = model.by(model.today + default_shelf as f64);
+    let today_data = fast.by_cached(model.today + default_shelf as f64);
     let traffic = report
         .traffic
         .as_ref()
@@ -963,5 +1085,19 @@ mod tests {
         s = GRI_2025;
         s.horizons[0].2 = 1.2;
         assert!(s.validate().is_err());
+
+        let edge = Survey {
+            source: "edge",
+            url: "",
+            base: 2025.0,
+            horizons: [(5.0, 1.0, 1.0), (10.0, 1.0, 1.0)],
+        };
+        let m = Model {
+            survey: edge,
+            today: 2035.0,
+        };
+        let b = m.by(2036.0);
+        assert!(b.mid.is_finite() && (0.0..=1.0).contains(&b.mid));
+        assert!(b.low <= b.mid && b.mid <= b.high);
     }
 }
