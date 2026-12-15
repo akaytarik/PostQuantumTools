@@ -2022,26 +2022,20 @@ If it is intended, add `pqtools:ignore[conf.vault.tls-min-version]` with the rea
 
 ### `conf.vault.tls-max-version`
 
-Vault listener capped at … — hybrid post-quantum key exchange impossible
+Vault listener capped at TLS … — hybrid post-quantum key exchange impossible
 
 | | |
 |---|---|
 | Pack | config |
 | Languages | terraform, json |
 | Operation | configuration |
-| Algorithm | TLS |
+| Algorithm | depends on the match ({alg}) |
 | API | HashiCorp Vault |
 | Quantum status | quantum-vulnerable |
 
 **Why it matters**
 
 Secure against classical computers, but Shor's algorithm on a cryptographically relevant quantum computer breaks it.
-
-**How to fix**
-
-Replacement: TLS 1.3 + X25519MLKEM768
-
-Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.
 
 **Accepting the risk**
 
@@ -4618,26 +4612,20 @@ If it is intended, add `pqtools:ignore[k8s.istio.min-protocol]` with the reason 
 
 ### `k8s.istio.max-protocol`
 
-Istio Gateway capped at … — hybrid post-quantum key exchange impossible
+Istio Gateway capped at TLS … — hybrid post-quantum key exchange impossible
 
 | | |
 |---|---|
 | Pack | iac |
 | Languages | yaml |
 | Operation | configuration |
-| Algorithm | TLS |
+| Algorithm | depends on the match ({alg}) |
 | API | Istio |
 | Quantum status | quantum-vulnerable |
 
 **Why it matters**
 
 Secure against classical computers, but Shor's algorithm on a cryptographically relevant quantum computer breaks it.
-
-**How to fix**
-
-Replacement: TLS 1.3 + X25519MLKEM768
-
-Enable TLS 1.3 everywhere and offer X25519MLKEM768 first. Keep TLS 1.2 only for legacy clients, disable TLS 1.0/1.1.
 
 **Accepting the risk**
 

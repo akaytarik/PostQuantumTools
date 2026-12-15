@@ -13,13 +13,39 @@ const DOCS_URI: &str = "https://github.com/akaytarik/PostQuantumTools/blob/HEAD/
 /// Where a rule is documented: its entry in the rule reference for built-in
 /// rules, the rule-writing guide for a custom pack's.
 fn help_uri(rule_id: &str) -> String {
-    if crate::scan::rules::builtin_pack_ids().contains(rule_id)
-        || crate::explain::BUILTIN_RULES.contains(&rule_id)
+    let base = rule_id.split('#').next().unwrap_or(rule_id);
+    if crate::scan::rules::builtin_pack_ids().contains(base)
+        || crate::explain::BUILTIN_RULES.contains(&base)
     {
-        format!("{DOCS_URI}/rules.md#{}", github_anchor(rule_id))
+        format!("{DOCS_URI}/rules.md#{}", github_anchor(base))
     } else {
         format!("{DOCS_URI}/writing-rules.md")
     }
+}
+
+fn encode_uri_path(p: &str) -> String {
+    let norm = p.replace('\\', "/");
+    let mut out = String::with_capacity(norm.len());
+    for b in norm.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            let hi = b >> 4;
+            let lo = b & 0x0f;
+            out.push(
+                char::from_digit(hi as u32, 16)
+                    .unwrap()
+                    .to_ascii_uppercase(),
+            );
+            out.push(
+                char::from_digit(lo as u32, 16)
+                    .unwrap()
+                    .to_ascii_uppercase(),
+            );
+        }
+    }
+    out
 }
 
 /// The anchor GitHub gives the heading `` ### `rule_id` `` in
@@ -124,7 +150,7 @@ fn rule_entry(rule_id: &str, findings: &[&Finding], lang: Lang) -> Value {
 fn location(f: &Finding) -> Value {
     match &f.location.path {
         Some(p) => {
-            let mut phys = json!({ "artifactLocation": { "uri": p.replace('\\', "/") } });
+            let mut phys = json!({ "artifactLocation": { "uri": encode_uri_path(p) } });
             // A region needs a line; binary files (keystores, archives) have none, and
             // their snippet names the entry inside the file instead.
             if let Some(l) = f.location.line {
@@ -218,7 +244,7 @@ pub fn build(r: &ScanReport, lang: Lang) -> Value {
                 "informationUri": INFO_URI,
                 "rules": rule_list,
             }},
-            "automationDetails": { "id": format!("pqtools/{}", r.scan.profile) },
+            "automationDetails": { "id": format!("pqtools/{}/", r.scan.profile) },
             "results": results,
             "properties": {
                 "readinessScore": r.summary.readiness_score,
@@ -319,5 +345,12 @@ mod tests {
             .as_str()
             .unwrap();
         assert!(msg.contains("Replace with: ML-DSA-65") && msg.contains("deadline 2030-12-31"));
+        assert!(
+            en["runs"][0]["automationDetails"]["id"]
+                .as_str()
+                .unwrap()
+                .ends_with('/')
+        );
+        assert_eq!(encode_uri_path("dir/a b#1.py"), "dir/a%20b%231.py");
     }
 }

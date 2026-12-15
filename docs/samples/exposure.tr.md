@@ -30,12 +30,12 @@ Medyan 2038 · 10'da 1 olasılıkla 2030 · 10'da 9 olasılıkla 2057
 |---:|---|---|---|
 | %52 (%41–62) | RSA | `services/payments/signing.py:24` | şimdi topla, sonra çöz · 10 yıllık sırlar · geçiş 2028<br><sub>@example-shop/payments</sub> |
 | %52 (%41–62) | ECDH | `services/payments/signing.py:30` | şimdi topla, sonra çöz · 10 yıllık sırlar · geçiş 2028<br><sub>@example-shop/payments</sub> |
-| %26 (%17–35) | ECDH | `deploy/nginx/site.conf:7` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/sre</sub> |
-| %26 (%17–35) | RSA | `deploy/nginx/site.conf:8` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/sre</sub> |
-| %26 (%17–35) | ECDH P-256 | `services/web/src/session.ts:6` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/frontend</sub> |
-| %23 (%14–31) | ECDH | `services/auth/Dockerfile:1` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/identity</sub> |
-| %23 (%14–31) | ECDH | `services/auth/pom.xml:7` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/identity</sub> |
-| %23 (%14–31) | ECDH | `services/web/package.json:5` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/frontend</sub> |
+| %26 (%17–36) | ECDH | `deploy/nginx/site.conf:7` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/sre</sub> |
+| %26 (%17–36) | RSA | `deploy/nginx/site.conf:8` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/sre</sub> |
+| %26 (%17–36) | ECDH P-256 | `services/web/src/session.ts:6` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/frontend</sub> |
+| %23 (%14–32) | ECDH | `services/auth/Dockerfile:1` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/identity</sub> |
+| %23 (%14–32) | ECDH | `services/auth/pom.xml:7` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/identity</sub> |
+| %23 (%14–32) | ECDH | `services/web/package.json:5` | şimdi topla, sonra çöz · 5 yıllık sırlar · geçiş 2028<br><sub>@example-shop/frontend</sub> |
 | %6 (%2–10) | TLS 1.2 | `deploy/nginx/site.conf:6` | CRQC'den önce kaldırılmalı · geçiş 2029<br><sub>@example-shop/sre</sub> |
 | %6 (%2–10) | RSA-2048 | `deploy/terraform/main.tf:1` | CRQC'den önce kaldırılmalı · geçiş 2029<br><sub>@example-shop/sre</sub> |
 
@@ -45,4 +45,4 @@ _… ve 14 bulgu daha (tamamı için --format json)_
 - Beklenen: kuantuma açık diğer 16 bulgudan 0,6 tanesi, CRQC ortaya çıktığında hâlâ kullanımda olur.
 - 6 bulgu zaten kırılmış kriptografi kullanıyor: kuantum takviminden bağımsız olarak bugün açık.
 
-_Bu bir kehanet değil, bir modeldir: uzman anketi aralıkları, log-normal ortaya çıkış süresi ve 2026-12-11 tarihine kadar CRQC olmadığı varsayımı. Parantez içindeki aralık, anketin en iyimser ve en kötümser okumasıdır. Varsayımları --shelf-life, --migration-years, --crqc-10y ve --crqc-15y ile değiştirebilirsiniz._
+_Bu bir kehanet değil, bir modeldir: uzman anketi aralıkları, log-normal ortaya çıkış süresi ve 2026-12-14 tarihine kadar CRQC olmadığı varsayımı. Parantez içindeki aralık, anketin en iyimser ve en kötümser okumasıdır. Varsayımları --shelf-life, --migration-years, --crqc-10y ve --crqc-15y ile değiştirebilirsiniz._

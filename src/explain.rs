@@ -117,21 +117,40 @@ pub fn explain(
     lang: Lang,
 ) -> Result<Explanation, String> {
     let id = id.trim();
-    if let Some(r) = rules.rules.iter().find(|r| r.id == id) {
+    let base_id = id.split('#').next().unwrap_or(id);
+    if let Some(r) = rules.rules.iter().find(|r| r.id == id || r.id == base_id) {
         return Ok(rule(r, opts, lang));
     }
     if BUILTIN_RULES.contains(&id) {
         return Ok(builtin(id, opts, lang));
+    }
+    if BUILTIN_RULES.contains(&base_id) {
+        return Ok(builtin(base_id, opts, lang));
     }
     let hexish = id.len() >= 6 && id.chars().all(|c| c.is_ascii_hexdigit());
     if let Some(r) = report {
         let hits: Vec<&Finding> = r
             .findings
             .iter()
-            .filter(|f| f.id == id || (hexish && f.id.starts_with(id)))
+            .filter(|f| {
+                f.id.eq_ignore_ascii_case(id)
+                    || (hexish
+                        && f.id
+                            .get(..id.len())
+                            .is_some_and(|p| p.eq_ignore_ascii_case(id)))
+            })
             .collect();
-        if let [f] = hits.as_slice() {
-            return Ok(finding(f, rules, opts, lang));
+        match hits.as_slice() {
+            [f] => return Ok(finding(f, rules, opts, lang)),
+            many if many.len() > 1 => {
+                let sample: Vec<&str> = many.iter().take(6).map(|f| f.id.as_str()).collect();
+                return Err(format!(
+                    "{}: {}",
+                    tf(lang, "explain.not_found", &[("id", id)]),
+                    sample.join(", ")
+                ));
+            }
+            _ => {}
         }
     }
     if let Some(a) = kb().resolve(id).and_then(|r| kb().get(&r.id)) {
@@ -403,6 +422,11 @@ fn finding(f: &Finding, rules: &RuleSet, opts: &FixOptions, lang: Lang) -> Expla
     sections.push(why(f.status, f.primitive, f.operation, lang));
     let mut how_lines = Vec::new();
     if let Some(g) = lookup(lang, &format!("explain.guide.{}", f.rule_id)) {
+        how_lines.push(g);
+    }
+    if let Some(g) = fix::manual_guidance(&f.rule_id, lang)
+        && !how_lines.contains(&g)
+    {
         how_lines.push(g);
     }
     if let Some(r) = &f.replacement {

@@ -79,7 +79,7 @@ confidence = "high"
 
 [[rule]]
 id = "rs.legacy-cipher"
-pattern = '''\b(?P<alg>des|rc4|blowfish|cast5|idea)::(?:Des|TdesEde3|TdesEde2|Rc4|Blowfish|Cast5|Idea)\b|\bCipher::(?P<alg2>des_ede3_cbc|des_cbc|rc4|bf_cbc)\s*\('''
+pattern = '''\bdes::(?P<alg>Des|TdesEde3|TdesEde2)\b|\b(?P<alg2>rc4|blowfish|cast5|idea)::(?:Rc4|Blowfish|Cast5|Idea)\b|\bCipher::(?P<alg3>des_ede3_cbc|des_cbc|rc4|bf_cbc)\s*\('''
 algorithm = "{alg}"
 operation = "cipher"
 api = "RustCrypto / openssl"

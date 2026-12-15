@@ -30,7 +30,10 @@ enum Kind {
 fn kind(f: &Finding) -> Option<Kind> {
     let rule = f.rule_id.as_str();
     let id = f.algorithm.id.as_str();
-    if rule.contains("ssh") && f.category != Category::Code || rule.starts_with("sh.ssh-keygen") {
+    if rule.starts_with("ssh.")
+        || (rule.contains("ssh") && f.category != Category::Code)
+        || rule.starts_with("sh.ssh-keygen")
+    {
         return Some(Kind::Ssh);
     }
     if f.primitive == Primitive::Hash || matches!(id, "md5" | "sha1" | "md4" | "md2") {
@@ -78,11 +81,17 @@ fn kind(f: &Finding) -> Option<Kind> {
 }
 
 fn server_of(rule: &str) -> Option<&'static str> {
-    Some(match rule.split('.').nth(1)? {
+    let mut parts = rule.split('.');
+    let first = parts.next()?;
+    let second = parts.next()?;
+    if first == "ssh" {
+        return Some("sshd");
+    }
+    Some(match second {
         "nginx" | "ingress-nginx" => "nginx",
         "apache" => "apache",
         "haproxy" => "haproxy",
-        "openssl" => "openssl",
+        "openssl" if first == "conf" => "openssl",
         "envoy" | "mesh" | "istio" | "envoy-gateway" => "envoy",
         "sshd" | "ssh" => "sshd",
         "postgresql" => "postgresql",
@@ -114,7 +123,11 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
             "digest = hashlib.sha256(data).hexdigest()\nhashes.SHA256()  # pyca/cryptography"
         }
         (Python, Tls) => {
-            "ctx = ssl.create_default_context()\nctx.minimum_version = ssl.TLSVersion.TLSv1_3\n# OpenSSL 3.5+: X25519MLKEM768"
+            if high {
+                "ctx = ssl.create_default_context()\nctx.minimum_version = ssl.TLSVersion.TLSv1_3\n# OpenSSL 3.5+: SecP384r1MLKEM1024:X25519MLKEM768"
+            } else {
+                "ctx = ssl.create_default_context()\nctx.minimum_version = ssl.TLSVersion.TLSv1_3\n# OpenSSL 3.5+: X25519MLKEM768"
+            }
         }
         (Java | Kotlin | Scala | Groovy, Signature) => {
             if sig87 {
@@ -134,7 +147,11 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
             "MessageDigest md = MessageDigest.getInstance(\"SHA-256\");"
         }
         (Java | Kotlin | Scala | Groovy, Tls) => {
-            "// JDK 26+ (JEP 527)\nSSLContext sslContext = SSLContext.getInstance(\"TLSv1.3\");\nsslContext.init(keyManagers, trustManagers, null);\nSSLParameters params = sslContext.getDefaultSSLParameters();\nparams.setProtocols(new String[] {\"TLSv1.3\"});\nparams.setNamedGroups(new String[] {\"X25519MLKEM768\", \"x25519\", \"secp256r1\"});"
+            if high {
+                "// JDK 27+ (JEP 527)\nSSLContext sslContext = SSLContext.getInstance(\"TLSv1.3\");\nsslContext.init(keyManagers, trustManagers, null);\nSSLParameters params = sslContext.getDefaultSSLParameters();\nparams.setProtocols(new String[] {\"TLSv1.3\"});\nparams.setNamedGroups(new String[] {\"SecP384r1MLKEM1024\", \"X25519MLKEM768\", \"secp384r1\"});"
+            } else {
+                "// JDK 27+ (JEP 527)\nSSLContext sslContext = SSLContext.getInstance(\"TLSv1.3\");\nsslContext.init(keyManagers, trustManagers, null);\nSSLParameters params = sslContext.getDefaultSSLParameters();\nparams.setProtocols(new String[] {\"TLSv1.3\"});\nparams.setNamedGroups(new String[] {\"X25519MLKEM768\", \"x25519\", \"secp256r1\"});"
+            }
         }
         (Go, Kem) => {
             if high {
@@ -151,7 +168,11 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
             }
         }
         (Go, Signature) => {
-            "// github.com/cloudflare/circl/sign/mldsa/mldsa65\npk, sk, err := mldsa65.GenerateKey(rand.Reader)\nsig := make([]byte, mldsa65.SignatureSize)\nerr = mldsa65.SignTo(sk, msg, nil, false, sig)\nok := mldsa65.Verify(pk, msg, nil, sig)"
+            if sig87 {
+                "// github.com/cloudflare/circl/sign/mldsa/mldsa87\npk, sk, err := mldsa87.GenerateKey(rand.Reader)\nsig := make([]byte, mldsa87.SignatureSize)\nerr = mldsa87.SignTo(sk, msg, nil, false, sig)\nok := mldsa87.Verify(pk, msg, nil, sig)"
+            } else {
+                "// github.com/cloudflare/circl/sign/mldsa/mldsa65\npk, sk, err := mldsa65.GenerateKey(rand.Reader)\nsig := make([]byte, mldsa65.SignatureSize)\nerr = mldsa65.SignTo(sk, msg, nil, false, sig)\nok := mldsa65.Verify(pk, msg, nil, sig)"
+            }
         }
         (Go, Hash) => "sum := sha256.Sum256(data)",
         (JavaScript | TypeScript, Signature) => {
@@ -169,7 +190,11 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
             }
         }
         (JavaScript | TypeScript, Tls) => {
-            "// Node.js + OpenSSL 3.5+\nconst server = tls.createServer({ ...options, minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768:X25519' });"
+            if high {
+                "// Node.js + OpenSSL 3.5+\nconst server = tls.createServer({ ...options, minVersion: 'TLSv1.3', ecdhCurve: 'SecP384r1MLKEM1024:X25519MLKEM768:X25519' });"
+            } else {
+                "// Node.js + OpenSSL 3.5+\nconst server = tls.createServer({ ...options, minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768:X25519' });"
+            }
         }
         (JavaScript | TypeScript, Hash) => {
             "const digest = crypto.createHash('sha256').update(data).digest('hex');"
@@ -212,7 +237,11 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
         }
         (CSharp, Hash) => "byte[] digest = SHA256.HashData(data);",
         (Rust, Kem) => {
-            "// aws-lc-rs\nuse aws_lc_rs::kem::{DecapsulationKey, ML_KEM_768};\nlet dk = DecapsulationKey::generate(&ML_KEM_768)?;\nlet (ciphertext, shared) = dk.encapsulation_key()?.encapsulate()?;\nlet same = dk.decapsulate(ciphertext)?;"
+            if high {
+                "// aws-lc-rs\nuse aws_lc_rs::kem::{DecapsulationKey, ML_KEM_1024};\nlet dk = DecapsulationKey::generate(&ML_KEM_1024)?;\nlet (ciphertext, shared) = dk.encapsulation_key()?.encapsulate()?;\nlet same = dk.decapsulate(ciphertext)?;"
+            } else {
+                "// aws-lc-rs\nuse aws_lc_rs::kem::{DecapsulationKey, ML_KEM_768};\nlet dk = DecapsulationKey::generate(&ML_KEM_768)?;\nlet (ciphertext, shared) = dk.encapsulation_key()?.encapsulate()?;\nlet same = dk.decapsulate(ciphertext)?;"
+            }
         }
         (Rust, Tls) => {
             "// rustls 0.23 + aws-lc-rs: X25519MLKEM768\nlet config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))\n    .with_protocol_versions(&[&rustls::version::TLS13])?"
@@ -223,7 +252,11 @@ fn after_code(lang: Language, kind: Kind, p: &Profile) -> Option<&'static str> {
             "# sshd_config / ssh_config, OpenSSH 9.9+\nKexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256"
         }
         (Shell, Tls) => {
-            "openssl s_client -groups X25519MLKEM768 -connect host:443   # OpenSSL 3.5+"
+            if high {
+                "openssl s_client -groups SecP384r1MLKEM1024:X25519MLKEM768 -connect host:443   # OpenSSL 3.5+"
+            } else {
+                "openssl s_client -groups X25519MLKEM768 -connect host:443   # OpenSSL 3.5+"
+            }
         }
         _ => return None,
     })
@@ -240,19 +273,39 @@ fn server_code(server: &str, kind: Kind, p: &Profile) -> Option<&'static str> {
             }
         }
         ("apache", Kind::Tls) => {
-            "SSLProtocol -all +TLSv1.2 +TLSv1.3\nSSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1"
+            if high {
+                "SSLProtocol -all +TLSv1.2 +TLSv1.3\nSSLOpenSSLConfCmd Groups SecP384r1MLKEM1024:X25519MLKEM768:X25519"
+            } else {
+                "SSLProtocol -all +TLSv1.2 +TLSv1.3\nSSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1"
+            }
         }
         ("haproxy", Kind::Tls) => {
-            "ssl-default-bind-options ssl-min-ver TLSv1.2\nssl-default-bind-curves X25519MLKEM768:X25519:P-256"
+            if high {
+                "ssl-default-bind-options ssl-min-ver TLSv1.2\nssl-default-bind-curves SecP384r1MLKEM1024:X25519MLKEM768:X25519"
+            } else {
+                "ssl-default-bind-options ssl-min-ver TLSv1.2\nssl-default-bind-curves X25519MLKEM768:X25519:P-256"
+            }
         }
         ("openssl", Kind::Tls) => {
-            "[system_default_sect]\nMinProtocol = TLSv1.2\nGroups = X25519MLKEM768:X25519:secp256r1"
+            if high {
+                "[system_default_sect]\nMinProtocol = TLSv1.2\nGroups = SecP384r1MLKEM1024:X25519MLKEM768:X25519"
+            } else {
+                "[system_default_sect]\nMinProtocol = TLSv1.2\nGroups = X25519MLKEM768:X25519:secp256r1"
+            }
         }
         ("envoy", Kind::Tls) => {
-            "tls_params:\n  tls_minimum_protocol_version: TLSv1_2\n  ecdh_curves: [X25519MLKEM768, X25519, P-256]"
+            if high {
+                "tls_params:\n  tls_minimum_protocol_version: TLSv1_2\n  ecdh_curves: [SecP384r1MLKEM1024, X25519MLKEM768, X25519]"
+            } else {
+                "tls_params:\n  tls_minimum_protocol_version: TLSv1_2\n  ecdh_curves: [X25519MLKEM768, X25519, P-256]"
+            }
         }
         ("postgresql", Kind::Tls) => {
-            "ssl_min_protocol_version = 'TLSv1.3'\nssl_groups = 'X25519MLKEM768:X25519'   # PostgreSQL 18, OpenSSL 3.5+"
+            if high {
+                "ssl_min_protocol_version = 'TLSv1.3'\nssl_groups = 'SecP384r1MLKEM1024:X25519MLKEM768:X25519'   # PostgreSQL 18, OpenSSL 3.5+"
+            } else {
+                "ssl_min_protocol_version = 'TLSv1.3'\nssl_groups = 'X25519MLKEM768:X25519'   # PostgreSQL 18, OpenSSL 3.5+"
+            }
         }
         ("sshd", Kind::Ssh) | ("sshd", Kind::Tls) => {
             "KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,curve25519-sha256   # OpenSSH 9.9+"
@@ -389,5 +442,22 @@ mod tests {
         let mut none = py.clone();
         none.location.snippet = None;
         assert!(example(&none, nist).is_none());
+    }
+
+    #[test]
+    fn distinguishes_ssh_rules_and_gates_openssl_to_conf() {
+        let mut ssh = f(
+            "ssh.kex.weak",
+            "config/sshd_config",
+            "dh",
+            Primitive::KeyAgree,
+            Operation::Configuration,
+            Category::Config,
+        );
+        ssh.location.snippet = Some("KexAlgorithms diffie-hellman-group14-sha256".into());
+        let nist = crate::kb::profiles::get("nist").unwrap();
+        let ex = example(&ssh, nist).expect("ssh rule should match sshd snippet");
+        assert_eq!(ex.language, "sshd");
+        assert!(ex.after.contains("mlkem768x25519-sha256"));
     }
 }

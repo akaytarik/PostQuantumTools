@@ -4,7 +4,7 @@
 //! are derived and nothing is authenticated.
 
 use super::tls13::KeyShare;
-use super::{ProbeOptions, Target, net_finding};
+use super::{ProbeOptions, Target, net_finding, net_finding_with_bits};
 use crate::i18n::{t as tr, tf};
 use crate::kb::ssh::{self, SshKind};
 use crate::model::{
@@ -33,6 +33,10 @@ const ECDH_KEX: &[(&str, u16)] = &[
 pub struct KexInit {
     pub kex: Vec<String>,
     pub host_keys: Vec<String>,
+    pub ciphers_c2s: Vec<String>,
+    pub ciphers_s2c: Vec<String>,
+    pub macs_c2s: Vec<String>,
+    pub macs_s2c: Vec<String>,
     /// Ciphers offered in either direction (client-to-server first).
     pub ciphers: Vec<String>,
     /// MACs offered in either direction (client-to-server first).
@@ -48,22 +52,26 @@ impl KexInit {
     }
 
     /// Modes the Terrapin prefix-truncation attack works against:
-    /// ChaCha20-Poly1305 and CBC ciphers with Encrypt-then-MAC.
+    /// ChaCha20-Poly1305 and CBC ciphers with Encrypt-then-MAC in the same direction.
     pub fn terrapin_modes(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .ciphers
-            .iter()
-            .filter(|c| c.as_str() == "chacha20-poly1305@openssh.com")
-            .cloned()
-            .collect();
-        let cbc: Vec<&String> = self.ciphers.iter().filter(|c| c.contains("-cbc")).collect();
-        let etm: Vec<&String> = self
-            .macs
-            .iter()
-            .filter(|m| m.ends_with("-etm@openssh.com"))
-            .collect();
-        if let (Some(c), Some(m)) = (cbc.first(), etm.first()) {
-            out.push(format!("{c} + {m}"));
+        let mut out = Vec::new();
+        for c in &self.ciphers {
+            if c.as_str() == "chacha20-poly1305@openssh.com" && !out.contains(c) {
+                out.push(c.clone());
+            }
+        }
+        for (cs, ms) in [
+            (&self.ciphers_c2s, &self.macs_c2s),
+            (&self.ciphers_s2c, &self.macs_s2c),
+        ] {
+            let cbc = cs.iter().find(|c| c.contains("-cbc"));
+            let etm = ms.iter().find(|m| m.ends_with("-etm@openssh.com"));
+            if let (Some(c), Some(m)) = (cbc, etm) {
+                let mode = format!("{c} + {m}");
+                if !out.contains(&mode) {
+                    out.push(mode);
+                }
+            }
         }
         out
     }
@@ -84,12 +92,14 @@ pub fn parse_kexinit(payload: &[u8]) -> Option<KexInit> {
     if payload.first() != Some(&MSG_KEXINIT) || payload.len() < 17 {
         return None;
     }
-    let mut p = 17;
-    let mut raw = Vec::new();
+    let mut p = 17usize;
+    let mut raw = Vec::with_capacity(10);
     for _ in 0..10 {
-        let len = u32::from_be_bytes(payload.get(p..p + 4)?.try_into().ok()?) as usize;
-        raw.push(std::str::from_utf8(payload.get(p + 4..p + 4 + len)?).ok()?);
-        p += 4 + len;
+        let start = p.checked_add(4)?;
+        let len = u32::from_be_bytes(payload.get(p..start)?.try_into().ok()?) as usize;
+        let end = start.checked_add(len)?;
+        raw.push(std::str::from_utf8(payload.get(start..end)?).ok()?);
+        p = end;
     }
     let lists: Vec<Vec<String>> = raw
         .iter()
@@ -103,6 +113,10 @@ pub fn parse_kexinit(payload: &[u8]) -> Option<KexInit> {
     Some(KexInit {
         kex: lists[0].clone(),
         host_keys: lists[1].clone(),
+        ciphers_c2s: lists[2].clone(),
+        ciphers_s2c: lists[3].clone(),
+        macs_c2s: lists[4].clone(),
+        macs_s2c: lists[5].clone(),
         ciphers: union(&lists[2], &lists[3]),
         macs: union(&lists[4], &lists[5]),
         lists: raw.iter().map(|s| s.to_string()).collect(),
@@ -119,12 +133,14 @@ fn read_packet(r: &mut impl Read) -> std::io::Result<Vec<u8>> {
     r.read_exact(&mut hdr)?;
     let len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
     let pad = hdr[4] as usize;
-    if !(5..=256 * 1024).contains(&len) || pad >= len {
-        return Err(invalid("invalid SSH packet"));
-    }
+    let payload_len = len
+        .checked_sub(1)
+        .and_then(|n| n.checked_sub(pad))
+        .filter(|_| (5..=256 * 1024).contains(&len))
+        .ok_or_else(|| invalid("invalid SSH packet"))?;
     let mut rest = vec![0u8; len - 1];
     r.read_exact(&mut rest)?;
-    rest.truncate(len - 1 - pad);
+    rest.truncate(payload_len);
     Ok(rest)
 }
 
@@ -163,7 +179,8 @@ fn put_string(out: &mut Vec<u8>, b: &[u8]) {
 
 fn get_string(b: &[u8]) -> Option<(&[u8], &[u8])> {
     let n = u32::from_be_bytes(b.get(..4)?.try_into().ok()?) as usize;
-    Some((b.get(4..4 + n)?, &b[4 + n..]))
+    let end = 4usize.checked_add(n)?;
+    Some((b.get(4..end)?, &b[end..]))
 }
 
 /// Host key algorithms in the order the probe asks for them: RSA first when
@@ -172,7 +189,7 @@ fn host_key_preference(server: &[String]) -> Vec<String> {
     let (mut rsa, other): (Vec<String>, Vec<String>) = server
         .iter()
         .cloned()
-        .partition(|h| h.starts_with("rsa-sha2-") || h == "ssh-rsa");
+        .partition(|h| (h.starts_with("rsa-sha2-") || h == "ssh-rsa") && !h.contains("-cert-v01@"));
     rsa.extend(other);
     rsa
 }
@@ -229,8 +246,11 @@ fn session(t: &Target, opts: &ProbeOptions) -> std::io::Result<Session> {
     // RFC 4253 §4.2: the server may send other lines before its version string.
     for _ in 0..20 {
         banner.clear();
-        r.read_line(&mut banner)?;
-        if banner.starts_with("SSH-") || banner.is_empty() {
+        let n = (&mut r).take(1024).read_line(&mut banner)?;
+        if n == 0 || (n == 1024 && !banner.ends_with('\n')) {
+            return Err(invalid("invalid or oversized SSH banner"));
+        }
+        if banner.starts_with("SSH-") {
             break;
         }
     }
@@ -432,11 +452,12 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         None => offered.map(|hk| crate::kb::kb().algorithm_ref(hk.algorithm, hk.param, None)),
     };
     if let Some(alg) = alg {
-        let mut f = net_finding(
+        let mut f = net_finding_with_bits(
             "ssh.host-key",
             &endpoint,
             &alg.id,
             alg.param.as_deref(),
+            alg.bits,
             Operation::Sign,
             None,
             Some(Primitive::Signature),
@@ -449,6 +470,9 @@ pub fn probe(t: &Target, opts: &ProbeOptions) -> ScanReport {
         if f.status.needs_action() {
             report.findings.push(f);
         }
+    }
+    for f in &mut report.findings {
+        f.asset = Some(ep.id.clone());
     }
     report.endpoints.push(ep);
     report
@@ -510,6 +534,7 @@ mod tests {
 
     #[test]
     fn parses_kexinit_in_both_directions() {
+        // Cross-direction CBC (s2c only) + EtM (c2s only) is NOT vulnerable to Terrapin.
         let k = parse_kexinit(&kexinit_payload(&SshPersona {
             kex: "mlkem768x25519-sha256,curve25519-sha256,ext-info-s",
             host_keys: "ssh-ed25519,rsa-sha2-512",
@@ -527,8 +552,16 @@ mod tests {
         assert_eq!(k.macs, vec!["hmac-sha2-256-etm@openssh.com", "hmac-md5"]);
         assert_eq!(k.lists.len(), 10);
         assert!(!k.strict_kex());
+        assert!(k.terrapin_modes().is_empty(), "{:?}", k.terrapin_modes());
+        // Same-direction CBC + EtM is vulnerable.
+        let same_dir = parse_kexinit(&kexinit_payload(&SshPersona {
+            ciphers_s2c: "aes256-gcm@openssh.com,3des-cbc",
+            macs_s2c: "hmac-sha2-256-etm@openssh.com",
+            ..Default::default()
+        }))
+        .unwrap();
         assert_eq!(
-            k.terrapin_modes(),
+            same_dir.terrapin_modes(),
             vec!["3des-cbc + hmac-sha2-256-etm@openssh.com"]
         );
         assert!(parse_kexinit(&[21, 0, 0]).is_none());

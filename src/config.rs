@@ -130,7 +130,22 @@ impl Config {
     pub fn load(path: &Path) -> Result<Config> {
         let src =
             std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        toml::from_str(&src).with_context(|| format!("invalid {}", path.display()))
+        let cfg: Config =
+            toml::from_str(&src).with_context(|| format!("invalid {}", path.display()))?;
+        cfg.validate()
+            .with_context(|| format!("invalid {}", path.display()))?;
+        Ok(cfg)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if let Some(level) = &self.policy.fail_on {
+            let l = level.trim().to_ascii_lowercase();
+            if l != "never" && l != "none" {
+                l.parse::<crate::model::Severity>()
+                    .map_err(|e| anyhow::anyhow!("policy.fail_on: {e}"))?;
+            }
+        }
+        Ok(())
     }
 
     /// Finds `.pqtools.toml` in `start` or its parents, up to the root of the
@@ -271,5 +286,14 @@ mod tests {
         assert_eq!(c.probe.timeout, Some(3));
         assert!(toml::from_str::<Config>("[probe]\nhosts = []\n").is_err());
         assert_eq!(c.scan.max_file_size_mb, 5);
+
+        let dir = tempfile::tempdir().unwrap();
+        let ok_path = dir.path().join("ok.toml");
+        std::fs::write(&ok_path, "[policy]\nfail_on = \"HIGH\"\n").unwrap();
+        assert!(Config::load(&ok_path).is_ok());
+
+        let bad_path = dir.path().join("bad.toml");
+        std::fs::write(&bad_path, "[policy]\nfail_on = \"bogus\"\n").unwrap();
+        assert!(Config::load(&bad_path).is_err());
     }
 }

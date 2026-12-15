@@ -81,7 +81,7 @@ impl StartTls {
                 expect_line(s, |l| l.starts_with("* OK"))?;
                 s.write_all(b"a1 STARTTLS\r\n")?;
                 // Untagged lines may precede the tagged answer.
-                loop {
+                for _ in 0..100 {
                     let l = read_line(s)?;
                     if l.starts_with("a1 ") {
                         return if l.starts_with("a1 OK") {
@@ -91,12 +91,13 @@ impl StartTls {
                         };
                     }
                 }
+                Err(refused("IMAP STARTTLS reply too long"))
             }
             StartTls::Postgres => {
                 // SSLRequest: length 8, code 80877103.
                 s.write_all(&[0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])?;
                 let mut b = [0u8; 1];
-                s.read_exact(&mut b)?;
+                read_exact_retry(s, &mut b)?;
                 if b[0] == b'S' {
                     Ok(())
                 } else {
@@ -131,24 +132,47 @@ fn refused(msg: &str) -> io::Error {
     )
 }
 
+fn read_exact_retry<S: Read>(s: &mut S, mut buf: &mut [u8]) -> io::Result<()> {
+    while !buf.is_empty() {
+        match s.read(buf) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "connection closed during STARTTLS",
+                ));
+            }
+            Ok(n) => buf = &mut buf[n..],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 /// Reads one CRLF-terminated line byte by byte, so that no TLS bytes after it are
 /// buffered away from the handshake.
 fn read_line<S: Read>(s: &mut S) -> io::Result<String> {
     let mut line = Vec::new();
     let mut b = [0u8; 1];
     while line.len() < 4096 {
-        if s.read(&mut b)? == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "connection closed during STARTTLS",
-            ));
-        }
-        line.push(b[0]);
-        if b[0] == b'\n' {
-            break;
+        match s.read(&mut b) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "connection closed during STARTTLS",
+                ));
+            }
+            Ok(_) => {
+                line.push(b[0]);
+                if b[0] == b'\n' {
+                    return Ok(String::from_utf8_lossy(&line).into_owned());
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
         }
     }
-    Ok(String::from_utf8_lossy(&line).into_owned())
+    Err(refused("STARTTLS line too long"))
 }
 
 fn expect_line<S: Read>(s: &mut S, ok: impl Fn(&str) -> bool) -> io::Result<()> {
@@ -158,14 +182,20 @@ fn expect_line<S: Read>(s: &mut S, ok: impl Fn(&str) -> bool) -> io::Result<()> 
 
 /// SMTP/FTP multi-line reply (`250-...` continuation lines, `250 ` last line).
 fn expect_reply<S: Read>(s: &mut S, code: &str) -> io::Result<()> {
+    let mut in_multiline = false;
     for _ in 0..100 {
         let l = read_line(s)?;
-        if l.len() < 4 || !l.starts_with(code) {
-            return Err(refused(&l));
-        }
-        if l.as_bytes()[3] == b' ' || l.trim_end().len() == 3 {
+        if l.starts_with(code) && (l.as_bytes().get(3) == Some(&b' ') || l.trim_end().len() == 3) {
             return Ok(());
         }
+        if l.starts_with(code) && l.as_bytes().get(3) == Some(&b'-') {
+            in_multiline = true;
+            continue;
+        }
+        if in_multiline {
+            continue;
+        }
+        return Err(refused(&l));
     }
     Err(refused("reply too long"))
 }
@@ -173,7 +203,10 @@ fn expect_reply<S: Read>(s: &mut S, code: &str) -> io::Result<()> {
 /// One BER element (definite length) from the stream.
 fn read_ber<S: Read>(s: &mut S) -> io::Result<Vec<u8>> {
     let mut hdr = [0u8; 2];
-    s.read_exact(&mut hdr)?;
+    read_exact_retry(s, &mut hdr)?;
+    if hdr[0] != 0x30 {
+        return Err(refused("unexpected LDAP response"));
+    }
     let len = if hdr[1] < 0x80 {
         hdr[1] as usize
     } else {
@@ -182,14 +215,14 @@ fn read_ber<S: Read>(s: &mut S) -> io::Result<Vec<u8>> {
             return Err(refused("unexpected LDAP response"));
         }
         let mut l = vec![0u8; n];
-        s.read_exact(&mut l)?;
+        read_exact_retry(s, &mut l)?;
         l.iter().fold(0usize, |a, &b| (a << 8) | b as usize)
     };
     if len > 65536 {
         return Err(refused("oversized LDAP response"));
     }
     let mut body = vec![0u8; len];
-    s.read_exact(&mut body)?;
+    read_exact_retry(s, &mut body)?;
     Ok(body)
 }
 
@@ -202,17 +235,21 @@ fn find_tag(body: &[u8], tag: u8) -> Option<&[u8]> {
             (body[p + 1] as usize, 2)
         } else {
             let n = (body[p + 1] & 0x7f) as usize;
+            if n == 0 || n > 4 {
+                return None;
+            }
             let l = body
-                .get(p + 2..p + 2 + n)?
+                .get(p + 2..p.checked_add(2 + n)?)?
                 .iter()
                 .fold(0usize, |a, &b| (a << 8) | b as usize);
             (l, 2 + n)
         };
-        let v = body.get(p + hl..p + hl + len)?;
+        let end = p.checked_add(hl)?.checked_add(len)?;
+        let v = body.get(p + hl..end)?;
         if t == tag {
             return Some(v);
         }
-        p += hl + len;
+        p = end;
     }
     None
 }

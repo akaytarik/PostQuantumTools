@@ -174,6 +174,9 @@ impl Engine {
 
     /// Profile-specific strength requirements (e.g. CNSA 2.0 requires AES-256, ML-KEM-1024).
     fn profile_status(&self, f: &Finding) -> Option<(QuantumStatus, String)> {
+        if f.status == QuantumStatus::Broken {
+            return None;
+        }
         let p = self.profile;
         let param_num = || f.algorithm.param.as_deref().and_then(last_number);
         let (status, need) = match f.algorithm.id.as_str() {
@@ -183,12 +186,27 @@ impl Engine {
                 }
                 _ => return None,
             },
-            "sha2" | "sha3" => match f.algorithm.bits.or_else(param_num) {
-                Some(b) if b < p.min_hash_bits && b >= 224 => {
-                    (QuantumStatus::Weak, format!("SHA-{}", p.min_hash_bits))
+            "sha2" | "sha3" => {
+                let is_xof = f.algorithm.param.as_deref().is_some_and(|s| {
+                    let lower = s.to_ascii_lowercase();
+                    lower.starts_with("shake") || lower.starts_with("kmac")
+                });
+                let bits = if is_xof {
+                    match param_num() {
+                        Some(128) => Some(256),
+                        Some(256) => Some(512),
+                        other => other,
+                    }
+                } else {
+                    f.algorithm.bits.or_else(param_num)
+                };
+                match bits {
+                    Some(b) if b < p.min_hash_bits && b >= 224 => {
+                        (QuantumStatus::Weak, format!("SHA-{}", p.min_hash_bits))
+                    }
+                    _ => return None,
                 }
-                _ => return None,
-            },
+            }
             "ml-kem" => match param_num() {
                 Some(n) if n < p.min_mlkem => {
                     (QuantumStatus::Weak, format!("ML-KEM-{}", p.min_mlkem))
@@ -225,6 +243,13 @@ impl Engine {
                 _ if p.hybrid_required => (
                     QuantumStatus::Weak,
                     format!("composite ML-DSA-{} ({})", p.min_mldsa, p.id.to_uppercase()),
+                ),
+                _ => return None,
+            },
+            "composite-ml-dsa" => match param_num() {
+                Some(n) if n < p.min_mldsa => (
+                    QuantumStatus::Weak,
+                    format!("composite ML-DSA-{}", p.min_mldsa),
                 ),
                 _ => return None,
             },
@@ -312,8 +337,9 @@ impl Engine {
         for ig in self.ignores.iter().filter(|i| i.active) {
             if let Some(r) = &ig.rule
                 && !(f.rule_id == *r
-                    || f.rule_id.starts_with(&format!("{r}."))
-                    || f.rule_id.starts_with(&format!("{r}#")))
+                    || f.rule_id
+                        .strip_prefix(r.as_str())
+                        .is_some_and(|rest| rest.starts_with('.') || rest.starts_with('#')))
             {
                 continue;
             }
@@ -407,7 +433,7 @@ impl Engine {
         report.findings.sort_by(|a, b| {
             b.score
                 .cmp(&a.score)
-                .then_with(|| a.location.display().cmp(&b.location.display()))
+                .then_with(|| cmp_location(&a.location, &b.location))
                 .then_with(|| a.rule_id.cmp(&b.rule_id))
         });
         report.scan.profile = self.profile.id.to_string();
@@ -434,6 +460,15 @@ impl Engine {
     }
 }
 
+fn cmp_location(a: &crate::model::Location, b: &crate::model::Location) -> std::cmp::Ordering {
+    (a.endpoint.as_deref(), a.path.as_deref(), a.line, a.column).cmp(&(
+        b.endpoint.as_deref(),
+        b.path.as_deref(),
+        b.line,
+        b.column,
+    ))
+}
+
 /// Context key holding a finding's status before a profile raised it to weak.
 const STATUS_BEFORE_PROFILE: &str = "status_before_profile";
 
@@ -451,8 +486,8 @@ const DERIVED_CONTEXT: &[&str] = &[
 fn last_number(s: &str) -> Option<u32> {
     let end = s.rfind(|c: char| c.is_ascii_digit())? + 1;
     let start = s[..end]
-        .rfind(|c: char| !c.is_ascii_digit())
-        .map_or(0, |i| i + 1);
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .len();
     s[start..end].parse().ok()
 }
 
@@ -531,6 +566,14 @@ fn grade(score: u8) -> &'static str {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+struct DimCounts {
+    w_total: f64,
+    w_ready: f64,
+    total: usize,
+    ready: usize,
+}
+
 /// Computes the summary block.
 pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
     let mut s = Summary {
@@ -538,7 +581,7 @@ pub fn summarize(report: &ScanReport, engine: &Engine) -> Summary {
         ..Default::default()
     };
     s.suppressed = report.findings.iter().filter(|f| f.is_suppressed()).count();
-    let mut dims: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    let mut dims: BTreeMap<&str, DimCounts> = BTreeMap::new();
     let mut next_deadline: Option<String> = None;
     let has_endpoints = report.endpoints.iter().any(|e| e.reachable);
     for f in &report.findings {
@@ -574,7 +617,7 @@ fn count_active(s: &mut Summary, f: &Finding, next_deadline: &mut Option<String>
 }
 
 fn readiness_weight(
-    dims: &mut BTreeMap<&'static str, (f64, f64)>,
+    dims: &mut BTreeMap<&'static str, DimCounts>,
     f: &Finding,
     has_endpoints: bool,
 ) {
@@ -592,9 +635,11 @@ fn readiness_weight(
     }
     for d in dimension_of(f, has_endpoints) {
         let e = dims.entry(d).or_default();
-        e.0 += w;
+        e.w_total += w;
+        e.total += 1;
         if is_ready(d, f) {
-            e.1 += w;
+            e.w_ready += w;
+            e.ready += 1;
         }
     }
 }
@@ -603,7 +648,7 @@ fn readiness_weight(
 /// endpoints, exactly as [`summarize`] computes them. Used on its own to
 /// project the score of a report in which planned work is marked as done.
 pub fn readiness(report: &ScanReport) -> (u8, &'static str, Vec<Dimension>) {
-    let mut dims: BTreeMap<&str, (f64, f64)> = BTreeMap::new();
+    let mut dims: BTreeMap<&str, DimCounts> = BTreeMap::new();
     let has_endpoints = report.endpoints.iter().any(|e| e.reachable);
     for f in &report.findings {
         let baseline = f.suppressed.as_deref() == Some("baseline");
@@ -616,23 +661,25 @@ pub fn readiness(report: &ScanReport) -> (u8, &'static str, Vec<Dimension>) {
 }
 
 fn score_dimensions(
-    mut dims: BTreeMap<&'static str, (f64, f64)>,
+    mut dims: BTreeMap<&'static str, DimCounts>,
     report: &ScanReport,
 ) -> (u8, &'static str, Vec<Dimension>) {
     // Endpoints count towards the network dimension.
     for ep in report.endpoints.iter().filter(|e| e.reachable) {
         let e = dims.entry("network").or_default();
-        e.0 += 1.0;
+        e.w_total += 1.0;
+        e.total += 1;
         if ep.pq_ready {
-            e.1 += 1.0;
+            e.w_ready += 1.0;
+            e.ready += 1;
         }
     }
     let mut weighted = 0.0;
     let mut weights = 0.0;
     let mut out = Vec::new();
     for (id, weight) in DIMENSIONS {
-        let (total, ready) = dims.get(id).copied().unwrap_or((0.0, 0.0));
-        let score = (total > 0.0).then(|| ((ready / total) * 100.0).round() as u8);
+        let c = dims.get(id).copied().unwrap_or_default();
+        let score = (c.w_total > 0.0).then(|| ((c.w_ready / c.w_total) * 100.0).round() as u8);
         if let Some(sc) = score {
             weighted += sc as f64 * *weight as f64;
             weights += *weight as f64;
@@ -641,8 +688,8 @@ fn score_dimensions(
             id: id.to_string(),
             score,
             weight: *weight,
-            total: total.ceil() as usize,
-            ready: ready.floor() as usize,
+            total: c.total,
+            ready: c.ready,
         });
     }
     let score = if weights > 0.0 {
@@ -655,7 +702,7 @@ fn score_dimensions(
 
 fn finish_summary(
     mut s: Summary,
-    dims: BTreeMap<&'static str, (f64, f64)>,
+    dims: BTreeMap<&'static str, DimCounts>,
     next_deadline: Option<String>,
     report: &ScanReport,
     engine: &Engine,

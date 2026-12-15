@@ -499,30 +499,35 @@ impl CustomProfile {
             );
         };
         let fmt = time::macros::format_description!("[year]-[month]-[day]");
-        let date =
-            |field: &str, v: &Option<String>, dflt: &'static str| -> anyhow::Result<&'static str> {
-                match v {
-                    None => Ok(dflt),
-                    Some(d) => {
-                        time::Date::parse(d.trim(), &fmt).map_err(|_| {
-                            anyhow::anyhow!(
-                                "[risk.custom_profile] {field}: '{d}' is not a YYYY-MM-DD date"
-                            )
-                        })?;
-                        Ok(leak(d.trim().to_string()))
-                    }
-                }
-            };
-        let kex = date("kex_deadline", &self.kex_deadline, base.kex_deadline)?;
-        let sig = date(
-            "signature_deadline",
-            &self.signature_deadline,
-            base.signature_deadline,
-        )?;
-        let fin = date("final_deadline", &self.final_deadline, base.final_deadline)?;
+        let check_date = |field: &str, v: Option<&str>| -> anyhow::Result<()> {
+            if let Some(d) = v {
+                time::Date::parse(d.trim(), &fmt).map_err(|_| {
+                    anyhow::anyhow!("[risk.custom_profile] {field}: '{d}' is not a YYYY-MM-DD date")
+                })?;
+            }
+            Ok(())
+        };
+        check_date("kex_deadline", self.kex_deadline.as_deref())?;
+        check_date("signature_deadline", self.signature_deadline.as_deref())?;
+        check_date("final_deadline", self.final_deadline.as_deref())?;
+        let kex_s = self
+            .kex_deadline
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(base.kex_deadline);
+        let sig_s = self
+            .signature_deadline
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(base.signature_deadline);
+        let fin_s = self
+            .final_deadline
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(base.final_deadline);
         ensure!(
-            kex <= fin && sig <= fin,
-            "[risk.custom_profile] final_deadline ({fin}) must not be earlier than kex_deadline ({kex}) or signature_deadline ({sig})"
+            kex_s <= fin_s && sig_s <= fin_s,
+            "[risk.custom_profile] final_deadline ({fin_s}) must not be earlier than kex_deadline ({kex_s}) or signature_deadline ({sig_s})"
         );
         let pick =
             |field: &str, v: Option<u32>, dflt: u32, allowed: &[u32]| -> anyhow::Result<u32> {
@@ -533,7 +538,38 @@ impl CustomProfile {
                 );
                 Ok(v)
             };
+        let min_aes_bits = pick(
+            "min_aes_bits",
+            self.min_aes_bits,
+            base.min_aes_bits,
+            &[128, 192, 256],
+        )?;
+        let min_hash_bits = pick(
+            "min_hash_bits",
+            self.min_hash_bits,
+            base.min_hash_bits,
+            &[224, 256, 384, 512],
+        )?;
+        let min_mlkem = pick(
+            "min_mlkem",
+            self.min_mlkem,
+            base.min_mlkem,
+            &[512, 768, 1024],
+        )?;
+        let min_mldsa = pick("min_mldsa", self.min_mldsa, base.min_mldsa, &[44, 65, 87])?;
         let base_name = base.name;
+        let kex = match self.kex_deadline.as_deref() {
+            Some(d) => leak(d.trim().to_string()),
+            None => base.kex_deadline,
+        };
+        let sig = match self.signature_deadline.as_deref() {
+            Some(d) => leak(d.trim().to_string()),
+            None => base.signature_deadline,
+        };
+        let fin = match self.final_deadline.as_deref() {
+            Some(d) => leak(d.trim().to_string()),
+            None => base.final_deadline,
+        };
         Ok(Profile {
             id: CUSTOM_ID,
             name: leak(
@@ -546,25 +582,10 @@ impl CustomProfile {
             kex_deadline: kex,
             signature_deadline: sig,
             final_deadline: fin,
-            min_aes_bits: pick(
-                "min_aes_bits",
-                self.min_aes_bits,
-                base.min_aes_bits,
-                &[128, 192, 256],
-            )?,
-            min_hash_bits: pick(
-                "min_hash_bits",
-                self.min_hash_bits,
-                base.min_hash_bits,
-                &[224, 256, 384, 512],
-            )?,
-            min_mlkem: pick(
-                "min_mlkem",
-                self.min_mlkem,
-                base.min_mlkem,
-                &[512, 768, 1024],
-            )?,
-            min_mldsa: pick("min_mldsa", self.min_mldsa, base.min_mldsa, &[44, 65, 87])?,
+            min_aes_bits,
+            min_hash_bits,
+            min_mlkem,
+            min_mldsa,
             hybrid_required: self.hybrid_required.unwrap_or(base.hybrid_required),
             milestones: &[],
             references: base.references,

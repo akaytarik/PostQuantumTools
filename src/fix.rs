@@ -491,8 +491,9 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
     match kind {
         Kind::Groups(server) => groups(server, doc, i, c),
         Kind::Protocols(server) => {
-            static NGINX: LazyLock<Regex> =
-                LazyLock::new(|| re(r"\bssl_protocols\s+(?P<list>[^;\n]*[^;\s])\s*;"));
+            static NGINX: LazyLock<Regex> = LazyLock::new(|| {
+                re(r#"\bssl_protocols\s+["']?(?P<list>[^"';\n]*[^"';\s])\s*["']?\s*;"#)
+            });
             static INGRESS: LazyLock<Regex> =
                 LazyLock::new(|| re(r#"ssl-protocols:\s*["']?(?P<list>[^"'\n#]*[^"'\s#])"#));
             let rx = if server == Server::Nginx {
@@ -518,7 +519,7 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
         }
         Kind::ApacheProtocol => {
             static RX: LazyLock<Regex> =
-                LazyLock::new(|| re(r"\bSSLProtocol\s+(?P<list>[^\n#]*[^\s#])"));
+                LazyLock::new(|| re(r#"\bSSLProtocol\s+["']?(?P<list>[^"'\n#]*[^"'\s#])"#));
             let m = RX
                 .captures(line)
                 .and_then(|cap| cap.name("list"))
@@ -537,8 +538,9 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
         Kind::MinVersion(server) => {
             static HAPROXY: LazyLock<Regex> =
                 LazyLock::new(|| re(r"\bssl-min-ver\s+(?P<v>[\w.]+)"));
-            static OPENSSL: LazyLock<Regex> =
-                LazyLock::new(|| re(r"^\s*MinProtocol\s*=\s*(?P<v>[\w.]+)\s*$"));
+            static OPENSSL: LazyLock<Regex> = LazyLock::new(|| {
+                re(r#"^\s*MinProtocol\s*=\s*["']?(?P<v>[\w.]+)["']?\s*(?:#.*)?$"#)
+            });
             static OPENVPN: LazyLock<Regex> =
                 LazyLock::new(|| re(r"^\s*tls-version-min\s+(?P<v>[\d.]+)"));
             static ENVOY: LazyLock<Regex> =
@@ -548,7 +550,7 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
             static POSTGRES: LazyLock<Regex> =
                 LazyLock::new(|| re(r#"^\s*ssl_min_protocol_version\s*=\s*['"]?(?P<v>[\w.]+)"#));
             static DOVECOT: LazyLock<Regex> =
-                LazyLock::new(|| re(r"^\s*ssl_min_protocol\s*=\s*(?P<v>[\w.]+)"));
+                LazyLock::new(|| re(r#"^\s*ssl_min_protocol\s*=\s*["']?(?P<v>[\w.]+)"#));
             let (rx, to, legacy): (&Regex, &str, &[&str]) = match server {
                 Server::Haproxy => (&HAPROXY, "TLSv1.2", &["SSLv3", "TLSv1.0", "TLSv1.1"]),
                 Server::OpenSsl => (&OPENSSL, "TLSv1.2", &["SSLv3", "TLSv1", "TLSv1.1"]),
@@ -562,7 +564,7 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
                 .captures(line)
                 .and_then(|cap| cap.name("v"))
                 .ok_or_else(|| c.unparsed())?;
-            if !legacy.contains(&m.as_str()) {
+            if !legacy.iter().any(|x| x.eq_ignore_ascii_case(m.as_str())) {
                 return Ok(None);
             }
             Ok(Some(
@@ -653,7 +655,7 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
                     Err(c.unparsed())
                 };
             };
-            if cap["q"] != cap["q2"] {
+            if cap["q"] != cap["q2"] || line.contains("minVersion") {
                 return Err(c.unparsed());
             }
             let q = &cap["q"];
@@ -704,7 +706,7 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
                 let v = m.as_str();
                 let (q, inner) = match (v.chars().next(), v.chars().last()) {
                     (Some(a @ ('"' | '\'')), Some(b))
-                        if a == b && v.len() > 1 && !v.contains(',') =>
+                        if a == b && v.len() > 1 && !v[1..v.len() - 1].contains(a) =>
                     {
                         (&v[..1], &v[1..v.len() - 1])
                     }
@@ -736,31 +738,39 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
         }
         Kind::TomcatProtocols => {
             static RX: LazyLock<Regex> = LazyLock::new(|| {
-                re(r#"\b(?:sslEnabledProtocols|protocols)\s*=\s*"(?P<list>[^"]*)""#)
+                re(
+                    r#"\b(?:sslEnabledProtocols|protocols)\s*=\s*(?P<q>["'])(?P<list>[^"']*)(?P<q2>["'])"#,
+                )
             });
-            let m = RX
-                .captures(line)
-                .and_then(|cap| cap.name("list"))
-                .ok_or_else(|| c.unparsed())?;
+            let cap = RX.captures(line).ok_or_else(|| c.unparsed())?;
+            if cap["q"] != cap["q2"] {
+                return Err(c.unparsed());
+            }
+            let m = cap.name("list").unwrap();
             let v = m.as_str();
             if v.contains('-') || v.contains('!') || v.to_ascii_lowercase().contains("all") {
                 return Err(c.unparsed());
             }
-            let sep = if v.contains(',') { "," } else { "+" };
-            let lead = if v.starts_with('+') { "+" } else { "" };
+            let sep = if v.contains(',') {
+                if v.contains(", ") { ", " } else { "," }
+            } else if v.contains('+') {
+                "+"
+            } else {
+                " "
+            };
+            let lead = if sep == "+" && v.trim_start().starts_with('+') {
+                "+"
+            } else {
+                ""
+            };
             let toks: Vec<&str> = v
-                .split([',', '+'])
-                .map(str::trim)
+                .split(|ch: char| ch == ',' || ch == '+' || ch.is_whitespace())
                 .filter(|s| !s.is_empty())
                 .collect();
             let Some((new, _)) = protocol_tokens(&toks) else {
                 return Ok(None);
             };
-            let joined = if sep == "," && v.contains(", ") {
-                new.join(", ")
-            } else {
-                new.join(sep)
-            };
+            let joined = new.join(sep);
             Ok(Some(
                 Rewrite::line(
                     splice(line, m, &format!("{lead}{joined}")),
@@ -781,8 +791,16 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
                 .and_then(|cap| cap.name("list"))
                 .ok_or_else(|| t(lang, "fix.manual.ipsec"))?;
             let ke = format!("ke1_{}", g.ike());
-            let proposals: Vec<&str> = m
-                .as_str()
+            let raw = m.as_str();
+            let (q, inner) = match (raw.chars().next(), raw.chars().last()) {
+                (Some(a @ ('"' | '\'')), Some(b))
+                    if a == b && raw.len() > 1 && !raw[1..raw.len() - 1].contains(a) =>
+                {
+                    (&raw[..1], &raw[1..raw.len() - 1])
+                }
+                _ => ("", raw),
+            };
+            let proposals: Vec<&str> = inner
                 .split(',')
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
@@ -812,7 +830,7 @@ fn rewrite(kind: Kind, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
             let new = out.join(", ");
             Ok(Some(
                 Rewrite::line(
-                    splice(line, m, &new),
+                    splice(line, m, &format!("{q}{new}{q}")),
                     tf(lang, "fix.ipsec_ke", &[("ke", &ke)]),
                 )
                 .requires(t(lang, "fix.req.strongswan"))
@@ -1081,11 +1099,20 @@ fn elb_policy(line: &str, c: &Ctx<'_>) -> Outcome {
 
 /// Lines `start..end` of the HCL block around line `i`.
 fn hcl_block(doc: &Doc, i: usize) -> (usize, usize) {
-    let braces = |l: &str| l.matches('{').count() as i64 - l.matches('}').count() as i64;
+    let text = doc.cur.join("\n");
+    let masked = crate::scan::iac::mask_hcl(&text);
+    let masked_lines: Vec<&[u8]> = masked.split(|&b| b == b'\n').collect();
+    let braces = |j: usize| -> i64 {
+        masked_lines.get(j).map_or(0, |l| {
+            let open = l.iter().filter(|&&b| b == b'{').count() as i64;
+            let close = l.iter().filter(|&&b| b == b'}').count() as i64;
+            open - close
+        })
+    };
     let mut depth = 0;
     let mut start = 0;
     for j in (0..i).rev() {
-        depth -= braces(&doc.cur[j]);
+        depth -= braces(j);
         if depth < 0 {
             start = j + 1;
             break;
@@ -1093,8 +1120,8 @@ fn hcl_block(doc: &Doc, i: usize) -> (usize, usize) {
     }
     let mut depth = 0;
     let mut end = doc.cur.len();
-    for (j, line) in doc.cur.iter().enumerate().skip(i) {
-        depth += braces(line);
+    for j in i..doc.cur.len() {
+        depth += braces(j);
         if depth < 0 {
             end = j;
             break;
@@ -1153,12 +1180,19 @@ fn elb_default(doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
     let policy = ELB_PQ_RECOMMENDED;
     let new = if let Some(cap) = TF.captures(line) {
         let (start, end) = hcl_block(doc, i);
+        let slice_text = doc.cur[start..end].join("\n");
+        let masked = crate::scan::iac::mask_hcl(&slice_text);
         let mut depth = 0i64;
-        for l in &doc.cur[start..end] {
+        for (l, mline) in doc.cur[start..end]
+            .iter()
+            .zip(masked.split(|&b| b == b'\n'))
+        {
             if depth == 0 && TF_POLICY.is_match(l) {
                 return Ok(None);
             }
-            depth += l.matches('{').count() as i64 - l.matches('}').count() as i64;
+            let open = mline.iter().filter(|&&b| b == b'{').count() as i64;
+            let close = mline.iter().filter(|&&b| b == b'}').count() as i64;
+            depth += open - close;
         }
         // Keep `terraform fmt` alignment: the `=` in the same column.
         let indent = &cap["i"];
@@ -1192,14 +1226,19 @@ fn elb_default(doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
 /// allowed. Returns the new tokens and whether legacy versions were removed,
 /// or `None` when nothing changes.
 fn protocol_tokens(toks: &[&str]) -> Option<(Vec<String>, bool)> {
+    let clean: Vec<&str> = toks
+        .iter()
+        .map(|t| t.trim().trim_matches(['"', '\'']))
+        .filter(|t| !t.is_empty())
+        .collect();
     let legacy = |t: &str| {
         matches!(
             t,
             "SSLv2" | "SSLv3" | "TLSv1" | "TLSv1.0" | "TLSv1.1" | "SSLv2Hello"
         )
     };
-    let removed = toks.iter().any(|t| legacy(t));
-    let mut out: Vec<String> = toks
+    let removed = clean.iter().any(|t| legacy(t));
+    let mut out: Vec<String> = clean
         .iter()
         .filter(|t| !legacy(t))
         .map(|t| t.to_string())
@@ -1213,7 +1252,7 @@ fn protocol_tokens(toks: &[&str]) -> Option<(Vec<String>, bool)> {
     if out.iter().all(|t| t == "TLSv1.2" || t == "TLSv1.3") {
         out.sort();
     }
-    let same = out.len() == toks.len() && out.iter().zip(toks).all(|(a, b)| a == b);
+    let same = out.len() == clean.len() && out.iter().zip(clean).all(|(a, b)| a == b);
     (!same).then_some((out, removed))
 }
 
@@ -1316,25 +1355,25 @@ fn groups(server: Server, doc: &Doc, i: usize, c: &Ctx<'_>) -> Outcome {
         | Server::Dovecot
         | Server::Node => {
             static NGINX: LazyLock<Regex> =
-                LazyLock::new(|| re(r"\bssl_ecdh_curve\s+(?P<list>[^;\s]+)"));
+                LazyLock::new(|| re(r#"\bssl_ecdh_curve\s+["']?(?P<list>[^;\s'"]+)"#));
             static INGRESS: LazyLock<Regex> =
                 LazyLock::new(|| re(r#"ssl-ecdh-curve:\s*["']?(?P<list>[^"'\s#]+)"#));
             static APACHE: LazyLock<Regex> = LazyLock::new(|| {
-                re(r#"\bSSLOpenSSLConfCmd\s+(?:Curves|Groups)\s+"?(?P<list>[^\s"]+)"#)
+                re(r#"\bSSLOpenSSLConfCmd\s+(?:Curves|Groups)\s+["']?(?P<list>[^\s'"]+)"#)
             });
             static HAPROXY: LazyLock<Regex> = LazyLock::new(|| {
                 re(
-                    r"\b(?:ssl-default-bind-curves|ssl-default-server-curves|curves)\s+(?P<list>[\w:.*?/-]+)",
+                    r#"\b(?:ssl-default-bind-curves|ssl-default-server-curves|curves)\s+["']?(?P<list>[\w:.*?/-]+)"#,
                 )
             });
             static OPENSSL: LazyLock<Regex> =
-                LazyLock::new(|| re(r"^\s*(?:Groups|Curves)\s*=\s*(?P<list>[^\s#]+)"));
+                LazyLock::new(|| re(r#"^\s*(?:Groups|Curves)\s*=\s*["']?(?P<list>[^\s#'"]+)"#));
             static OPENVPN: LazyLock<Regex> =
-                LazyLock::new(|| re(r"^\s*tls-groups\s+(?P<list>\S+)"));
+                LazyLock::new(|| re(r#"^\s*tls-groups\s+["']?(?P<list>[^\s'"]+)"#));
             static NODE: LazyLock<Regex> =
                 LazyLock::new(|| re(r#"\becdhCurve\s*:\s*['"`](?P<list>[^'"`]*)['"`]"#));
             static DOVECOT: LazyLock<Regex> =
-                LazyLock::new(|| re(r"^\s*ssl_curve_list\s*=\s*(?P<list>[^\s#]+)"));
+                LazyLock::new(|| re(r#"^\s*ssl_curve_list\s*=\s*["']?(?P<list>[^\s#'"]+)"#));
             let rx: &Regex = match server {
                 Server::Nginx => &NGINX,
                 Server::IngressNginx => &INGRESS,
@@ -1481,21 +1520,31 @@ fn yaml_list(doc: &Doc, i: usize, rest: regex::Match<'_>, name: &str, c: &Ctx<'_
         return Err(c.unparsed());
     }
     static ITEM: LazyLock<Regex> = LazyLock::new(|| re(r"^(?P<ind>\s*)-\s+(?P<item>\S.*)$"));
+    static KV: LazyLock<Regex> = LazyLock::new(|| re(r#"^[^"'\s][^:]*:(?:\s|$)"#));
     let j = next_content_line(doc, i, "#").ok_or_else(|| c.unparsed())?;
     let cap = ITEM.captures(&doc.cur[j]).ok_or_else(|| c.unparsed())?;
+    if yaml_indent(&doc.cur[j]) < yaml_indent(line) || KV.is_match(cap["item"].trim_start()) {
+        return Err(c.unparsed());
+    }
     // The block runs while lines are items at the same indentation.
     let ind = cap["ind"].to_string();
     let mut k = j;
     while k < doc.cur.len() {
         let l = &doc.cur[k];
-        match ITEM.captures(l) {
-            Some(x) if x["ind"] == ind => {
+        if let Some(x) = ITEM.captures(l) {
+            if x["ind"] == ind {
+                if KV.is_match(x["item"].trim_start()) {
+                    return Err(c.unparsed());
+                }
                 if has_token(&x["item"], name) {
                     return Ok(None);
                 }
+            } else if yaml_indent(l) < ind.len() {
+                break;
             }
-            _ if l.trim().is_empty() || l.trim_start().starts_with('#') => {}
-            _ => break,
+        } else if l.trim().is_empty() || l.trim_start().starts_with('#') {
+        } else if yaml_indent(l) <= ind.len() {
+            break;
         }
         k += 1;
     }
@@ -1524,7 +1573,7 @@ fn ssh_pq_kex(v: Option<Version>) -> Option<&'static [&'static str]> {
 
 static SSH_LIST: LazyLock<Regex> = LazyLock::new(|| {
     re(
-        r"(?i)^(?P<pre>[ \t]*(?P<key>KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|CASignatureAlgorithms|HostbasedAcceptedAlgorithms|Ciphers|MACs)(?:[ \t]*=[ \t]*|[ \t]+))(?P<mode>[+^-]?)(?P<list>[^\s#]+)",
+        r#"(?i)^(?P<pre>[ \t]*(?P<key>KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|CASignatureAlgorithms|HostbasedAcceptedAlgorithms|Ciphers|MACs)(?:[ \t]*=[ \t]*|[ \t]+))(?P<mode>[+^-]?)["']?(?P<list>[^\s#"']+)"#,
     )
 });
 
@@ -1621,42 +1670,78 @@ static CIPHER_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn ciphers(line: &str, c: &Ctx<'_>) -> Outcome {
-    static RX: LazyLock<Regex> = LazyLock::new(|| {
+    static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
         re(
-            r#"\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|ssl-default-server-ciphers|ciphers|CipherString|server\.ssl\.ciphers|ssl[_-]cipher|ssl_cipher_list)\b\s*[=:\s]\s*["']?(?P<list>[^\s;"'#]+)"#,
+            r#"\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|ssl-default-server-ciphers|ciphers|CipherString|server\.ssl\.ciphers|ssl[_-]cipher|ssl_cipher_list)\b(?:\s*[=:]\s*|\s+)(?P<q>["'])(?P<list>[^"'\n]*)(?P<q2>["'])"#,
+        )
+    });
+    static BRACKETED: LazyLock<Regex> =
+        LazyLock::new(|| re(r"\b(?:ciphers|server\.ssl\.ciphers)\s*[=:]\s*\[(?P<list>[^\]\n]*)\]"));
+    static UNQUOTED: LazyLock<Regex> = LazyLock::new(|| {
+        re(
+            r#"\b(?:ssl_ciphers|SSLCipherSuite|ssl-default-bind-ciphers|ssl-default-server-ciphers|ciphers|CipherString|server\.ssl\.ciphers|ssl[_-]cipher|ssl_cipher_list)\b(?:\s*[=:]\s*|\s+)(?P<list>[^\s;"'#]+)"#,
         )
     });
     let lang = c.lang;
-    let Some(m) = RX.captures(line).and_then(|cap| cap.name("list")) else {
-        if line.trim_start().starts_with("cipher ") {
-            return Err(t(lang, "fix.manual.openvpn_cipher"));
+    let m = if let Some(cap) = QUOTED.captures(line) {
+        if cap["q"] != cap["q2"] {
+            return Err(c.unparsed());
         }
+        cap.name("list").unwrap()
+    } else if let Some(cap) = BRACKETED.captures(line) {
+        cap.name("list").unwrap()
+    } else if line.trim_start().starts_with("cipher ") {
+        return Err(t(lang, "fix.manual.openvpn_cipher"));
+    } else if let Some(m) = UNQUOTED.captures(line).and_then(|cap| cap.name("list")) {
+        let rest = line[m.end()..]
+            .split([';', '#'])
+            .next()
+            .unwrap_or("")
+            .trim();
+        if !rest.is_empty() {
+            return Err(c.unparsed());
+        }
+        m
+    } else {
         return Err(c.unparsed());
     };
-    let sep = if m.as_str().contains(':') { ':' } else { ',' };
-    let toks: Vec<&str> = m.as_str().split(sep).collect();
-    let removed: Vec<&str> = toks
-        .iter()
-        .copied()
-        .filter(|t| CIPHER_TOKEN.is_match(t.trim()))
-        .collect();
+    let raw = m.as_str();
+    if raw.contains(['$', '(', ')', '[', ']', '{', '}']) || raw.trim().is_empty() {
+        return Err(c.unparsed());
+    }
+    let sep = if raw.contains(':') {
+        ":"
+    } else if raw.contains(',') {
+        if raw.contains(", ") { ", " } else { "," }
+    } else if raw.contains(char::is_whitespace) {
+        " "
+    } else {
+        ":"
+    };
+    let toks: Vec<&str> = match sep {
+        ":" => raw.split(':').collect(),
+        "," | ", " => raw.split(',').map(str::trim).collect(),
+        _ => raw.split_whitespace().collect(),
+    };
+    let is_legacy = |t: &str| {
+        let bare = t.trim().trim_matches(['"', '\'']).trim_start_matches('+');
+        CIPHER_TOKEN.is_match(bare)
+    };
+    let removed: Vec<&str> = toks.iter().copied().filter(|t| is_legacy(t)).collect();
     if removed.is_empty() {
         return Ok(None);
     }
-    let kept: Vec<&str> = toks
-        .iter()
-        .copied()
-        .filter(|t| !CIPHER_TOKEN.is_match(t.trim()))
-        .collect();
-    let positive = kept
-        .iter()
-        .any(|t| !t.is_empty() && !t.starts_with(['!', '-', '+', '@']));
+    let kept: Vec<&str> = toks.iter().copied().filter(|t| !is_legacy(t)).collect();
+    let positive = kept.iter().any(|t| {
+        let bare = t.trim().trim_matches(['"', '\'']);
+        !bare.is_empty() && !bare.starts_with(['!', '-', '+', '@'])
+    });
     if !positive {
         return Err(t(lang, "fix.manual.only_legacy"));
     }
     Ok(Some(
         Rewrite::line(
-            splice(line, m, &kept.join(&sep.to_string())),
+            splice(line, m, &kept.join(sep)),
             tf(lang, "fix.ciphers", &[("suites", &removed.join(", "))]),
         )
         .requires(t(lang, "fix.req.clients")),

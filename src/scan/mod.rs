@@ -230,9 +230,13 @@ fn scan_file(
 
 /// Runs the static scanners over all targets.
 pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
+    let rules = RuleSet::load(&opts.extra_rules)?;
+    run_with_rules(opts, &rules)
+}
+
+pub(super) fn run_with_rules(opts: &ScanOptions, rules: &RuleSet) -> Result<ScanReport> {
     let started = time::OffsetDateTime::now_utc();
     let t0 = Instant::now();
-    let rules = RuleSet::load(&opts.extra_rules)?;
     let mut report = ScanReport::new();
     let skipped = AtomicUsize::new(0);
     let scanned = AtomicUsize::new(0);
@@ -252,7 +256,7 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
         // Container images, OCI layouts and file-system tars are unpacked
         // and scanned as the tree they contain.
         if image::is_image(target) {
-            match image::scan(target, opts) {
+            match image::scan_with_rules(target, opts, rules) {
                 Ok(sub) => {
                     scanned.fetch_add(sub.scan.files_scanned, Ordering::Relaxed);
                     skipped.fetch_add(sub.scan.files_skipped, Ordering::Relaxed);
@@ -280,20 +284,21 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
             }
             None => walker::walk(target, &opts.walk)?,
         };
+        let target_is_file = target.is_file();
+        let target_disp_owned = target.display().to_string();
+        let target_disp = target_disp_owned.trim_end_matches('/');
         let mut outputs: Vec<FileOutput> = entries
             .par_iter()
             .map(|e| {
-                let tdisp = target.display().to_string();
-                let tdisp = tdisp.trim_end_matches('/');
-                let display = if target.is_file() {
+                let display = if target_is_file {
                     // A single file target: show the path as given.
                     if multi {
-                        tdisp.to_string()
+                        target_disp.to_string()
                     } else {
                         e.rel.clone()
                     }
                 } else if multi {
-                    format!("{tdisp}/{}", e.rel)
+                    format!("{target_disp}/{}", e.rel)
                 } else {
                     e.rel.clone()
                 };
@@ -333,7 +338,10 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                 }
                 // Programs above the size limit are streamed.
                 if e.size > opts.walk.max_file_size {
-                    if !opts.scanners.binaries {
+                    if !opts.scanners.binaries
+                        || e.size > opts.walk.max_binary_size
+                        || !binary::file_is_executable(&e.path)
+                    {
                         return FileOutput::default();
                     }
                     return match binary::scan_path(&e.path, &display, &file_name, opts.lang) {
@@ -378,7 +386,7 @@ pub fn run(opts: &ScanOptions) -> Result<ScanReport> {
                     lang: opts.lang,
                     keystore_password: opts.keystore_password.as_ref().map(|s| s.0.as_str()),
                 };
-                let out = scan_file(&rules, opts, &ctx, detected, e.deps_only, e.system);
+                let out = scan_file(rules, opts, &ctx, detected, e.deps_only, e.system);
                 scanned.fetch_add(1, Ordering::Relaxed);
                 bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
                 out

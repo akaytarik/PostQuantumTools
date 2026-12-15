@@ -25,7 +25,7 @@ use crate::scan::rules::{self, Rule, RuleSet};
 use crate::scan::source;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -141,11 +141,12 @@ impl Validation {
     }
 }
 
-/// `[[rule]]` blocks of a pack: (line of the header, id, samples).
+/// `[[rule]]` blocks of a pack: (line of the header, id, samples, errors).
 struct Block {
     line: usize,
     id: Option<String>,
     samples: Vec<Sample>,
+    errors: Vec<Issue>,
 }
 
 fn unescape(s: &str) -> String {
@@ -235,6 +236,7 @@ fn blocks(src: &str) -> (Vec<Block>, Vec<Issue>) {
                 line,
                 id: None,
                 samples: Vec::new(),
+                errors: Vec::new(),
             });
             continue;
         }
@@ -259,7 +261,10 @@ fn blocks(src: &str) -> (Vec<Block>, Vec<Issue>) {
         };
         match parse_sample(comment, line) {
             None => {}
-            Some(Err(e)) => errors.push(e),
+            Some(Err(e)) => match out.last_mut() {
+                Some(b) => b.errors.push(e),
+                None => errors.push(e),
+            },
             Some(Ok(s)) => match out.last_mut() {
                 Some(b) => b.samples.push(s),
                 None => errors.push(Issue::new(
@@ -387,11 +392,7 @@ fn pack_files(path: &Path) -> Result<Vec<PathBuf>> {
 
 /// Validates the rule packs in `paths` (files or directories of `.toml`).
 pub fn validate(paths: &[PathBuf]) -> Result<Validation> {
-    let builtin: HashSet<String> = RuleSet::load(&[] as &[PathBuf])?
-        .rules
-        .into_iter()
-        .map(|r| r.id)
-        .collect();
+    let builtin = rules::builtin_pack_ids();
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut packs = Vec::new();
     let mut summary = Summary::default();
@@ -446,6 +447,9 @@ pub fn validate(paths: &[PathBuf]) -> Result<Validation> {
                             vec![("id", r.id.clone()), ("other", other)],
                         ));
                     }
+                    if let Some(b) = block {
+                        errors.extend(b.errors.iter().cloned());
+                    }
                     RuleResult {
                         id: r.id.clone(),
                         line: block.map(|b| b.line).unwrap_or(0),
@@ -472,16 +476,19 @@ pub fn validate(paths: &[PathBuf]) -> Result<Validation> {
                 let rule = &set.rules[0];
                 res.samples = samples.iter().map(|s| run_sample(&set, rule, s)).collect();
             }
-            if let Some(first) = results.first_mut() {
-                first.errors.extend(sample_errors);
-            } else if !sample_errors.is_empty() {
-                let msg: Vec<String> = sample_errors.iter().map(|e| e.message.clone()).collect();
-                packs.push(PackResult {
-                    path: name,
-                    error: Some(msg.join("; ")),
-                    rules: Vec::new(),
-                });
-                continue;
+            if !sample_errors.is_empty() {
+                if let Some(first) = results.first_mut() {
+                    first.errors.extend(sample_errors);
+                } else {
+                    let msg: Vec<String> =
+                        sample_errors.iter().map(|e| e.message.clone()).collect();
+                    packs.push(PackResult {
+                        path: name,
+                        error: Some(msg.join("; ")),
+                        rules: Vec::new(),
+                    });
+                    continue;
+                }
             }
             for r in &results {
                 summary.rules += 1;

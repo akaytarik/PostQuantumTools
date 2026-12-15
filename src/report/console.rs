@@ -80,28 +80,7 @@ pub fn terminal_safe(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// A copy of the report with every string made [`terminal_safe`].
-fn sanitized(r: &ScanReport) -> Option<ScanReport> {
-    fn walk(v: &mut serde_json::Value) {
-        match v {
-            serde_json::Value::String(s) => {
-                if let std::borrow::Cow::Owned(clean) = terminal_safe(s) {
-                    *s = clean;
-                }
-            }
-            serde_json::Value::Array(a) => a.iter_mut().for_each(walk),
-            serde_json::Value::Object(m) => m.values_mut().for_each(walk),
-            _ => {}
-        }
-    }
-    let mut v = serde_json::to_value(r).ok()?;
-    walk(&mut v);
-    serde_json::from_value(v).ok()
-}
-
 pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
-    let clean = sanitized(r);
-    let r = clean.as_ref().unwrap_or(r);
     let st = Style::new(color);
     let s = &r.summary;
     let mut o = String::new();
@@ -110,20 +89,26 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
         "{}",
         st.bold(&format!(
             "pqtools {} — {}",
-            r.tool.version,
+            terminal_safe(&r.tool.version),
             t(lang, "report.title")
         ))
     );
     let profile = crate::kb::profiles::get(&r.scan.profile)
         .map(|p| p.name)
         .unwrap_or(&r.scan.profile);
-    let _ = writeln!(o, "{}: {}", t(lang, "report.profile"), profile);
+    let _ = writeln!(
+        o,
+        "{}: {}",
+        t(lang, "report.profile"),
+        terminal_safe(profile)
+    );
     if !r.scan.targets.is_empty() {
+        let targets: Vec<_> = r.scan.targets.iter().map(|t| terminal_safe(t)).collect();
         let _ = writeln!(
             o,
             "{}: {}  ·  {}: {}  ·  {}: {} ms",
             t(lang, "report.targets"),
-            r.scan.targets.join(", "),
+            targets.join(", "),
             t(lang, "report.files"),
             r.scan.files_scanned,
             t(lang, "report.duration"),
@@ -131,7 +116,12 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
         );
     }
     if let Some(c) = &r.scan.changed_since {
-        let _ = writeln!(o, "{}: {}", t(lang, "report.changed_since"), c);
+        let _ = writeln!(
+            o,
+            "{}: {}",
+            t(lang, "report.changed_since"),
+            terminal_safe(c)
+        );
     }
     let _ = writeln!(o);
     let _ = writeln!(
@@ -141,7 +131,7 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
         bar(s.readiness_score, 20),
         st.bold(&s.readiness_score.to_string()),
         t(lang, "report.grade"),
-        st.grade(&s.grade)
+        st.grade(&terminal_safe(&s.grade))
     );
     for d in &s.dimensions {
         let label = t(lang, &format!("dimension.{}", d.id));
@@ -206,7 +196,12 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
         );
     }
     if let Some(d) = &s.next_deadline {
-        let _ = writeln!(o, "  {}: {}", t(lang, "report.next_deadline"), st.bold(d));
+        let _ = writeln!(
+            o,
+            "  {}: {}",
+            t(lang, "report.next_deadline"),
+            st.bold(&terminal_safe(d))
+        );
     }
     if s.hndl_exposed > 0 {
         let e = crate::exposure::analyse(r, Default::default(), lang);
@@ -226,7 +221,7 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
         let list: Vec<String> = algs
             .iter()
             .take(8)
-            .map(|(a, n)| format!("{a} ×{n}"))
+            .map(|(a, n)| format!("{} ×{n}", terminal_safe(a)))
             .collect();
         let _ = writeln!(
             o,
@@ -242,7 +237,7 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
             .iter()
             .take(6)
             .map(|l| {
-                let name = super::owner_name(l, lang);
+                let name = terminal_safe(&super::owner_name(l, lang)).into_owned();
                 let hot = l.critical + l.high;
                 if hot > 0 {
                     format!(
@@ -293,22 +288,26 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
                 "  {} {:>3}  {}",
                 st.sev(f.severity, &sev),
                 f.score,
-                f.title
+                terminal_safe(&f.title)
             );
-            let mut meta = vec![f.location.display()];
+            let mut meta = vec![terminal_safe(&f.location.display()).into_owned()];
             meta.push(t(lang, &format!("status.{}", f.status.as_str())));
             if f.hndl {
                 meta.push("HNDL".into());
             }
             if let Some(d) = &f.deadline {
-                meta.push(format!("{} {d}", t(lang, "report.deadline")));
+                meta.push(format!(
+                    "{} {}",
+                    t(lang, "report.deadline"),
+                    terminal_safe(d)
+                ));
             }
             if let Some(w) = f.context.get(crate::owners::CONTEXT_KEY) {
-                meta.push(w.clone());
+                meta.push(terminal_safe(w).into_owned());
             }
             let _ = writeln!(o, "               {}", st.dim(&meta.join("  ·  ")));
             if let Some(rep) = &f.replacement {
-                let _ = writeln!(o, "               → {}", rep);
+                let _ = writeln!(o, "               → {}", terminal_safe(rep));
             }
         }
         if actionable.len() > MAX_ROWS {
@@ -328,16 +327,22 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
         let _ = writeln!(o, "{}", st.bold(&t(lang, "report.endpoints")));
         for e in &r.endpoints {
             let status = if !e.reachable {
-                st.dim(e.error.as_deref().unwrap_or("unreachable"))
+                st.dim(&terminal_safe(e.error.as_deref().unwrap_or("unreachable")))
             } else if e.pq_ready {
                 st.sev(
                     Severity::Info,
-                    &format!("✔ {}", e.negotiated_group.as_deref().unwrap_or("PQ")),
+                    &format!(
+                        "✔ {}",
+                        terminal_safe(e.negotiated_group.as_deref().unwrap_or("PQ"))
+                    ),
                 )
             } else {
                 st.sev(
                     Severity::High,
-                    &format!("✘ {}", e.negotiated_group.as_deref().unwrap_or("classical")),
+                    &format!(
+                        "✘ {}",
+                        terminal_safe(e.negotiated_group.as_deref().unwrap_or("classical"))
+                    ),
                 )
             };
             let flight = match (e.hybrid_first_flight, e.client_hello_bytes) {
@@ -381,13 +386,22 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
                 None => String::new(),
             };
             let name = match e.traffic.as_ref().and_then(|x| x.server_names.first()) {
-                Some(sni) => format!("{}:{} ({sni})", e.host, e.port),
-                None => format!("{}:{}", e.host, e.port),
+                Some(sni) => format!(
+                    "{}:{} ({})",
+                    terminal_safe(&e.host),
+                    e.port,
+                    terminal_safe(sni)
+                ),
+                None => format!("{}:{}", terminal_safe(&e.host), e.port),
             };
             let _ = writeln!(
                 o,
                 "  {:<36} {:<4} {}{}{}",
-                name, e.protocol, status, flight, share
+                name,
+                terminal_safe(&e.protocol),
+                status,
+                flight,
+                share
             );
         }
     }
@@ -400,7 +414,12 @@ pub fn render(r: &ScanReport, lang: Lang, color: bool) -> String {
             r.issues.len()
         );
         for i in r.issues.iter().take(10) {
-            let _ = writeln!(o, "  {}: {}", i.target, st.dim(&i.message));
+            let _ = writeln!(
+                o,
+                "  {}: {}",
+                terminal_safe(&i.target),
+                st.dim(&terminal_safe(&i.message))
+            );
         }
     }
     o
@@ -416,7 +435,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
         o,
         "{}  {}",
         st.bold(&t(lang, "report.traffic")),
-        st.dim(&super::traffic_meta(tr, lang))
+        st.dim(&terminal_safe(&super::traffic_meta(tr, lang)))
     );
     let pq = t(lang, "report.traffic_pq");
     let pct = |n: u64| tf(lang, "report.pct", &[("n", &n.to_string())]);
@@ -508,7 +527,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
             .map(|(p, c)| {
                 format!(
                     "{} {} ({} {pq})",
-                    super::protocol_label(p),
+                    terminal_safe(&super::protocol_label(p)),
                     c.sessions,
                     pct(crate::sniff::percent(c.pq_sessions, c.sessions))
                 )
@@ -524,7 +543,11 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
     if !tr.key_exchange.is_empty() {
         let mut k: Vec<(&String, &u64)> = tr.key_exchange.iter().collect();
         k.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-        let list: Vec<String> = k.iter().take(6).map(|(n, c)| format!("{n} ×{c}")).collect();
+        let list: Vec<String> = k
+            .iter()
+            .take(6)
+            .map(|(n, c)| format!("{} ×{c}", terminal_safe(n)))
+            .collect();
         let _ = writeln!(
             o,
             "  {}: {}",
@@ -536,8 +559,8 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
         let _ = writeln!(o, "  {}:", t(lang, "report.traffic_top"));
         for e in &tr.top_exposed {
             let name = match &e.server_name {
-                Some(n) => format!("{} ({n})", e.endpoint),
-                None => e.endpoint.clone(),
+                Some(n) => format!("{} ({})", terminal_safe(&e.endpoint), terminal_safe(n)),
+                None => terminal_safe(&e.endpoint).into_owned(),
             };
             let bytes = if v.has_bytes {
                 human_bytes(e.harvestable_bytes, lang)
@@ -548,7 +571,7 @@ fn traffic(o: &mut String, r: &ScanReport, st: &Style, lang: Lang) {
                 o,
                 "    {:<44} {:<4} {:>10}  {}",
                 name,
-                e.protocol,
+                terminal_safe(&e.protocol),
                 bytes,
                 st.dim(&tf(
                     lang,

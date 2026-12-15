@@ -43,8 +43,13 @@ struct Stream {
 
 impl Stream {
     fn syn(&mut self, seq: u32) {
-        self.start = Some(seq.wrapping_add(1));
-        self.high = Some(seq.wrapping_add(1));
+        let next = seq.wrapping_add(1);
+        if self.start.is_none() {
+            self.start = Some(next);
+        }
+        if self.high.is_none() {
+            self.high = Some(next);
+        }
     }
 
     fn push(&mut self, seq: u32, payload: &[u8], buffer: bool) {
@@ -54,7 +59,7 @@ impl Stream {
         let end = seq.wrapping_add(payload.len() as u32);
         match self.high {
             None => {
-                self.bytes += payload.len() as u64;
+                self.bytes = self.bytes.saturating_add(payload.len() as u64);
                 self.high = Some(end);
             }
             Some(h) => {
@@ -68,7 +73,7 @@ impl Stream {
                     } else {
                         payload.len() as u64
                     };
-                    self.bytes += n;
+                    self.bytes = self.bytes.saturating_add(n);
                     self.high = Some(end);
                 }
             }
@@ -93,10 +98,18 @@ impl Stream {
             return;
         }
         if rel > self.data.len() {
-            if self.pending.len() < MAX_PENDING {
-                self.pending
-                    .entry(rel as u32)
-                    .or_insert_with(|| payload.to_vec());
+            let can_insert = self.pending.len() < MAX_PENDING;
+            match self.pending.entry(rel as u32) {
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    if can_insert {
+                        e.insert(payload.to_vec());
+                    }
+                }
+                std::collections::btree_map::Entry::Occupied(mut e) => {
+                    if payload.len() > e.get().len() {
+                        *e.get_mut() = payload.to_vec();
+                    }
+                }
             }
             return;
         }
@@ -139,6 +152,7 @@ enum State {
 struct TcpFlow {
     ends: [Endpoint; 2],
     dirs: [Stream; 2],
+    scanned: [usize; 2],
     client: Option<usize>,
     state: State,
     /// TLS: where the handshake starts in each direction (STARTTLS).
@@ -161,6 +175,7 @@ impl TcpFlow {
         TcpFlow {
             ends,
             dirs: Default::default(),
+            scanned: [0, 0],
             client: None,
             state: State::Detecting,
             offset: [0, 0],
@@ -226,11 +241,17 @@ impl TcpFlow {
         }
         // STARTTLS (SMTP, IMAP, POP3, FTP, LDAP, XMPP) or a PostgreSQL SSLRequest.
         for i in 0..2 {
-            if let Some(at) = hello::find_handshake(&self.dirs[i].data, 1, STARTTLS_WINDOW) {
-                self.state = State::Tls;
-                self.client = Some(i);
-                self.offset[i] = at;
-                return;
+            let len = self.dirs[i].data.len();
+            if len > self.scanned[i] && self.scanned[i] < STARTTLS_WINDOW {
+                let from = self.scanned[i].saturating_sub(8);
+                let limit = STARTTLS_WINDOW - from;
+                if let Some(rel) = hello::find_handshake(&self.dirs[i].data[from..], 1, limit) {
+                    self.state = State::Tls;
+                    self.client = Some(i);
+                    self.offset[i] = from + rel;
+                    return;
+                }
+                self.scanned[i] = len.min(STARTTLS_WINDOW);
             }
         }
         let seen: usize = self.dirs.iter().map(|d| d.data.len()).sum();
@@ -289,7 +310,16 @@ impl TcpFlow {
                 }
                 // TLS 1.2: ServerKeyExchange names the ECDHE group.
                 Some(12) if self.sh.is_some() => {
-                    self.ske_group = hello::ske_group(m);
+                    if self
+                        .sh
+                        .as_ref()
+                        .and_then(|sh| crate::kb::tls::suite_name(sh.cipher))
+                        .is_some_and(|n| {
+                            crate::kb::tls::parse_suite(n).kex == crate::kb::tls::Kex::Ecdhe
+                        })
+                    {
+                        self.ske_group = hello::ske_group(m);
+                    }
                     self.complete = true;
                     return;
                 }
@@ -331,7 +361,7 @@ impl TcpFlow {
         let s = 1 - c;
         let mut out = Session::new(Proto::Tls, self.ends[c].0, self.ends[s].0, self.ends[s].1);
         out.ts = Some(self.ts);
-        out.bytes = Some(self.dirs[0].bytes + self.dirs[1].bytes);
+        out.bytes = Some(self.dirs[0].bytes.saturating_add(self.dirs[1].bytes));
         out.complete = self.complete;
         match self.state {
             State::Ssh | State::Done if self.ssh.iter().any(Option::is_some) => {
@@ -384,8 +414,8 @@ struct QuicFlow {
     ends: [Endpoint; 2],
     client: Option<usize>,
     version: u32,
-    /// The client's original Destination Connection IDs (a Retry adds one).
-    dcids: Vec<Vec<u8>>,
+    /// Cached `(version, dcid, [client_keys, server_keys])` (a Retry adds one).
+    dcids: Vec<(u32, Vec<u8>, [Option<quic::Keys>; 2])>,
     crypto: [BTreeMap<u64, Vec<u8>>; 2],
     crypto_bytes: usize,
     ch: Option<ClientHello>,
@@ -400,7 +430,7 @@ struct QuicFlow {
 
 impl QuicFlow {
     fn datagram(&mut self, dir: usize, payload: &[u8]) {
-        self.bytes[dir] += payload.len() as u64;
+        self.bytes[dir] = self.bytes[dir].saturating_add(payload.len() as u64);
         if self.done {
             return;
         }
@@ -410,35 +440,73 @@ impl QuicFlow {
             self.crypto = Default::default();
             return;
         }
+        let mut added_crypto = false;
         for pkt in quic::initials(payload) {
             self.version = pkt.version;
             let server = self.client.is_some_and(|c| c != dir);
             let mut frames = None;
-            for dcid in &self.dcids {
-                if let Some(k) = quic::initial_keys(pkt.version, dcid, server) {
-                    frames = quic::decrypt(&pkt, &k);
+            let mut used_known = false;
+            for (ver, _, keys) in &self.dcids {
+                if *ver == pkt.version
+                    && let Some(k) = &keys[usize::from(server)]
+                {
+                    frames = quic::decrypt(&pkt, k);
                     if frames.is_some() {
+                        used_known = true;
                         break;
                     }
                 }
             }
             if frames.is_none()
                 && !server
-                && let Some(k) = quic::initial_keys(pkt.version, pkt.dcid, false)
+                && let Some(k_cli) = quic::initial_keys(pkt.version, pkt.dcid, false)
             {
-                frames = quic::decrypt(&pkt, &k);
+                frames = quic::decrypt(&pkt, &k_cli);
                 if frames.is_some() {
-                    self.dcids.push(pkt.dcid.to_vec());
+                    if !used_known
+                        && !self.dcids.is_empty()
+                        && !self
+                            .dcids
+                            .iter()
+                            .any(|(v, d, _)| *v == pkt.version && d.as_slice() == pkt.dcid)
+                    {
+                        // Retry: client restarted Initial with server's new DCID.
+                        let removed: usize = self.crypto[dir].values().map(Vec::len).sum();
+                        self.crypto[dir].clear();
+                        self.crypto_bytes = self.crypto_bytes.saturating_sub(removed);
+                        self.ch = None;
+                    }
+                    let k_srv = quic::initial_keys(pkt.version, pkt.dcid, true);
+                    self.dcids
+                        .push((pkt.version, pkt.dcid.to_vec(), [Some(k_cli), k_srv]));
                     self.client = Some(dir);
                 }
             }
             let Some(frames) = frames else { continue };
             for (off, data) in quic::crypto_frames(&frames) {
-                if self.crypto_bytes < STREAM_CAP {
-                    self.crypto_bytes += data.len();
-                    self.crypto[dir].entry(off).or_insert_with(|| data.to_vec());
+                match self.crypto[dir].entry(off) {
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        if self.crypto_bytes.saturating_add(data.len()) <= STREAM_CAP {
+                            self.crypto_bytes += data.len();
+                            e.insert(data.to_vec());
+                            added_crypto = true;
+                        }
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut e) => {
+                        if data.len() > e.get().len() {
+                            let delta = data.len() - e.get().len();
+                            if self.crypto_bytes.saturating_add(delta) <= STREAM_CAP {
+                                self.crypto_bytes += delta;
+                                *e.get_mut() = data.to_vec();
+                                added_crypto = true;
+                            }
+                        }
+                    }
                 }
             }
+        }
+        if !added_crypto {
+            return;
         }
         let Some(c) = self.client else { return };
         if self.ch.is_none() {
@@ -447,13 +515,15 @@ impl QuicFlow {
                 .first()
                 .and_then(|m| hello::parse_client_hello(m));
         }
-        let mut buf = quic::reassemble(&self.crypto[1 - c]);
-        for m in hello::take_messages(&mut buf) {
-            if let Some(sh) = hello::parse_server_hello(&m) {
-                if sh.retry {
-                    self.hrr = true;
-                } else {
-                    self.sh = Some(sh);
+        if !self.crypto[1 - c].is_empty() {
+            let mut buf = quic::reassemble(&self.crypto[1 - c]);
+            for m in hello::take_messages(&mut buf) {
+                if let Some(sh) = hello::parse_server_hello(&m) {
+                    if sh.retry {
+                        self.hrr = true;
+                    } else {
+                        self.sh = Some(sh);
+                    }
                 }
             }
         }
@@ -468,7 +538,7 @@ impl QuicFlow {
         let s = 1 - c;
         let mut out = Session::new(Proto::Quic, self.ends[c].0, self.ends[s].0, self.ends[s].1);
         out.ts = Some(self.ts);
-        out.bytes = Some(self.bytes[0] + self.bytes[1]);
+        out.bytes = Some(self.bytes[0].saturating_add(self.bytes[1]));
         out.complete = self.sh.is_some();
         fill_tls(&mut out, self.ch.as_ref(), self.sh.as_ref(), self.hrr);
         Some(out)
@@ -542,10 +612,10 @@ impl Analyzer {
         // A new connection on a reused 4-tuple: close the old one first.
         if syn
             && flags & TCP_ACK == 0
-            && self
-                .tcp
-                .get(&k)
-                .is_some_and(|f| f.dirs.iter().any(|d| d.bytes > 0) || f.dirs.iter().any(|d| d.fin))
+            && self.tcp.get(&k).is_some_and(|f| {
+                f.dirs[dir].start != Some(seq.wrapping_add(1))
+                    && (f.dirs.iter().any(|d| d.bytes > 0) || f.dirs.iter().any(|d| d.fin))
+            })
             && let Some(old) = self.tcp.remove(&k)
         {
             self.close_tcp(old);
@@ -575,15 +645,16 @@ impl Analyzer {
     }
 
     fn udp(&mut self, k: [Endpoint; 2], dir: usize, ts: f64, payload: &[u8]) {
-        if !self.udp.contains_key(&k) {
-            let initial = quic::initials(payload);
-            if initial.is_empty() {
-                self.other_bytes += payload.len() as u64;
-                return;
-            }
-            self.udp.insert(
-                k,
-                QuicFlow {
+        use std::collections::hash_map::Entry;
+        let f = match self.udp.entry(k) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let initial = quic::initials(payload);
+                if initial.is_empty() {
+                    self.other_bytes = self.other_bytes.saturating_add(payload.len() as u64);
+                    return;
+                }
+                e.insert(QuicFlow {
                     ends: k,
                     client: None,
                     version: initial[0].version,
@@ -598,26 +669,32 @@ impl Analyzer {
                     ts,
                     last: ts,
                     attempts: 0,
-                },
-            );
-        }
-        if let Some(f) = self.udp.get_mut(&k) {
-            f.last = f.last.max(ts);
-            f.datagram(dir, payload);
-        }
+                })
+            }
+        };
+        f.last = f.last.max(ts);
+        f.datagram(dir, payload);
     }
 
     fn close_tcp(&mut self, f: TcpFlow) {
         match f.session() {
             Some(s) => self.sessions.push(s),
-            None => self.other_bytes += f.dirs[0].bytes + f.dirs[1].bytes,
+            None => {
+                self.other_bytes = self
+                    .other_bytes
+                    .saturating_add(f.dirs[0].bytes.saturating_add(f.dirs[1].bytes));
+            }
         }
     }
 
     fn close_udp(&mut self, f: QuicFlow) {
         match f.session() {
             Some(s) => self.sessions.push(s),
-            None => self.other_bytes += f.bytes[0] + f.bytes[1],
+            None => {
+                self.other_bytes = self
+                    .other_bytes
+                    .saturating_add(f.bytes[0].saturating_add(f.bytes[1]));
+            }
         }
     }
 

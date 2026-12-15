@@ -326,11 +326,19 @@ note.tr = "Güncel russh sürümleri hibrit mlkem768x25519-sha256 anahtar deği�
 
 [[library]]
 ecosystem = "cargo"
-names = ["ml-kem", "ml-dsa", "slh-dsa", "pqcrypto", "pqcrypto-mlkem", "pqcrypto-mldsa", "pqcrypto-falcon", "pqcrypto-sphincsplus", "oqs", "x-wing", "libcrux-ml-kem", "libcrux-ml-dsa", "fips203", "fips204", "fips205"]
+names = ["ml-kem", "ml-dsa", "slh-dsa", "pqcrypto", "pqcrypto-mlkem", "pqcrypto-mldsa", "oqs", "x-wing", "libcrux-ml-kem", "libcrux-ml-dsa", "fips203", "fips204", "fips205"]
 pqc = "full"
-algorithms = ["ml-kem", "ml-dsa"]
+algorithms = ["ml-kem", "ml-dsa", "slh-dsa"]
 note.en = "Post-quantum algorithm library."
 note.tr = "Post-kuantum algoritma kütüphanesi."
+
+[[library]]
+ecosystem = "cargo"
+names = ["pqcrypto-falcon", "pqcrypto-sphincsplus"]
+pqc = "pre-standard"
+algorithms = ["falcon", "sphincs"]
+note.en = "Pre-standard Falcon / SPHINCS+ Rust bindings (not final FIPS 205 SLH-DSA or draft FN-DSA). Prefer slh-dsa, pqcrypto-mlkem, or pqcrypto-mldsa."
+note.tr = "Standart öncesi Falcon / SPHINCS+ Rust bağlayıcıları (nihai FIPS 205 SLH-DSA veya FN-DSA değildir). slh-dsa, pqcrypto-mlkem veya pqcrypto-mldsa tercih edin."
 
 [[library]]
 ecosystem = "cargo"

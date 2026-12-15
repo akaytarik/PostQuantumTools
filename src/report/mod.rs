@@ -162,11 +162,16 @@ pub fn owner_name(l: &crate::model::OwnerLoad, lang: crate::i18n::Lang) -> Strin
     }
 }
 
-pub fn load_json(path: &Path) -> Result<ScanReport> {
+/// Reads a pqtools JSON report without mutating process-wide custom profile state.
+pub fn load_json_raw(path: &Path) -> Result<ScanReport> {
     let s = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
-    let report: ScanReport = serde_json::from_str(&s)
-        .map_err(|e| anyhow::anyhow!("{} is not a pqtools JSON report: {e}", path.display()))?;
+    serde_json::from_str(&s)
+        .map_err(|e| anyhow::anyhow!("{} is not a pqtools JSON report: {e}", path.display()))
+}
+
+pub fn load_json(path: &Path) -> Result<ScanReport> {
+    let report = load_json_raw(path)?;
     // A report assessed with `[risk.custom_profile]` carries its definition.
     if let Some(def) = report
         .scan

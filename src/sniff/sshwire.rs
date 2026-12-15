@@ -34,26 +34,31 @@ pub fn parse(stream: &[u8]) -> Option<Side> {
     // SSH_MSG_IGNORE / SSH_MSG_DEBUG may precede KEXINIT.
     let mut payload = &[][..];
     for _ in 0..8 {
-        let len = u32::from_be_bytes(stream.get(p..p + 4)?.try_into().ok()?) as usize;
+        let start = p.checked_add(4)?;
+        let len = u32::from_be_bytes(stream.get(p..start)?.try_into().ok()?) as usize;
         if !(5..=35_000).contains(&len) {
             return None;
         }
-        let pad = usize::from(*stream.get(p + 4)?);
-        payload = stream.get(p + 5..p + 4 + len.checked_sub(pad)?)?;
+        let pad = usize::from(*stream.get(start)?);
+        let payload_len = len.checked_sub(1)?.checked_sub(pad)?;
+        let body_start = start.checked_add(1)?;
+        payload = stream.get(body_start..body_start.checked_add(payload_len)?)?;
         match payload.first()? {
             20 => break,
-            2 | 4 => p += 4 + len,
+            2 | 4 => p = start.checked_add(len)?,
             _ => return None,
         }
     }
     if *payload.first()? != 20 {
         return None;
     }
-    let mut q = 17; // message type, 16-byte cookie
-    let mut lists: Vec<Vec<String>> = Vec::new();
+    let mut q = 17usize; // message type, 16-byte cookie
+    let mut lists: Vec<Vec<String>> = Vec::with_capacity(4);
     for _ in 0..4 {
-        let n = u32::from_be_bytes(payload.get(q..q + 4)?.try_into().ok()?) as usize;
-        let s = payload.get(q + 4..q + 4 + n)?;
+        let start = q.checked_add(4)?;
+        let n = u32::from_be_bytes(payload.get(q..start)?.try_into().ok()?) as usize;
+        let end = start.checked_add(n)?;
+        let s = payload.get(start..end)?;
         lists.push(
             String::from_utf8_lossy(s)
                 .split(',')
@@ -61,7 +66,7 @@ pub fn parse(stream: &[u8]) -> Option<Side> {
                 .map(str::to_string)
                 .collect(),
         );
-        q += 4 + n;
+        q = end;
     }
     Some(Side {
         banner,

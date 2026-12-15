@@ -159,7 +159,7 @@ static PATTERNS: LazyLock<Vec<PatternResolver>> = LazyLock::new(|| {
         p(r"^hmac(224|256|384|512)$", "sha2", Some(1)),
         p(r"^hmacsha1", "sha1", None),
         p(r"^hmacmd5", "md5", None),
-        p(r"^shake(128|256)", "sha3", Some(1)),
+        pf(r"^shake(128|256)", "sha3", Some(1), "SHAKE{}"),
         p(r"^mlkem(512|768|1024)", "ml-kem", Some(1)),
         p(r"^mldsa(44|65|87)", "ml-dsa", Some(1)),
         p(r"^slhdsa", "slh-dsa", None),
@@ -317,7 +317,12 @@ fn canonical_param(id: &str, p: &str) -> String {
 /// Key size in bits implied by a parameter.
 fn param_bits(id: &str, p: &str) -> Option<u32> {
     match id {
-        "rsa" | "dh" | "aes" | "camellia" | "sha2" | "sha3" => p.parse().ok(),
+        "rsa" | "dh" | "aes" | "camellia" | "sha2" => p.parse().ok(),
+        "sha3" => match p {
+            "SHAKE128" | "KMAC128" => Some(128),
+            "SHAKE256" | "KMAC256" => Some(256),
+            _ => p.parse().ok(),
+        },
         "ecdsa" | "ecdh" | "ecc" => curves::bits(p),
         _ => None,
     }
@@ -336,6 +341,7 @@ fn display_name(id: &str, base: &str, param: Option<&str>, bits: Option<u32>) ->
         ("dilithium", Some(p), _) => format!("Dilithium{p} (pre-standard)"),
         ("falcon", Some(p), _) => format!("Falcon-{p} (pre-standard)"),
         ("sha2", Some(p), _) => format!("SHA-{p}"),
+        ("sha3", Some(p), _) if p.starts_with("SHAKE") || p.starts_with("KMAC") => p.to_string(),
         ("sha3", Some("128"), _) => "SHAKE128".to_string(),
         ("sha3", Some(p), _) => format!("SHA3-{p}"),
         ("tls", Some(p), _) => format!("TLS {p}"),
@@ -417,17 +423,27 @@ fn classify(alg: Option<&Algorithm>, r: &AlgorithmRef) -> Classification {
             Some(512) => safe(Some(256), Some(5)),
             _ => safe(None, None),
         },
-        "sha3" => match r.bits {
-            Some(224) => Classification {
-                status: QuantumStatus::Weak,
-                classical_bits: Some(112),
-                nist_category: Some(1),
-            },
-            Some(256) | Some(128) => safe(Some(128), Some(2)),
-            Some(384) => safe(Some(192), Some(4)),
-            Some(512) => safe(Some(256), Some(5)),
-            _ => safe(None, None),
-        },
+        "sha3" => {
+            if param.eq_ignore_ascii_case("SHAKE128") || param.eq_ignore_ascii_case("KMAC128") {
+                safe(Some(128), Some(2))
+            } else if param.eq_ignore_ascii_case("SHAKE256")
+                || param.eq_ignore_ascii_case("KMAC256")
+            {
+                safe(Some(256), Some(5))
+            } else {
+                match r.bits {
+                    Some(224) => Classification {
+                        status: QuantumStatus::Weak,
+                        classical_bits: Some(112),
+                        nist_category: Some(1),
+                    },
+                    Some(256) | Some(128) => safe(Some(128), Some(2)),
+                    Some(384) => safe(Some(192), Some(4)),
+                    Some(512) => safe(Some(256), Some(5)),
+                    _ => safe(None, None),
+                }
+            }
+        }
         "ml-kem" => safe(
             None,
             match param {

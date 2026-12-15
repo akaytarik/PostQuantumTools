@@ -108,7 +108,7 @@ confidence = "high"
 
 [[rule]]
 id = "ps.new-selfsignedcertificate-default"
-pattern = '''\bNew-SelfSignedCertificate\b'''
+pattern = '''\bNew-SelfSignedCertificate\b[^\n]*'''
 languages = ["powershell"]
 algorithm = "rsa"
 operation = "certificate"

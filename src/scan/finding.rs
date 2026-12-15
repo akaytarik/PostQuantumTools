@@ -231,13 +231,21 @@ pub fn dedup_same_line(findings: &mut Vec<Finding>) {
         let (Some(path), Some(line)) = (&f.location.path, f.location.line) else {
             continue;
         };
-        // Informational companions of another finding on the same line.
+        // Informational companions and distinct key/cert findings on the same line.
         if f.rule_id == "cert.expired" {
             continue;
         }
-        let kept = groups
-            .entry((path.clone(), line, f.algorithm.id.clone()))
-            .or_default();
+        let key_rule = if matches!(f.category, Category::Certificate | Category::Key) {
+            format!(
+                "{}:{}:{}",
+                f.algorithm.id,
+                f.rule_id,
+                f.asset.as_deref().unwrap_or("")
+            )
+        } else {
+            f.algorithm.id.clone()
+        };
+        let kept = groups.entry((path.clone(), line, key_rule)).or_default();
         match kept
             .iter()
             .position(|&j| compatible(&findings[j].algorithm, &f.algorithm))

@@ -154,8 +154,9 @@ fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
     if !ts.top_exposed.is_empty() {
         let _ = writeln!(
             o,
-            "\n### {}\n\n| Endpoint | {} | {} | {} | {} |\n|---|---|---|---:|---:|",
+            "\n### {}\n\n| {} | {} | {} | {} | {} |\n|---|---|---|---:|---:|",
             t(lang, "report.traffic_top"),
+            t(lang, "report.endpoint"),
             t(lang, "report.traffic_server_name"),
             t(lang, "report.protocol"),
             t(lang, "report.traffic_sessions_col"),
@@ -167,7 +168,7 @@ fn traffic(o: &mut String, r: &ScanReport, lang: Lang) {
                 "| {} | {} | {} | {} | {} |",
                 code(&e.endpoint),
                 cell(e.server_name.as_deref().unwrap_or("—")),
-                super::protocol_label(&e.protocol),
+                cell(&super::protocol_label(&e.protocol)),
                 e.sessions,
                 if v.has_bytes {
                     human_bytes(e.harvestable_bytes, lang)
@@ -190,11 +191,11 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         t(lang, "report.readiness"),
         s.readiness_score,
         t(lang, "report.grade"),
-        s.grade,
+        cell(&s.grade),
         t(lang, "report.profile"),
-        profile.map(|p| p.name).unwrap_or(&r.scan.profile),
+        cell(profile.map(|p| p.name).unwrap_or(&r.scan.profile)),
         t(lang, "report.generated"),
-        super::display_time(&r.scan.finished_at)
+        cell(&super::display_time(&r.scan.finished_at))
     );
     let _ = writeln!(o, "| {} | |\n|---|---|", t(lang, "report.summary"));
     let _ = writeln!(
@@ -212,7 +213,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
     }
     let _ = writeln!(o, "| {} | {} |", t(lang, "report.hndl"), s.hndl_exposed);
     if let Some(d) = &s.next_deadline {
-        let _ = writeln!(o, "| {} | {} |", t(lang, "report.next_deadline"), d);
+        let _ = writeln!(o, "| {} | {} |", t(lang, "report.next_deadline"), cell(d));
     }
     let _ = writeln!(
         o,
@@ -221,12 +222,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
         r.scan.files_scanned
     );
     if let Some(c) = &r.scan.changed_since {
-        let _ = writeln!(
-            o,
-            "| {} | `{}` |",
-            t(lang, "report.changed_since"),
-            c.replace('|', "\\|").replace('`', "'")
-        );
+        let _ = writeln!(o, "| {} | {} |", t(lang, "report.changed_since"), code(c));
     }
     let _ = writeln!(
         o,
@@ -271,7 +267,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
                 l.high,
                 l.hndl,
                 l.auto_fix,
-                l.next_deadline.as_deref().unwrap_or("")
+                cell(l.next_deadline.as_deref().unwrap_or(""))
             );
         }
     }
@@ -311,7 +307,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
                 cell(&f.title),
                 loc,
                 cell(f.replacement.as_deref().unwrap_or("")),
-                f.deadline.as_deref().unwrap_or("")
+                cell(f.deadline.as_deref().unwrap_or(""))
             );
         }
         if actionable.len() > MAX_ROWS {
@@ -329,9 +325,11 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
     if !r.endpoints.is_empty() {
         let _ = writeln!(
             o,
-            "\n## {}\n\n| Endpoint | | {} | Group |\n|---|---|---|---|",
+            "\n## {}\n\n| {} | | {} | {} |\n|---|---|---|---|",
             t(lang, "report.endpoints"),
-            t(lang, "report.pq_ready")
+            t(lang, "report.endpoint"),
+            t(lang, "report.pq_ready"),
+            t(lang, "report.group")
         );
         for e in &r.endpoints {
             let endpoint = code(&format!("{}:{}", e.host, e.port));
@@ -354,11 +352,20 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
                     .or(e.error.as_deref())
                     .unwrap_or(""),
             );
-            let _ = writeln!(o, "| {endpoint} | {} | {ready} | {group} |", e.protocol);
+            let _ = writeln!(
+                o,
+                "| {endpoint} | {} | {ready} | {group} |",
+                cell(&e.protocol)
+            );
         }
     }
     if let Some(p) = profile {
-        let _ = writeln!(o, "\n## {} — {}\n", t(lang, "report.milestones"), p.name);
+        let _ = writeln!(
+            o,
+            "\n## {} — {}\n",
+            t(lang, "report.milestones"),
+            cell(p.name)
+        );
         for m in p.milestones {
             let _ = writeln!(
                 o,
@@ -386,7 +393,7 @@ pub fn render(r: &ScanReport, lang: Lang) -> String {
     let _ = writeln!(
         o,
         "\n<sub>pqtools {} · {}</sub>",
-        r.tool.version,
+        cell(&r.tool.version),
         t(lang, "report.disclaimer")
     );
     o
@@ -414,5 +421,12 @@ mod tests {
         assert_eq!(code("a`b|c.py:2"), "``a`b\\|c.py:2``");
         assert_eq!(code("`x``"), "``` `x`` ```");
         assert_eq!(code("esc\u{1b}[31m.py"), "`esc [31m.py`");
+
+        let mut r = ScanReport::new();
+        r.scan.profile = "nist|custom\nline".into();
+        r.summary.grade = "A<script>".into();
+        let md = render(&r, Lang::En);
+        assert!(md.contains("nist\\|custom line"));
+        assert!(md.contains("A&lt;script&gt;"));
     }
 }

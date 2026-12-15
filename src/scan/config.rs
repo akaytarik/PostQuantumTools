@@ -77,7 +77,7 @@ fn is_ssh_config(name: &str, path: &str, text: &str) -> bool {
 }
 
 static SSH_DIRECTIVE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?mi)^[ \t]*(KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|CASignatureAlgorithms|HostbasedAcceptedAlgorithms|Ciphers|MACs|HostKey)\s*[=\s]\s*(\S+)").unwrap()
+    Regex::new(r#"(?mi)^[ \t]*(KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|CASignatureAlgorithms|HostbasedAcceptedAlgorithms|Ciphers|MACs|HostKey)\s*[=\s]\s*(?:"([^"\n]+)"|'([^'\n]+)'|(\S+))"#).unwrap()
 });
 
 fn ssh_alg_ref(a: &ssh::SshAlg) -> AlgorithmRef {
@@ -87,9 +87,10 @@ fn ssh_alg_ref(a: &ssh::SshAlg) -> AlgorithmRef {
 fn scan_ssh(c: &mut Ctx<'_>) {
     let matches: Vec<(usize, String, String)> = SSH_DIRECTIVE
         .captures_iter(c.text)
-        .map(|m| {
-            let (line, _) = c.idx.position(m.get(0).unwrap().start());
-            (line, m[1].to_ascii_lowercase(), m[2].to_string())
+        .filter_map(|m| {
+            let (line, _) = c.idx.position(m.get(0)?.start());
+            let val = m.get(2).or(m.get(3)).or(m.get(4))?.as_str().trim();
+            Some((line, m[1].to_ascii_lowercase(), val.to_string()))
         })
         .collect();
     for (line, key, value) in matches {
@@ -200,23 +201,26 @@ fn scan_wireguard(c: &mut Ctx<'_>) {
     let mut peers: Vec<(usize, bool, String)> = Vec::new();
     let mut current: Option<usize> = None;
     for (i, raw) in c.text.lines().enumerate() {
-        let l = raw.trim();
+        let l = raw.split('#').next().unwrap_or("").trim();
         if l.eq_ignore_ascii_case("[peer]") {
             peers.push((i + 1, false, String::new()));
             current = Some(peers.len() - 1);
         } else if l.starts_with('[') {
             current = None;
-        } else if let Some(p) = current {
-            let lower = l.to_ascii_lowercase();
-            if lower.starts_with("presharedkey") {
-                peers[p].1 = true;
-            } else if lower.starts_with("endpoint")
-                || (lower.starts_with("publickey") && peers[p].2.is_empty())
+        } else if let Some(p) = current
+            && let Some((k, v)) = l.split_once('=')
+        {
+            let key = k.trim();
+            let val = v.trim();
+            if (key.eq_ignore_ascii_case("presharedkey")
+                || key.eq_ignore_ascii_case("presharedkeyfile"))
+                && !val.is_empty()
             {
-                peers[p].2 = l
-                    .split_once('=')
-                    .map(|(_, v)| v.trim().chars().take(24).collect())
-                    .unwrap_or_default();
+                peers[p].1 = true;
+            } else if key.eq_ignore_ascii_case("endpoint")
+                || (key.eq_ignore_ascii_case("publickey") && peers[p].2.is_empty())
+            {
+                peers[p].2 = val.chars().take(24).collect();
             }
         }
     }
@@ -293,22 +297,17 @@ fn scan_ipsec(c: &mut Ctx<'_>) {
             (line, m[1].to_ascii_lowercase(), m[2].trim().to_string())
         })
         .collect();
-    if c.text.lines().any(|l| {
-        l.trim()
-            .replace(' ', "")
-            .eq_ignore_ascii_case("keyexchange=ikev1")
+    if let Some((i, _)) = c.text.lines().enumerate().find(|(_, raw)| {
+        let code = raw.split('#').next().unwrap_or("");
+        code.split_once('=').is_some_and(|(k, v)| {
+            k.trim().eq_ignore_ascii_case("keyexchange") && v.trim().eq_ignore_ascii_case("ikev1")
+        })
     }) {
-        let line = c
-            .text
-            .lines()
-            .position(|l| l.to_ascii_lowercase().contains("keyexchange"))
-            .map(|i| i + 1)
-            .unwrap_or(1);
         c.emit(
             "ipsec.ikev1",
             kb().algorithm_ref("ikev1", None, None),
             Operation::Configuration,
-            line,
+            i + 1,
             None,
             None,
             &[],
@@ -384,22 +383,37 @@ pub fn scan_file(file: &FileCtx<'_>) -> FileOutput {
         return FileOutput::default();
     };
     let name = file.file_name.to_ascii_lowercase();
-    let mut c = Ctx::new(file, text);
     let conf_like = name.ends_with(".conf")
         || name.ends_with(".cfg")
         || !name.contains('.')
         || name.ends_with(".secrets");
-    if conf_like && is_ssh_config(&name, file.path, text) {
+    let do_ssh = conf_like && is_ssh_config(&name, file.path, text);
+    let lower_text = if conf_like || name.contains("ipsec") || name.contains("swanctl") {
+        Some(text.to_ascii_lowercase())
+    } else {
+        None
+    };
+    let do_wg = conf_like
+        && lower_text
+            .as_deref()
+            .is_some_and(|l| l.contains("[interface]") && l.contains("privatekey"));
+    let do_ipsec = (name.contains("ipsec") || name.contains("swanctl") || name.ends_with(".conf"))
+        && (text.contains("conn ") || text.contains("connections") || text.contains("children"))
+        && (IPSEC_PROPOSAL.is_match(text)
+            || lower_text
+                .as_deref()
+                .is_some_and(|l| l.contains("keyexchange")));
+    if !do_ssh && !do_wg && !do_ipsec {
+        return FileOutput::default();
+    }
+    let mut c = Ctx::new(file, text);
+    if do_ssh {
         scan_ssh(&mut c);
     }
-    if conf_like && text.contains("[Interface]") && text.to_ascii_lowercase().contains("privatekey")
-    {
+    if do_wg {
         scan_wireguard(&mut c);
     }
-    if (name.contains("ipsec") || name.contains("swanctl") || name.ends_with(".conf"))
-        && (text.contains("conn ") || text.contains("connections") || text.contains("children"))
-        && IPSEC_PROPOSAL.is_match(text)
-    {
+    if do_ipsec {
         scan_ipsec(&mut c);
     }
     super::source::apply_inline_suppressions(&mut c.out.findings, text);

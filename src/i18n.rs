@@ -30,6 +30,7 @@ impl Lang {
     pub fn from_env() -> Lang {
         for var in ["PQTOOLS_LANG", "LC_ALL", "LANG"] {
             if let Ok(v) = std::env::var(var)
+                && !v.trim().is_empty()
                 && let Ok(l) = v.parse()
             {
                 return l;
@@ -45,13 +46,21 @@ impl fmt::Display for Lang {
     }
 }
 
+fn matches_tag(s: &str, tag: &str) -> bool {
+    match s.strip_prefix(tag) {
+        Some("") => true,
+        Some(rest) => rest.starts_with(['_', '-', '.', '@']),
+        None => false,
+    }
+}
+
 impl FromStr for Lang {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.trim().to_ascii_lowercase();
-        if s.starts_with("tr") {
+        if matches_tag(&s, "tr") {
             Ok(Lang::Tr)
-        } else if s.starts_with("en") || s == "c" || s == "posix" {
+        } else if matches_tag(&s, "en") || matches_tag(&s, "c") || matches_tag(&s, "posix") {
             Ok(Lang::En)
         } else {
             Err(format!("unsupported language '{s}' (use 'en' or 'tr')"))
@@ -114,12 +123,15 @@ impl LText {
 static EN_SRC: &str = include_str!("../locales/en.toml");
 static TR_SRC: &str = include_str!("../locales/tr.toml");
 
-static CATALOGS: LazyLock<HashMap<Lang, HashMap<String, String>>> = LazyLock::new(|| {
-    let mut m = HashMap::new();
-    m.insert(Lang::En, load_catalog(EN_SRC));
-    m.insert(Lang::Tr, load_catalog(TR_SRC));
-    m
-});
+static EN_CATALOG: LazyLock<HashMap<String, String>> = LazyLock::new(|| load_catalog(EN_SRC));
+static TR_CATALOG: LazyLock<HashMap<String, String>> = LazyLock::new(|| load_catalog(TR_SRC));
+
+fn catalog(lang: Lang) -> &'static HashMap<String, String> {
+    match lang {
+        Lang::En => &EN_CATALOG,
+        Lang::Tr => &TR_CATALOG,
+    }
+}
 
 fn load_catalog(src: &str) -> HashMap<String, String> {
     let value: toml::Table = toml::from_str(src).expect("embedded locale file must be valid TOML");
@@ -149,31 +161,53 @@ fn flatten(prefix: &str, v: &toml::Value, out: &mut HashMap<String, String>) {
     }
 }
 
+/// Looks up a UI string as a `'static` string slice without falling back to the key.
+pub fn lookup_str(lang: Lang, key: &str) -> Option<&'static str> {
+    catalog(lang)
+        .get(key)
+        .or_else(|| (lang != Lang::En).then(|| EN_CATALOG.get(key)).flatten())
+        .map(String::as_str)
+}
+
 /// Looks up a UI string. Falls back to English, then to the key itself.
 pub fn t(lang: Lang, key: &str) -> String {
-    lookup(lang, key).unwrap_or_else(|| key.to_string())
+    lookup_str(lang, key)
+        .map(str::to_string)
+        .unwrap_or_else(|| key.to_string())
 }
 
 /// Looks up a UI string without falling back to the key.
 pub fn lookup(lang: Lang, key: &str) -> Option<String> {
-    CATALOGS
-        .get(&lang)
-        .and_then(|c| c.get(key))
-        .or_else(|| CATALOGS.get(&Lang::En).and_then(|c| c.get(key)))
-        .cloned()
+    lookup_str(lang, key).map(str::to_string)
 }
 
 /// Looks up a UI string and substitutes `{name}` placeholders.
 pub fn tf(lang: Lang, key: &str, args: &[(&str, &str)]) -> String {
-    format_template(&t(lang, key), args)
+    format_template(lookup_str(lang, key).unwrap_or(key), args)
 }
 
-/// Substitutes `{name}` placeholders in a template.
+/// Substitutes `{name}` placeholders in a template in a single pass.
 pub fn format_template(template: &str, args: &[(&str, &str)]) -> String {
-    let mut out = template.to_string();
-    for (k, v) in args {
-        out = out.replace(&format!("{{{k}}}"), v);
+    if args.is_empty() || !template.contains('{') {
+        return template.to_string();
     }
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        if let Some(close) = after.find('}') {
+            let name = &after[..close];
+            if let Some((_, val)) = args.iter().find(|(k, _)| *k == name) {
+                out.push_str(val);
+                rest = &after[close + 1..];
+                continue;
+            }
+        }
+        out.push('{');
+        rest = after;
+    }
+    out.push_str(rest);
     out
 }
 
@@ -183,8 +217,8 @@ mod tests {
 
     #[test]
     fn catalogs_load_and_have_same_keys() {
-        let en = CATALOGS.get(&Lang::En).unwrap();
-        let tr = CATALOGS.get(&Lang::Tr).unwrap();
+        let en = &*EN_CATALOG;
+        let tr = &*TR_CATALOG;
         assert!(!en.is_empty());
         let mut missing: Vec<_> = en.keys().filter(|k| !tr.contains_key(*k)).collect();
         missing.sort();
@@ -216,5 +250,16 @@ mod tests {
             format_template("{a} and {b}", &[("a", "1"), ("b", "2")]),
             "1 and 2"
         );
+        // Substituted values containing placeholders must not be re-expanded.
+        assert_eq!(
+            format_template("{a} then {b}", &[("a", "{b}"), ("b", "ok")]),
+            "{b} then ok"
+        );
+        assert_eq!("C.UTF-8".parse::<Lang>().unwrap(), Lang::En);
+        assert_eq!("POSIX".parse::<Lang>().unwrap(), Lang::En);
+        assert_eq!("tr-TR".parse::<Lang>().unwrap(), Lang::Tr);
+        assert!("true".parse::<Lang>().is_err());
+        assert!("english".parse::<Lang>().is_err());
+        assert!("".parse::<Lang>().is_err());
     }
 }

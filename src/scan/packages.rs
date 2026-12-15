@@ -364,14 +364,15 @@ impl Owned {
             };
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
-                let Some(text) = read(&e.path()) else {
-                    continue;
-                };
-                match name.strip_suffix(".md5sums") {
-                    // "libssl3:amd64.md5sums" belongs to libssl3.
-                    Some(stem) => o.md5sums(stem.split(':').next().unwrap_or(stem), &text),
-                    None if dir.ends_with("status.d") => o.dpkg_conffiles(&text),
-                    None => {}
+                if let Some(stem) = name.strip_suffix(".md5sums") {
+                    if let Some(text) = read(&e.path()) {
+                        // "libssl3:amd64.md5sums" belongs to libssl3.
+                        o.md5sums(stem.split(':').next().unwrap_or(stem), &text);
+                    }
+                } else if dir.ends_with("status.d")
+                    && let Some(text) = read(&e.path())
+                {
+                    o.dpkg_conffiles(&text);
                 }
             }
         }

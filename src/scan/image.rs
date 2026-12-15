@@ -202,7 +202,8 @@ impl<R: Read> TarReader<R> {
 
     /// The next member; its data can then be read through `Read`.
     pub fn next_entry(&mut self) -> io::Result<Option<TarEntry>> {
-        self.skip(self.remaining + self.pad)?;
+        self.skip(self.remaining)?;
+        self.skip(self.pad)?;
         self.remaining = 0;
         self.pad = 0;
         let mut long_name = None;
@@ -393,15 +394,25 @@ impl Fs<'_> {
     /// Removes what lower layers put at `target` (and below it); with
     /// `children_only` only below it (an opaque directory).
     fn whiteout(&mut self, target: &str, layer: usize, children_only: bool) {
-        let prefix = format!("{target}/");
-        let mut doomed: Vec<String> = self
-            .files
-            .range(prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&prefix))
-            .filter(|(_, l)| **l < layer)
-            .map(|(k, _)| k.clone())
-            .collect();
-        if !children_only && self.files.get(target).is_some_and(|l| *l < layer) {
+        let mut doomed: Vec<String> = if target.is_empty() {
+            self.files
+                .iter()
+                .filter(|(_, l)| **l < layer)
+                .map(|(k, _)| k.clone())
+                .collect()
+        } else {
+            let prefix = format!("{target}/");
+            self.files
+                .range(prefix.clone()..)
+                .take_while(|(k, _)| k.starts_with(&prefix))
+                .filter(|(_, l)| **l < layer)
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        if !children_only
+            && !target.is_empty()
+            && self.files.get(target).is_some_and(|l| *l < layer)
+        {
             doomed.push(target.to_string());
         }
         for k in doomed {
@@ -458,8 +469,8 @@ impl Fs<'_> {
                 continue;
             }
             let mut head = Vec::with_capacity(8);
-            if e.size > self.max_file {
-                // Large files are only worth keeping when they are programs.
+            if e.size > self.max_file && !super::keys::archive::is_archive(base) {
+                // Large files are only worth keeping when they are programs or signed archives.
                 (&mut t).take(8).read_to_end(&mut head)?;
                 if !super::binary::is_executable(&head) {
                     continue;
@@ -553,7 +564,10 @@ enum Source {
 impl Source {
     fn region(&self, name: &str) -> Option<(PathBuf, Region)> {
         match self {
-            Source::Tar(f, idx) => idx.get(name).map(|r| (f.clone(), *r)),
+            Source::Tar(f, idx) => {
+                let rel = normalize(name)?;
+                idx.get(&rel).map(|r| (f.clone(), *r))
+            }
             Source::Dir(d) => {
                 let rel = normalize(name)?;
                 let p = d.join(rel);
@@ -743,6 +757,15 @@ fn vendor_defaults(report: &mut ScanReport, root: &Path) {
 
 /// Extracts and scans an image, an OCI layout or a file-system tar.
 pub fn scan(target: &Path, opts: &ScanOptions) -> Result<ScanReport> {
+    let rules = super::rules::RuleSet::load(&opts.extra_rules)?;
+    scan_with_rules(target, opts, &rules)
+}
+
+pub(super) fn scan_with_rules(
+    target: &Path,
+    opts: &ScanOptions,
+    rules: &super::rules::RuleSet,
+) -> Result<ScanReport> {
     let display = target.display().to_string();
     let work = TempDir::new().context("cannot create a temporary directory")?;
     let root = work.path().join("rootfs");
@@ -837,7 +860,7 @@ pub fn scan(target: &Path, opts: &ScanOptions) -> Result<ScanReport> {
         walk,
         ..opts.clone()
     };
-    let mut report = super::run(&sub)?;
+    let mut report = super::run_with_rules(&sub, rules)?;
     vendor_defaults(&mut report, &root);
     report.prefix_paths(&format!("{display}!"));
     report.findings.extend(extra);
